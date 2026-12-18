@@ -1,0 +1,91 @@
+{
+  "id": "example-placeholder",
+  "name": "几何占位示例（验收用）",
+  "author": "Maidoro",
+  "version": "1.0.0",
+  "colors": {
+    "primary": "#38B2AC",
+    "secondary": "#1E293B",
+    "accent": "#F59E0B",
+    "bubbleBg": "#FFFFFF",
+    "bubbleBorder": "#81E6D9",
+    "text": "#1E293B"
+  },
+  "defaultScale": 1.0,
+  "anchor": {
+    "x": 0.5,
+    "y": 0.9375
+  },
+  "states": {
+    "idle": {
+      "image": "assets/idle.png",
+      "floatAmp": 4,
+      "floatSpeed": 3.0,
+      "tiltDeg": 1.5,
+      "breathe": 0.02
+    },
+    "focus": {
+      "image": "assets/focus.png",
+      "floatAmp": 2,
+      "floatSpeed": 4.0,
+      "tiltDeg": 0.8,
+      "breathe": 0.015
+    },
+    "focus-end": {
+      "image": "assets/focus-end.png",
+      "floatAmp": 5,
+      "floatSpeed": 2.0,
+      "tiltDeg": 2.5,
+      "breathe": 0.025
+    },
+    "break": {
+      "image": "assets/break.png",
+      "floatAmp": 6,
+      "floatSpeed": 3.6,
+      "tiltDeg": 2.0,
+      "breathe": 0.03
+    },
+    "long-break": {
+      "image": "assets/long-break.png",
+      "floatAmp": 7,
+      "floatSpeed": 4.4,
+      "tiltDeg": 2.4,
+      "breathe": 0.03
+    },
+    "paused": {
+      "image": "assets/paused.png",
+      "floatAmp": 1,
+      "floatSpeed": 5.0,
+      "tiltDeg": 0.5,
+      "breathe": 0.01
+    },
+    "celebrate": {
+      "image": "assets/celebrate.png",
+      "floatAmp": 10,
+      "floatSpeed": 1.2,
+      "tiltDeg": 4.5,
+      "breathe": 0.045
+    },
+    "drag": {
+      "image": "assets/drag.png",
+      "floatAmp": 0,
+      "floatSpeed": 0,
+      "tiltDeg": 6.0,
+      "breathe": 0.0
+    },
+    "poke": {
+      "image": "assets/poke.png",
+      "floatAmp": 6,
+      "floatSpeed": 0.9,
+      "tiltDeg": 5.0,
+      "breathe": 0.04
+    },
+    "mini": {
+      "image": "assets/mini.png",
+      "floatAmp": 2,
+      "floatSpeed": 3.4,
+      "tiltDeg": 1.0,
+      "breathe": 0.015
+    }
+  }
+}

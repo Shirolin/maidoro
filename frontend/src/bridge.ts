@@ -1,0 +1,746 @@
+import type {
+  AppStatePayload,
+  DailyStat,
+  ExportCSVResult,
+  ImportThemeResult,
+  InputRect,
+  PetVisualState,
+  Phase,
+  RecordItem,
+  Settings,
+  SettingsPatch,
+  ThemeManifest,
+  ThemeSummary,
+} from "./types";
+import { clamp } from "./utils/format";
+
+/**
+ * MyGo Go service name bound via `mygo.Bind(&App{})` or `mygo.BindAs("App", svc)`.
+ * Every method is invoked as `window.mygo.call("App.<MethodName>", ...args)`.
+ */
+export const MYGO_SERVICE_NAME = "App";
+export const STATE_UPDATE_EVENT = "state:update";
+
+export function isMyGoRuntime(): boolean {
+  return typeof window !== "undefined" && typeof window.mygo?.call === "function";
+}
+
+function invoke<T = void>(method: string, ...args: unknown[]): Promise<T> {
+  if (!window.mygo) {
+    return Promise.reject(new Error("window.mygo is unavailable"));
+  }
+  return window.mygo.call<T>(`${MYGO_SERVICE_NAME}.${method}`, ...args);
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Browser Mock Runtime (used when opened outside MyGo WebView for preview)  */
+/* -------------------------------------------------------------------------- */
+
+function makeMockSpriteSvg(label: string, accent: string, mood: "happy" | "focus" | "sleep" | "poke" | "drag" | "celebrate"): string {
+  const eyeLeft =
+    mood === "sleep"
+      ? `<path d="M52 66 Q58 72 64 66" stroke="#263056" stroke-width="3" fill="none" stroke-linecap="round"/>`
+      : mood === "poke"
+        ? `<path d="M52 62 L63 68 L52 74" stroke="#263056" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`
+        : `<circle cx="58" cy="66" r="5" fill="#263056"/><circle cx="60" cy="64" r="1.8" fill="#FFF"/>`;
+  const eyeRight =
+    mood === "sleep"
+      ? `<path d="M80 66 Q86 72 92 66" stroke="#263056" stroke-width="3" fill="none" stroke-linecap="round"/>`
+      : mood === "poke"
+        ? `<path d="M92 62 L81 68 L92 74" stroke="#263056" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`
+        : `<circle cx="86" cy="66" r="5" fill="#263056"/><circle cx="88" cy="64" r="1.8" fill="#FFF"/>`;
+  const mouth =
+    mood === "celebrate"
+      ? `<path d="M66 78 Q72 88 78 78 Z" fill="#F27B9B" stroke="#263056" stroke-width="2"/>`
+      : mood === "poke"
+        ? `<circle cx="72" cy="80" r="4" fill="#F27B9B"/>`
+        : mood === "focus"
+          ? `<path d="M67 79 Q72 82 77 79" stroke="#263056" stroke-width="2.5" fill="none" stroke-linecap="round"/>`
+          : `<path d="M66 77 Q72 84 78 77" stroke="#263056" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="164" viewBox="0 0 144 164">
+    <g>
+      <!-- Hair back -->
+      <ellipse cx="72" cy="70" rx="44" ry="42" fill="#F7A1B8"/>
+      <!-- Maid headdress -->
+      <path d="M36 42 Q72 18 108 42 Q98 50 72 46 Q46 50 36 42 Z" fill="#FFFFFF" stroke="#F27B9B" stroke-width="2.5"/>
+      <circle cx="72" cy="30" r="6" fill="${accent}"/>
+      <!-- Body / Dress -->
+      <path d="M48 104 L96 104 L106 154 Q72 160 38 154 Z" fill="#263056"/>
+      <path d="M56 106 L88 106 L94 152 Q72 156 50 152 Z" fill="#FFFFFF"/>
+      <path d="M62 108 L72 120 L82 108" fill="${accent}"/>
+      <!-- Face -->
+      <circle cx="72" cy="68" r="32" fill="#FFF5F0"/>
+      <!-- Bangs -->
+      <path d="M40 60 Q52 38 72 42 Q92 38 104 60 Q92 48 80 56 Q72 44 64 56 Q52 48 40 60 Z" fill="#F27B9B"/>
+      <!-- Blush -->
+      <ellipse cx="49" cy="75" rx="6" ry="3.5" fill="#F6A6BC" opacity="0.65"/>
+      <ellipse cx="95" cy="75" rx="6" ry="3.5" fill="#F6A6BC" opacity="0.65"/>
+      ${eyeLeft}
+      ${eyeRight}
+      ${mouth}
+      <!-- Badge -->
+      <rect x="44" y="132" width="56" height="16" rx="8" fill="${accent}" opacity="0.92"/>
+      <text x="72" y="143" text-anchor="middle" font-size="9" font-family="sans-serif" fill="#FFFFFF" font-weight="700">${label}</text>
+    </g>
+  </svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function createMockThemes(): { list: ThemeSummary[]; manifests: Record<string, ThemeManifest> } {
+  const pinkMaid: ThemeManifest = {
+    id: "pink-maid",
+    name: "章鱼女仆（默认）",
+    author: "Maidoro",
+    version: "0.2.0",
+    description: "粉发章鱼触手卷 + 藏青连帽开衫女仆陪伴主题",
+    vfxEnabled: true,
+    colors: {
+      primary: "#F27B9B",
+      primaryLight: "#F6A6BC",
+      secondary: "#263056",
+      accent: "#49C6C6",
+      bubble: "#FFFFFF",
+      bubbleBg: "#FFFFFF",
+      bubbleBorder: "#F6A6BC",
+      text: "#263056",
+      bubbleText: "#263056",
+    },
+    defaultScale: 1.0,
+    anchor: { x: 0.5, y: 0.92 },
+    canvas: { width: 512, height: 512, anchor: "50% 92%", miniSize: 256 },
+    states: {
+      idle: { image: makeMockSpriteSvg("IDLE", "#F27B9B", "happy"), floatAmp: 4, floatSpeed: 3.2, tiltDeg: 1.5, breathe: 0.02, badge: "none" },
+      focus: { image: makeMockSpriteSvg("FOCUS", "#F27B9B", "focus"), floatAmp: 2, floatSpeed: 4.2, tiltDeg: 0.8, breathe: 0.015, badge: "sparkle" },
+      "focus-end": { image: makeMockSpriteSvg("ALMOST!", "#F27B9B", "focus"), floatAmp: 5, floatSpeed: 2.0, tiltDeg: 2.5, breathe: 0.025, badge: "sweat" },
+      break: { image: makeMockSpriteSvg("BREAK", "#49C6C6", "sleep"), floatAmp: 6, floatSpeed: 3.6, tiltDeg: 2.8, breathe: 0.03, badge: "tea" },
+      "long-break": { image: makeMockSpriteSvg("TEA TIME", "#49C6C6", "sleep"), floatAmp: 7, floatSpeed: 4.8, tiltDeg: 2.5, breathe: 0.032, badge: "zzz" },
+      paused: { image: makeMockSpriteSvg("PAUSED", "#E5A14B", "sleep"), floatAmp: 1, floatSpeed: 5.5, tiltDeg: 0.5, breathe: 0.01, badge: "pause", filter: "" },
+      celebrate: { image: makeMockSpriteSvg("YAY!", "#F27B9B", "celebrate"), floatAmp: 8, floatSpeed: 1.2, tiltDeg: 4.5, breathe: 0.04, badge: "none" },
+      drag: { image: makeMockSpriteSvg("HOLD ON", "#F27B9B", "drag"), floatAmp: 0, floatSpeed: 2.0, tiltDeg: 6.0, breathe: 0.0, badge: "none" },
+      poke: { image: makeMockSpriteSvg("EHH?!", "#F27B9B", "poke"), floatAmp: 5, floatSpeed: 0.9, tiltDeg: 3.5, breathe: 0.032, badge: "exclaim" },
+      mini: { image: makeMockSpriteSvg("MINI", "#F27B9B", "happy"), floatAmp: 2, floatSpeed: 3.6, tiltDeg: 1.0, breathe: 0.015, badge: "none" },
+    },
+  };
+
+  const pinkCasual: ThemeManifest = {
+    id: "pink-casual",
+    name: "日常装",
+    author: "Maidoro",
+    version: "0.2.0",
+    description: "轻盈舒适的粉系日常陪伴装扮",
+    vfxEnabled: true,
+    colors: {
+      primary: "#F27B9B",
+      primaryLight: "#F6A6BC",
+      secondary: "#263056",
+      accent: "#49C6C6",
+      bubble: "#FFFFFF",
+      bubbleBg: "#FFFFFF",
+      bubbleBorder: "#F6A6BC",
+      text: "#263056",
+      bubbleText: "#263056",
+    },
+    defaultScale: 1.0,
+    anchor: { x: 0.5, y: 0.92 },
+    canvas: { width: 512, height: 512, anchor: "50% 92%", miniSize: 256 },
+    states: Object.fromEntries(
+      (Object.keys(pinkMaid.states) as PetVisualState[]).map((k) => [
+        k,
+        {
+          ...pinkMaid.states[k],
+          image: makeMockSpriteSvg(k.toUpperCase(), "#49C6C6", k === "poke" ? "poke" : k === "celebrate" ? "celebrate" : "happy"),
+        },
+      ]),
+    ) as Record<PetVisualState, ThemeManifest["states"][PetVisualState]>,
+  };
+
+  return {
+    list: [
+      { id: pinkMaid.id, name: pinkMaid.name, author: pinkMaid.author, description: pinkMaid.description },
+      { id: pinkCasual.id, name: pinkCasual.name, author: pinkCasual.author, description: pinkCasual.description },
+    ],
+    manifests: {
+      [pinkMaid.id]: pinkMaid,
+      [pinkCasual.id]: pinkCasual,
+    },
+  };
+}
+
+function createMockWeekly(): DailyStat[] {
+  const now = new Date();
+  const sampleMins = [50, 75, 25, 100, 75, 50, 75];
+  const result: DailyStat[] = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mins = sampleMins[6 - i] ?? 25;
+    result.push({
+      date: `${yyyy}-${mm}-${dd}`,
+      focusSeconds: mins * 60,
+      completedRounds: Math.floor(mins / 25),
+    });
+  }
+  return result;
+}
+
+function createMockRecords(): RecordItem[] {
+  const now = Date.now();
+  return [
+    {
+      id: "mock-1",
+      startedAt: new Date(now - 95 * 60_000).toISOString(),
+      endedAt: new Date(now - 70 * 60_000).toISOString(),
+      phase: "focus",
+      plannedSeconds: 1500,
+      actualSeconds: 1500,
+      completed: true,
+    },
+    {
+      id: "mock-2",
+      startedAt: new Date(now - 68 * 60_000).toISOString(),
+      endedAt: new Date(now - 63 * 60_000).toISOString(),
+      phase: "shortBreak",
+      plannedSeconds: 300,
+      actualSeconds: 300,
+      completed: true,
+    },
+    {
+      id: "mock-3",
+      startedAt: new Date(now - 55 * 60_000).toISOString(),
+      endedAt: new Date(now - 42 * 60_000).toISOString(),
+      phase: "focus",
+      plannedSeconds: 1500,
+      actualSeconds: 780,
+      completed: false,
+    },
+    {
+      id: "mock-4",
+      startedAt: new Date(now - 30 * 60_000).toISOString(),
+      endedAt: new Date(now - 5 * 60_000).toISOString(),
+      phase: "focus",
+      plannedSeconds: 1500,
+      actualSeconds: 1500,
+      completed: true,
+    },
+  ];
+}
+
+const MOCK_DIALOGUES: Record<string, string[]> = {
+  focusStart: ["主人，这 25 分钟我陪你一起。", "准备好啦，我们专心完成这一轮吧！"],
+  focusHalf: ["已经过半啦，保持这个节奏~", "专注中的主人最帅气了。"],
+  focusEnd: ["快好了，再坚持一下下。", "最后 60 秒冲刺，加油加油！"],
+  breakStart: ["时间到啦，起来活动活动，我给你倒茶。", "辛苦啦，先喝口水放松眼睛吧。"],
+  breakEnd: ["休息结束，准备进入下一轮吗？"],
+  complete: ["太棒了！这一轮完美达成！", "叮咚~ 又收集到一颗番茄！"],
+  paused: ["先暂停一下，等你准备好再继续。"],
+  poke: ["欸？！专心啦。", "别戳啦，会痒的啦~", "主人，我在好好看着时间呢！"],
+};
+
+class MockBackend {
+  private themes = createMockThemes();
+  private listeners = new Set<(payload: AppStatePayload) => void>();
+  private tickHandle: number | null = null;
+  private seq = 1;
+  private pokeIdx = 0;
+
+  private state: AppStatePayload;
+
+  constructor() {
+    const settings: Settings = {
+      focusMinutes: 25,
+      shortBreakMinutes: 5,
+      longBreakMinutes: 15,
+      roundsBeforeLongBreak: 4,
+      autoStartBreak: false,
+      autoStartFocus: false,
+      soundEnabled: true,
+      soundVolume: 0.7,
+      activeTheme: "pink-maid",
+      openAtLogin: false,
+      hotkeyToggle: "Ctrl+Alt+P",
+      hotkeyVisibility: "Ctrl+Alt+H",
+      hotkeyClickThrough: "Ctrl+Alt+T",
+    };
+
+    const weekly = createMockWeekly();
+    const today = weekly[weekly.length - 1];
+
+    this.state = {
+      timer: {
+        state: "idle",
+        phase: "focus",
+        nextPhase: "focus",
+        remainingSeconds: settings.focusMinutes * 60,
+        totalSeconds: settings.focusMinutes * 60,
+        elapsedSeconds: 0,
+        completedFocusRounds: 2,
+        roundsBeforeLongBreak: settings.roundsBeforeLongBreak,
+        progress: 0,
+        nearEnd: false,
+      },
+      settings,
+      windowState: {
+        x: 100,
+        y: 100,
+        hasPosition: true,
+        scale: 1.0,
+        locked: false,
+        miniMode: false,
+        clickThrough: false,
+      },
+      activeTheme: this.themes.manifests[settings.activeTheme],
+      themes: this.themes.list,
+      stats: {
+        today: { ...today },
+        week: weekly,
+        recent: createMockRecords(),
+      },
+      dialogue: {
+        id: "init-1",
+        trigger: "focusStart",
+        text: "主人，随时可以开始今天的新一轮专注哦~",
+        timestamp: Date.now(),
+      },
+      sound: null,
+      themeVersion: 1,
+    };
+  }
+
+  private phaseSeconds(phase: Phase): number {
+    const s = this.state.settings;
+    if (phase === "shortBreak") return s.shortBreakMinutes * 60;
+    if (phase === "longBreak") return s.longBreakMinutes * 60;
+    return s.focusMinutes * 60;
+  }
+
+  private nextId(prefix: string): string {
+    this.seq += 1;
+    return `${prefix}-${this.seq}`;
+  }
+
+  private pickDialogue(trigger: string): string {
+    const list = MOCK_DIALOGUES[trigger] ?? MOCK_DIALOGUES.poke;
+    this.pokeIdx = (this.pokeIdx + 1) % list.length;
+    return list[this.pokeIdx];
+  }
+
+  private emit(dialogueTrigger?: string, soundName?: string): void {
+    const next: AppStatePayload = {
+      ...this.state,
+      timer: { ...this.state.timer },
+      settings: { ...this.state.settings },
+      windowState: { ...this.state.windowState },
+      stats: {
+        today: { ...this.state.stats.today },
+        week: this.state.stats.week.map((w) => ({ ...w })),
+        recent: [...this.state.stats.recent],
+      },
+      dialogue: dialogueTrigger
+        ? {
+            id: this.nextId("dlg"),
+            trigger: dialogueTrigger,
+            text: this.pickDialogue(dialogueTrigger),
+            timestamp: Date.now(),
+          }
+        : undefined,
+      sound: soundName
+        ? {
+            id: this.nextId("snd"),
+            name: soundName,
+            timestamp: Date.now(),
+          }
+        : undefined,
+    };
+    this.state = {
+      ...next,
+      dialogue: next.dialogue ?? null,
+      sound: next.sound ?? null,
+    };
+    this.listeners.forEach((fn) => fn(next));
+  }
+
+  private startLoop(): void {
+    if (this.tickHandle !== null) return;
+    this.tickHandle = window.setInterval(() => {
+      const t = this.state.timer;
+      if (t.state !== "focus" && t.state !== "shortBreak" && t.state !== "longBreak") {
+        this.stopLoop();
+        return;
+      }
+      t.remainingSeconds = Math.max(0, t.remainingSeconds - 1);
+      t.elapsedSeconds += 1;
+      t.progress = t.totalSeconds > 0 ? clamp(t.elapsedSeconds / t.totalSeconds, 0, 1) : 0;
+      t.nearEnd = t.state === "focus" && t.remainingSeconds > 0 && t.remainingSeconds <= 60;
+
+      if (t.state === "focus" && t.remainingSeconds === 60) {
+        this.emit("focusEnd");
+        return;
+      }
+
+      if (t.remainingSeconds <= 0) {
+        this.completeCurrentRound();
+        return;
+      }
+      this.emit();
+    }, 1000);
+  }
+
+  private stopLoop(): void {
+    if (this.tickHandle !== null) {
+      window.clearInterval(this.tickHandle);
+      this.tickHandle = null;
+    }
+  }
+
+  private completeCurrentRound(): void {
+    this.stopLoop();
+    const t = this.state.timer;
+    const finishedPhase = t.phase;
+    const now = new Date();
+    const rec: RecordItem = {
+      id: this.nextId("rec"),
+      startedAt: new Date(now.getTime() - t.totalSeconds * 1000).toISOString(),
+      endedAt: now.toISOString(),
+      phase: finishedPhase,
+      plannedSeconds: t.totalSeconds,
+      actualSeconds: t.totalSeconds,
+      completed: true,
+    };
+    this.state.stats.recent.unshift(rec);
+
+    let nextPhase: Phase = "focus";
+    if (finishedPhase === "focus") {
+      t.completedFocusRounds += 1;
+      this.state.stats.today.completedRounds += 1;
+      this.state.stats.today.focusSeconds += t.totalSeconds;
+      const today = this.state.stats.week[this.state.stats.week.length - 1];
+      if (today) {
+        today.completedRounds += 1;
+        today.focusSeconds += t.totalSeconds;
+      }
+      nextPhase =
+        t.completedFocusRounds % Math.max(1, this.state.settings.roundsBeforeLongBreak) === 0
+          ? "longBreak"
+          : "shortBreak";
+    }
+
+    t.phase = nextPhase;
+    t.nextPhase = nextPhase;
+    t.state = "idle";
+    t.totalSeconds = this.phaseSeconds(nextPhase);
+    t.remainingSeconds = t.totalSeconds;
+    t.elapsedSeconds = 0;
+    t.progress = 0;
+    t.nearEnd = false;
+
+    this.emit("complete", "complete");
+
+    if (
+      (finishedPhase === "focus" && this.state.settings.autoStartBreak) ||
+      (finishedPhase !== "focus" && this.state.settings.autoStartFocus)
+    ) {
+      window.setTimeout(() => {
+        void this.timerStart();
+      }, 1500);
+    }
+  }
+
+  subscribe(listener: (payload: AppStatePayload) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  async getBootstrap(): Promise<AppStatePayload> {
+    return { ...this.state };
+  }
+
+  async timerStart(): Promise<void> {
+    const t = this.state.timer;
+    const isFresh = t.state === "idle";
+    const phase = t.state === "idle" ? t.nextPhase : t.phase;
+    t.phase = phase;
+    t.state = phase;
+    if (isFresh) {
+      t.totalSeconds = this.phaseSeconds(phase);
+      t.remainingSeconds = t.totalSeconds;
+      t.elapsedSeconds = 0;
+      t.progress = 0;
+      t.nearEnd = false;
+    }
+    this.startLoop();
+    this.emit(
+      isFresh ? (phase === "focus" ? "focusStart" : "breakStart") : undefined,
+      isFresh ? (phase === "focus" ? "start" : "break") : undefined,
+    );
+  }
+
+  async timerPause(): Promise<void> {
+    if (this.state.timer.state === "idle" || this.state.timer.state === "paused") return;
+    this.stopLoop();
+    this.state.timer.state = "paused";
+    this.emit("paused");
+  }
+
+  async timerToggle(): Promise<void> {
+    const s = this.state.timer.state;
+    if (s === "focus" || s === "shortBreak" || s === "longBreak") {
+      await this.timerPause();
+    } else {
+      await this.timerStart();
+    }
+  }
+
+  async timerSkip(): Promise<void> {
+    this.stopLoop();
+    const t = this.state.timer;
+    if (t.elapsedSeconds >= 60) {
+      const now = new Date();
+      this.state.stats.recent.unshift({
+        id: this.nextId("rec"),
+        startedAt: new Date(now.getTime() - t.elapsedSeconds * 1000).toISOString(),
+        endedAt: now.toISOString(),
+        phase: t.phase,
+        plannedSeconds: t.totalSeconds,
+        actualSeconds: t.elapsedSeconds,
+        completed: false,
+      });
+    }
+    const nextPhase: Phase = t.phase === "focus" ? "shortBreak" : "focus";
+    t.phase = nextPhase;
+    t.nextPhase = nextPhase;
+    t.state = "idle";
+    t.totalSeconds = this.phaseSeconds(nextPhase);
+    t.remainingSeconds = t.totalSeconds;
+    t.elapsedSeconds = 0;
+    t.progress = 0;
+    t.nearEnd = false;
+    this.emit();
+  }
+
+  async timerReset(): Promise<void> {
+    this.stopLoop();
+    const t = this.state.timer;
+    t.state = "idle";
+    t.totalSeconds = this.phaseSeconds(t.phase);
+    t.remainingSeconds = t.totalSeconds;
+    t.elapsedSeconds = 0;
+    t.progress = 0;
+    t.nearEnd = false;
+    this.emit();
+  }
+
+  async updateSettings(patch: SettingsPatch): Promise<void> {
+    this.state.settings = { ...this.state.settings, ...patch };
+    if (patch.activeTheme && this.themes.manifests[patch.activeTheme]) {
+      this.state.activeTheme = this.themes.manifests[patch.activeTheme];
+      this.state.themeVersion += 1;
+    }
+    this.state.timer.roundsBeforeLongBreak = this.state.settings.roundsBeforeLongBreak;
+    if (this.state.timer.state === "idle") {
+      const secs = this.phaseSeconds(this.state.timer.phase);
+      this.state.timer.totalSeconds = secs;
+      this.state.timer.remainingSeconds = secs;
+    }
+    this.emit();
+  }
+
+  async moveWindowBy(dx: number, dy: number): Promise<void> {
+    this.state.windowState.x += Math.round(dx);
+    this.state.windowState.y += Math.round(dy);
+  }
+
+  async setWindowPos(x: number, y: number): Promise<void> {
+    this.state.windowState.x = Math.round(x);
+    this.state.windowState.y = Math.round(y);
+    this.state.windowState.hasPosition = true;
+  }
+
+  async setScale(scale: number): Promise<void> {
+    this.state.windowState.scale = clamp(Number(scale.toFixed(2)), 0.6, 1.8);
+    this.emit();
+  }
+
+  async setInputRegions(_rects: InputRect[]): Promise<void> {
+    // No-op in browser preview.
+  }
+
+  async toggleLock(): Promise<void> {
+    this.state.windowState.locked = !this.state.windowState.locked;
+    this.emit();
+  }
+
+  async toggleMiniMode(): Promise<void> {
+    this.state.windowState.miniMode = !this.state.windowState.miniMode;
+    this.emit();
+  }
+
+  async toggleClickThrough(): Promise<void> {
+    this.state.windowState.clickThrough = !this.state.windowState.clickThrough;
+    this.emit();
+  }
+
+  async openSettings(): Promise<void> {
+    window.location.hash = "#/settings";
+  }
+
+  async openThemesDir(): Promise<void> {
+    console.info("[MockBridge] OpenThemesDir()");
+  }
+
+  async importThemeZip(): Promise<ImportThemeResult> {
+    return {
+      ok: true,
+      imported: ["pink-casual"],
+      activeTheme: "pink-casual",
+      message: "预览模式：已模拟导入主题包（pink-casual）",
+    };
+  }
+
+  async exportCSV(): Promise<ExportCSVResult> {
+    return {
+      ok: true,
+      path: "maidoro-records-preview.csv",
+      message: "预览模式：已模拟导出 CSV（共 " + this.state.stats.recent.length + " 条记录）",
+    };
+  }
+
+  async poke(): Promise<void> {
+    this.emit("poke");
+  }
+
+  async showContextMenu(x: number, y: number): Promise<void> {
+    console.info("[MockBridge] ShowContextMenu", { x, y });
+  }
+
+  async quit(): Promise<void> {
+    console.info("[MockBridge] Quit()");
+  }
+}
+
+const mockBackend = new MockBackend();
+
+/* -------------------------------------------------------------------------- */
+/*  Public Bridge API                                                         */
+/* -------------------------------------------------------------------------- */
+
+export function GetBootstrap(): Promise<AppStatePayload> {
+  return isMyGoRuntime() ? invoke<AppStatePayload>("GetBootstrap") : mockBackend.getBootstrap();
+}
+
+export function TimerStart(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("TimerStart") : mockBackend.timerStart();
+}
+
+export function TimerPause(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("TimerPause") : mockBackend.timerPause();
+}
+
+export function TimerToggle(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("TimerToggle") : mockBackend.timerToggle();
+}
+
+export function TimerSkip(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("TimerSkip") : mockBackend.timerSkip();
+}
+
+export function TimerReset(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("TimerReset") : mockBackend.timerReset();
+}
+
+export function UpdateSettings(patch: SettingsPatch): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("UpdateSettings", patch) : mockBackend.updateSettings(patch);
+}
+
+export function MoveWindowBy(dx: number, dy: number): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("MoveWindowBy", dx, dy) : mockBackend.moveWindowBy(dx, dy);
+}
+
+export function SetWindowPos(x: number, y: number): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("SetWindowPos", x, y) : mockBackend.setWindowPos(x, y);
+}
+
+export function SetScale(scale: number): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("SetScale", scale) : mockBackend.setScale(scale);
+}
+
+export function SetInputRegions(rects: InputRect[]): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("SetInputRegions", rects) : mockBackend.setInputRegions(rects);
+}
+
+export function ToggleLock(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("ToggleLock") : mockBackend.toggleLock();
+}
+
+export function ToggleMiniMode(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("ToggleMiniMode") : mockBackend.toggleMiniMode();
+}
+
+export function ToggleClickThrough(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("ToggleClickThrough") : mockBackend.toggleClickThrough();
+}
+
+export function OpenSettings(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("OpenSettings") : mockBackend.openSettings();
+}
+
+export function OpenThemesDir(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("OpenThemesDir") : mockBackend.openThemesDir();
+}
+
+export function ImportThemeZip(): Promise<ImportThemeResult> {
+  return isMyGoRuntime() ? invoke<ImportThemeResult>("ImportThemeZip") : mockBackend.importThemeZip();
+}
+
+export function ExportCSV(): Promise<ExportCSVResult> {
+  return isMyGoRuntime() ? invoke<ExportCSVResult>("ExportCSV") : mockBackend.exportCSV();
+}
+
+export function Poke(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("Poke") : mockBackend.poke();
+}
+
+export function ShowContextMenu(x: number, y: number): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("ShowContextMenu", x, y) : mockBackend.showContextMenu(x, y);
+}
+
+export function Quit(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("Quit") : mockBackend.quit();
+}
+
+export function onStateUpdate(listener: (payload: AppStatePayload) => void): () => void {
+  if (isMyGoRuntime() && window.mygo) {
+    return window.mygo.on<AppStatePayload>(STATE_UPDATE_EVENT, listener);
+  }
+  return mockBackend.subscribe(listener);
+}
+
+export const bridge = {
+  GetBootstrap,
+  TimerStart,
+  TimerPause,
+  TimerToggle,
+  TimerSkip,
+  TimerReset,
+  UpdateSettings,
+  MoveWindowBy,
+  SetWindowPos,
+  SetScale,
+  SetInputRegions,
+  ToggleLock,
+  ToggleMiniMode,
+  ToggleClickThrough,
+  OpenSettings,
+  OpenThemesDir,
+  ImportThemeZip,
+  ExportCSV,
+  Poke,
+  ShowContextMenu,
+  Quit,
+  onStateUpdate,
+  isMyGoRuntime,
+};

@@ -1,0 +1,563 @@
+/* ==========================================================================
+   Part B: Procedural VFX Layer (Layer 3 Persistent Badges + Layer 4 Bursts)
+   All nodes strictly pointer-events: none, GPU transform/opacity only.
+   ========================================================================== */
+
+.pet-vfx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 4;
+}
+
+.pet-vfx-mini-layer {
+  position: absolute;
+  inset: -14px;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 4;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Layer 3: Persistent Badges                                                */
+/* -------------------------------------------------------------------------- */
+
+/* focus: subtle slow-blinking sparkle at top-right */
+.vfx-sparkle {
+  position: absolute;
+  top: 8%;
+  right: 11%;
+  width: 22px;
+  height: 22px;
+  opacity: 0.4;
+  animation: vfxSparkleGlow 3.6s ease-in-out infinite;
+}
+
+@keyframes vfxSparkleGlow {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.88) rotate(0deg);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(1.06) rotate(10deg);
+  }
+}
+
+/* focus-end: anime light-blue sweat drop sliding down */
+.vfx-sweat {
+  position: absolute;
+  top: 18%;
+  right: 14%;
+  width: 16px;
+  height: 22px;
+  animation: vfxSweatSlide 1.7s cubic-bezier(0.32, 0, 0.25, 1) infinite;
+}
+
+@keyframes vfxSweatSlide {
+  0% {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.8);
+  }
+  20% {
+    opacity: 0.95;
+    transform: translateY(0) scale(1);
+  }
+  78% {
+    opacity: 0.9;
+    transform: translateY(11px) scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.84);
+  }
+}
+
+/* break: side teacup + 2 rising steam curves */
+.vfx-tea {
+  position: absolute;
+  right: 2%;
+  bottom: 24%;
+  width: 34px;
+  height: 44px;
+}
+
+.vfx-tea-steam-1 {
+  transform-origin: center bottom;
+  animation: vfxSteamRise 2.4s ease-in-out infinite;
+}
+
+.vfx-tea-steam-2 {
+  transform-origin: center bottom;
+  animation: vfxSteamRise 2.4s ease-in-out 0.95s infinite;
+}
+
+@keyframes vfxSteamRise {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scaleY(0.75);
+  }
+  28% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-11px) scaleY(1.08);
+  }
+}
+
+/* long-break: Z -> z -> z floating sleep bubbles */
+.vfx-zzz {
+  position: absolute;
+  top: 4%;
+  right: 8%;
+  width: 38px;
+  height: 46px;
+}
+
+.vfx-zzz-char {
+  position: absolute;
+  font-weight: 800;
+  color: var(--pet-accent, #49c6c6);
+  text-shadow:
+    0 1px 0 #ffffff,
+    0 -1px 0 #ffffff,
+    1px 0 0 #ffffff,
+    -1px 0 0 #ffffff;
+  opacity: 0;
+  animation: vfxZzzFloat 3.3s ease-in-out infinite;
+}
+
+.vfx-zzz-1 {
+  left: 4px;
+  bottom: 4px;
+  font-size: 16px;
+  animation-delay: 0s;
+}
+
+.vfx-zzz-2 {
+  left: 14px;
+  bottom: 12px;
+  font-size: 13px;
+  animation-delay: 1.05s;
+}
+
+.vfx-zzz-3 {
+  left: 22px;
+  bottom: 18px;
+  font-size: 10.5px;
+  animation-delay: 2.1s;
+}
+
+@keyframes vfxZzzFloat {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.72) rotate(-8deg);
+  }
+  22% {
+    opacity: 0.92;
+  }
+  75% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(10px, -18px) scale(1.08) rotate(8deg);
+  }
+}
+
+/* optional music notes badge */
+.vfx-music {
+  position: absolute;
+  top: 6%;
+  right: 8%;
+  width: 36px;
+  height: 40px;
+}
+
+.vfx-note {
+  position: absolute;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--pet-primary, #f27b9b);
+  text-shadow: 0 1px 3px rgba(255, 255, 255, 0.9);
+  opacity: 0;
+  animation: vfxNoteFloat 2.8s ease-in-out infinite;
+}
+
+.vfx-note-1 {
+  left: 2px;
+  bottom: 4px;
+}
+
+.vfx-note-2 {
+  left: 17px;
+  bottom: 8px;
+  color: var(--pet-accent, #49c6c6);
+  animation-delay: 1.25s;
+}
+
+@keyframes vfxNoteFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) rotate(-10deg) scale(0.8);
+  }
+  25% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(6px, -18px) rotate(12deg) scale(1.06);
+  }
+}
+
+/* paused: translucent pause double-bar overhead badge */
+.vfx-pause {
+  position: absolute;
+  top: 2%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.84);
+  border: 1.5px solid rgba(38, 48, 86, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(38, 48, 86, 0.12);
+  animation: vfxPauseDrift 3.6s ease-in-out infinite;
+}
+
+@keyframes vfxPauseDrift {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: translateX(-50%) translateY(0);
+  }
+  50% {
+    opacity: 0.94;
+    transform: translateX(-50%) translateY(-4px);
+  }
+}
+
+/* poke: overhead comic ?! + bilateral blush puffs */
+.vfx-exclaim-wrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.vfx-exclaim {
+  position: absolute;
+  top: 2%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 30px;
+  animation: vfxExclaimPop 1.2s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+
+@keyframes vfxExclaimPop {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(10px) scale(0.5);
+  }
+  18% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(-4px) scale(1.12);
+  }
+  32% {
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  78% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(-2px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-8px) scale(0.92);
+  }
+}
+
+.vfx-blush {
+  position: absolute;
+  top: 44%;
+  width: 24px;
+  height: 13px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(242, 123, 155, 0.62) 0%, rgba(242, 123, 155, 0) 74%);
+  animation: vfxBlushPulse 1.2s ease-out forwards;
+}
+
+.vfx-blush-left {
+  left: 16%;
+}
+
+.vfx-blush-right {
+  right: 16%;
+}
+
+@keyframes vfxBlushPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  20% {
+    opacity: 0.95;
+    transform: scale(1.08);
+  }
+  75% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+/* celebrate overhead starlight */
+.vfx-celebrate-halo {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 56px;
+  height: 26px;
+  animation: vfxHaloTwinkle 1.4s ease-in-out infinite;
+}
+
+@keyframes vfxHaloTwinkle {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: translateX(-50%) scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.08);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Layer 4: One-Shot Burst & Ripple Effects                                  */
+/* -------------------------------------------------------------------------- */
+
+/* focus-start: foot pink soft ripple */
+.vfx-foot-ripple {
+  position: absolute;
+  left: 50%;
+  bottom: 4%;
+  width: 96px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid var(--pet-primary, #f27b9b);
+  box-shadow: 0 0 12px rgba(242, 123, 155, 0.35);
+  transform: translateX(-50%) scale(0.35);
+  opacity: 0;
+  animation: vfxFootRipple 540ms cubic-bezier(0.16, 0.85, 0.3, 1) forwards;
+}
+
+@keyframes vfxFootRipple {
+  0% {
+    opacity: 0.85;
+    transform: translateX(-50%) scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scale(1.45);
+  }
+}
+
+/* break-start: floating cyan bubbles */
+.vfx-bubble-dot {
+  position: absolute;
+  left: 50%;
+  bottom: 32%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.6px solid var(--pet-accent, #49c6c6);
+  background: rgba(73, 198, 198, 0.24);
+  opacity: 0;
+  animation: vfxCyanBubble 1.15s ease-out forwards;
+}
+
+@keyframes vfxCyanBubble {
+  0% {
+    opacity: 0;
+    transform: translate(var(--bx0), 0) scale(0.5);
+  }
+  20% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--bx1), var(--by1)) scale(1.1);
+  }
+}
+
+/* long-break-start: gentle falling stardust */
+.vfx-stardust {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  opacity: 0;
+  animation: vfxStardustFall 1.5s ease-out forwards;
+}
+
+@keyframes vfxStardustFall {
+  0% {
+    opacity: 0;
+    transform: translate(var(--sx0), -10px) scale(0.6) rotate(0deg);
+  }
+  24% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sx1), 78px) scale(0.9) rotate(75deg);
+  }
+}
+
+/* drag-start: 2 comic motion lines */
+.vfx-drag-lines {
+  position: absolute;
+  top: 10%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 72px;
+  height: 26px;
+  opacity: 0;
+  animation: vfxDragLines 420ms ease-out forwards;
+}
+
+@keyframes vfxDragLines {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.75);
+  }
+  25% {
+    opacity: 0.95;
+    transform: translateX(-50%) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-6px) scale(1.12);
+  }
+}
+
+/* poke: click ripple + mini flying hearts */
+.vfx-poke-ripple {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--pet-primary, #f27b9b);
+  transform: translate(-50%, -50%) scale(0.3);
+  opacity: 0;
+  animation: vfxPokeRipple 460ms ease-out forwards;
+}
+
+@keyframes vfxPokeRipple {
+  0% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.45);
+  }
+}
+
+.vfx-poke-heart {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  color: var(--pet-primary, #f27b9b);
+  opacity: 0;
+  animation: vfxPokeHeart 820ms cubic-bezier(0.18, 0.84, 0.32, 1) forwards;
+}
+
+@keyframes vfxPokeHeart {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--hx)), calc(-50% + var(--hy))) scale(1.05) rotate(var(--hrot));
+  }
+}
+
+/* celebrate: dual-wave star + heart + confetti burst */
+.vfx-burst-piece {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 15px;
+  height: 15px;
+  opacity: 0;
+  animation: vfxCelebratePiece 1.4s cubic-bezier(0.16, 0.86, 0.3, 1) forwards;
+}
+
+.vfx-burst-piece.is-confetti {
+  width: 8px;
+  height: 12px;
+}
+
+@keyframes vfxCelebratePiece {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.35) rotate(0deg);
+  }
+  16% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1.02) rotate(var(--rot));
+  }
+}
+
+/* mini-mode celebrate: 6 tiny stars around capsule */
+.vfx-mini-star {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  opacity: 0;
+  animation: vfxMiniStar 960ms cubic-bezier(0.18, 0.85, 0.32, 1) forwards;
+}
+
+@keyframes vfxMiniStar {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--mx)), calc(-50% + var(--my))) scale(1) rotate(var(--mrot));
+  }
+}

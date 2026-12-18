@@ -1,0 +1,1193 @@
+package theme
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math/rand/v2"
+	"mime"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+	"maidoro/internal/audio"
+)
+
+const DefaultThemeID = "pink-maid"
+
+// CanonicalStates lists all expected visual states in a theme pack.
+var CanonicalStates = []string{
+	"idle",
+	"focus",
+	"focus-end",
+	"break",
+	"long-break",
+	"paused",
+	"celebrate",
+	"drag",
+	"poke",
+	"mini",
+}
+
+// CanonicalDialogueTriggers lists the supported dialogue timing keys.
+var CanonicalDialogueTriggers = []string{
+	"focusStart",
+	"focusHalf",
+	"focusEnd",
+	"breakStart",
+	"longBreak",
+	"breakEnd",
+	"complete",
+	"paused",
+	"poke",
+}
+
+// Colors holds theme palette values (supports both v0.1 bubbleBg/bubbleText and v0.2 bubble/primaryLight/text).
+type Colors struct {
+	Primary      string `json:"primary"`
+	PrimaryLight string `json:"primaryLight,omitempty"`
+	Secondary    string `json:"secondary"`
+	Accent       string `json:"accent"`
+	Bubble       string `json:"bubble,omitempty"`
+	BubbleBg     string `json:"bubbleBg"`
+	BubbleBorder string `json:"bubbleBorder"`
+	Text         string `json:"text"`
+	BubbleText   string `json:"bubbleText"`
+}
+
+// Anchor defines the normalized sprite anchor point (0..1).
+type Anchor struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// Canvas describes sprite canvas dimensions and anchor string (v0.2.0).
+type Canvas struct {
+	Width    int    `json:"width,omitempty"`
+	Height   int    `json:"height,omitempty"`
+	Anchor   string `json:"anchor,omitempty"`
+	MiniSize int    `json:"miniSize,omitempty"`
+}
+
+// TrayIcons maps timer status to tray icon paths inside a theme pack.
+type TrayIcons struct {
+	Idle   string `json:"idle,omitempty"`
+	Focus  string `json:"focus,omitempty"`
+	Break  string `json:"break,omitempty"`
+	Paused string `json:"paused,omitempty"`
+}
+
+// Icons describes app and tray icon paths inside a theme pack (v0.2.0).
+type Icons struct {
+	App    string    `json:"app,omitempty"`
+	AppPng string    `json:"appPng,omitempty"`
+	Tray   TrayIcons `json:"tray,omitempty"`
+}
+
+// VariantConfig defines an occasional mini-action clip for a state (v0.3.0).
+type VariantConfig struct {
+	Image      string `json:"image"`
+	DurationMs int    `json:"durationMs,omitempty"`
+	Weight     int    `json:"weight,omitempty"`
+}
+
+// StateConfig maps a visual state to its image/video path(s), animation mode, variants, and VFX parameters.
+type StateConfig struct {
+	Image              string          `json:"image"`
+	Static             string          `json:"static,omitempty"`
+	MotionMode         string          `json:"motionMode,omitempty"`
+	Loop               *bool           `json:"loop,omitempty"`
+	VariantIntervalSec []int           `json:"variantIntervalSec,omitempty"`
+	Variants           []VariantConfig `json:"variants,omitempty"`
+	FloatAmp           float64         `json:"floatAmp"`
+	FloatSpeed         float64         `json:"floatSpeed"`
+	TiltDeg            float64         `json:"tiltDeg"`
+	Breathe            float64         `json:"breathe"`
+	Badge              string          `json:"badge,omitempty"`
+	Filter             string          `json:"filter,omitempty"`
+}
+
+// Manifest is the parsed and normalized theme.json metadata.
+type Manifest struct {
+	ID           string                 `json:"id"`
+	Name         string                 `json:"name"`
+	Author       string                 `json:"author"`
+	Version      string                 `json:"version,omitempty"`
+	Description  string                 `json:"description,omitempty"`
+	VfxEnabled   bool                   `json:"vfxEnabled"`
+	Colors       Colors                 `json:"colors"`
+	DefaultScale float64                `json:"defaultScale"`
+	Anchor       Anchor                 `json:"anchor"`
+	Canvas       *Canvas                `json:"canvas,omitempty"`
+	States       map[string]StateConfig `json:"states"`
+	Fallback     string                 `json:"fallback,omitempty"`
+	Icons        *Icons                 `json:"icons,omitempty"`
+}
+
+// rawStateConfig uses pointers for numeric fields so explicit 0 overrides base values.
+type rawStateConfig struct {
+	Image              string          `json:"image"`
+	Static             string          `json:"static"`
+	MotionMode         string          `json:"motionMode"`
+	Loop               *bool           `json:"loop"`
+	VariantIntervalSec []int           `json:"variantIntervalSec"`
+	Variants           []VariantConfig `json:"variants"`
+	FloatAmp           *float64        `json:"floatAmp"`
+	FloatSpeed         *float64        `json:"floatSpeed"`
+	TiltDeg            *float64        `json:"tiltDeg"`
+	Breathe            *float64        `json:"breathe"`
+	Badge              *string         `json:"badge"`
+	Filter             *string         `json:"filter"`
+}
+
+type rawManifest struct {
+	ID           string                    `json:"id"`
+	Name         string                    `json:"name"`
+	Author       string                    `json:"author"`
+	Version      string                    `json:"version"`
+	Description  string                    `json:"description"`
+	VfxEnabled   *bool                     `json:"vfxEnabled"`
+	Colors       Colors                    `json:"colors"`
+	DefaultScale float64                   `json:"defaultScale"`
+	Anchor       Anchor                    `json:"anchor"`
+	Canvas       *Canvas                   `json:"canvas"`
+	States       map[string]rawStateConfig `json:"states"`
+	Fallback     string                    `json:"fallback"`
+	Icons        *Icons                    `json:"icons"`
+}
+
+// Summary is a compact theme entry for selection menus.
+type Summary struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Author      string `json:"author"`
+	Description string `json:"description,omitempty"`
+}
+
+// Dialogues maps trigger names to pools of lines.
+type Dialogues map[string][]string
+
+type loadedTheme struct {
+	manifest  Manifest
+	dialogues Dialogues
+	fsys      fs.FS
+	source    string
+}
+
+// Options configures a theme Manager.
+type Options struct {
+	// BuiltinThemesFS contains multiple embedded themes at its root (e.g. pink-maid/, pink-casual/).
+	BuiltinThemesFS fs.FS
+	// EmbeddedFS is a single embedded default theme FS (kept for backwards compatibility).
+	EmbeddedFS    fs.FS
+	ExeThemesDir  string
+	UserThemesDir string
+	RandIntN      func(n int) int // optional deterministic RNG for tests
+}
+
+// Manager loads, merges, serves, and hot-reloads Maidoro theme packs.
+type Manager struct {
+	mu              sync.RWMutex
+	builtinThemesFS fs.FS
+	embeddedFS      fs.FS
+	exeThemesDir    string
+	userThemesDir   string
+	randIntN        func(n int) int
+
+	themes     map[string]*loadedTheme
+	defaultTh  *loadedTheme
+	version    int64
+	lastPicked map[string]string
+}
+
+// NewManager creates a Manager and performs an initial theme load.
+func NewManager(opts Options) *Manager {
+	rng := opts.RandIntN
+	if rng == nil {
+		rng = rand.IntN
+	}
+	m := &Manager{
+		builtinThemesFS: opts.BuiltinThemesFS,
+		embeddedFS:      opts.EmbeddedFS,
+		exeThemesDir:    opts.ExeThemesDir,
+		userThemesDir:   opts.UserThemesDir,
+		randIntN:        rng,
+		themes:          make(map[string]*loadedTheme),
+		version:         1,
+		lastPicked:      make(map[string]string),
+	}
+	m.Reload()
+	return m
+}
+
+// Version returns the monotonically increasing theme version stamp (for URL cache busting).
+func (m *Manager) Version() int64 {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.version
+}
+
+// Reload rescans all three theme sources (embedded/builtin -> exe themes/ -> user themes/)
+// and increments the version stamp.
+func (m *Manager) Reload() int64 {
+	base, merged := m.loadBuiltinThemes()
+
+	if m.exeThemesDir != "" {
+		loadDirThemes(m.exeThemesDir, "exe", base, merged)
+	}
+	if m.userThemesDir != "" {
+		loadDirThemes(m.userThemesDir, "appdata", base, merged)
+	}
+
+	m.mu.Lock()
+	m.defaultTh = base
+	m.themes = merged
+	m.version++
+	v := m.version
+	m.mu.Unlock()
+	return v
+}
+
+// List returns all loaded themes sorted with pink-maid first, then by ID.
+func (m *Manager) List() []Summary {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	out := make([]Summary, 0, len(m.themes))
+	for _, th := range m.themes {
+		out = append(out, Summary{
+			ID:          th.manifest.ID,
+			Name:        th.manifest.Name,
+			Author:      th.manifest.Author,
+			Description: th.manifest.Description,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ID == DefaultThemeID {
+			return true
+		}
+		if out[j].ID == DefaultThemeID {
+			return false
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// Get returns the normalized Manifest for themeID, falling back to the default theme if missing.
+func (m *Manager) Get(themeID string) Manifest {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if th, ok := m.themes[themeID]; ok {
+		return cloneManifest(th.manifest)
+	}
+	return cloneManifest(m.defaultTh.manifest)
+}
+
+// TrayIconBytes returns PNG bytes for the given theme and tray state ("idle", "focus", "break", "paused").
+// Prefers 64px variants when present (matching slim builtin packs), then exact configured path,
+// then falls back to the default theme.
+func (m *Manager) TrayIconBytes(themeID, state string) ([]byte, bool) {
+	m.mu.RLock()
+	th := m.themes[themeID]
+	def := m.defaultTh
+	m.mu.RUnlock()
+
+	state = strings.ToLower(strings.TrimSpace(state))
+	if state == "shortbreak" || state == "longbreak" || state == "long-break" {
+		state = "break"
+	}
+
+	if th != nil {
+		if data, ok := readThemeTrayIcon(th, state); ok {
+			return data, true
+		}
+	}
+	if def != nil && def != th {
+		if data, ok := readThemeTrayIcon(def, state); ok {
+			return data, true
+		}
+	}
+	return nil, false
+}
+
+func readThemeTrayIcon(th *loadedTheme, state string) ([]byte, bool) {
+	if th == nil || th.fsys == nil {
+		return nil, false
+	}
+	var configured string
+	if th.manifest.Icons != nil {
+		switch state {
+		case "focus":
+			configured = th.manifest.Icons.Tray.Focus
+		case "break":
+			configured = th.manifest.Icons.Tray.Break
+		case "paused":
+			configured = th.manifest.Icons.Tray.Paused
+		default:
+			configured = th.manifest.Icons.Tray.Idle
+		}
+	}
+
+	var candidates []string
+	if configured != "" {
+		clean := strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(configured, "\\", "/")), "/")
+		// Prefer 64px variant if configured points to 256px (matches slim embedded packs).
+		if strings.Contains(clean, "-256.png") {
+			candidates = append(candidates, strings.Replace(clean, "-256.png", "-64.png", 1))
+		}
+		candidates = append(candidates, clean)
+	}
+	candidates = append(candidates,
+		fmt.Sprintf("icons/tray-%s-64.png", state),
+		fmt.Sprintf("icons/tray-%s-256.png", state),
+		fmt.Sprintf("icons/tray-%s.png", state),
+	)
+
+	for _, c := range candidates {
+		if data, ok := readFSFile(th.fsys, c); ok {
+			return data, true
+		}
+	}
+	return nil, false
+}
+
+// PickDialogue selects a random dialogue line for (themeID, trigger) without repeating
+// the immediately previous line in the same group (when len >= 2).
+// Supports bidirectional v0.1/v0.2 aliases (start <-> focusStart, halfway <-> focusHalf, break <-> breakStart)
+// and longBreak fallback to breakStart. Falls back to the default theme if missing/empty.
+func (m *Manager) PickDialogue(themeID, trigger string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	canon := canonicalDialogueTrigger(trigger)
+
+	var pool []string
+	if th, ok := m.themes[themeID]; ok {
+		pool = lookupDialoguePool(th.dialogues, canon)
+	}
+	if len(pool) == 0 && m.defaultTh != nil {
+		pool = lookupDialoguePool(m.defaultTh.dialogues, canon)
+	}
+	if len(pool) == 0 {
+		return ""
+	}
+	if len(pool) == 1 {
+		return pool[0]
+	}
+
+	key := themeID + ":" + canon
+	last := m.lastPicked[key]
+
+	candidates := make([]string, 0, len(pool))
+	for _, line := range pool {
+		if line != last {
+			candidates = append(candidates, line)
+		}
+	}
+	if len(candidates) == 0 {
+		candidates = pool
+	}
+
+	picked := candidates[m.randIntN(len(candidates))]
+	m.lastPicked[key] = picked
+	return picked
+}
+
+func canonicalDialogueTrigger(trigger string) string {
+	switch trigger {
+	case "start":
+		return "focusStart"
+	case "halfway":
+		return "focusHalf"
+	case "break":
+		return "breakStart"
+	default:
+		return trigger
+	}
+}
+
+func lookupDialoguePool(d Dialogues, canon string) []string {
+	if d == nil {
+		return nil
+	}
+	if pool := d[canon]; len(pool) > 0 {
+		return pool
+	}
+	if canon == "longBreak" {
+		if pool := d["breakStart"]; len(pool) > 0 {
+			return pool
+		}
+	}
+	return nil
+}
+
+// Handler returns an http.Handler suitable for mygo.Protocol.Handle("theme", mgr.Handler())
+// or mounted under /theme/ via http.StripPrefix("/theme", mgr.Handler()).
+//
+// Supported URL paths:
+//   - /<themeId>/assets/<file>
+//   - /<themeId>/sounds/<name>
+//   - /_builtin/sounds/<name>
+func (m *Manager) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		cleanPath := path.Clean("/" + r.URL.Path)
+		trimmed := strings.TrimPrefix(cleanPath, "/")
+		parts := strings.Split(trimmed, "/")
+		if len(parts) < 3 {
+			http.NotFound(w, r)
+			return
+		}
+		for _, p := range parts {
+			if p == "" || p == "." || p == ".." {
+				http.NotFound(w, r)
+				return
+			}
+		}
+
+		themeID := parts[0]
+		kind := parts[1]
+		rel := path.Join(parts[2:]...)
+
+		switch {
+		case themeID == "_builtin" && kind == "sounds":
+			m.serveBuiltinSound(w, r, rel)
+		case kind == "assets":
+			m.serveAsset(w, r, themeID, rel)
+		case kind == "sounds":
+			m.serveSound(w, r, themeID, rel)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+func (m *Manager) serveBuiltinSound(w http.ResponseWriter, r *http.Request, name string) {
+	data, ok := audio.BuiltinWAV(name)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "audio/wav")
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+}
+
+func (m *Manager) serveAsset(w http.ResponseWriter, r *http.Request, themeID, rel string) {
+	m.mu.RLock()
+	th := m.themes[themeID]
+	def := m.defaultTh
+	m.mu.RUnlock()
+
+	assetRel := path.Join("assets", rel)
+
+	// 1. Try requested theme directly (and .webp -> .png fallback for slim embedded packs).
+	if th != nil && th.fsys != nil {
+		if servedPath, data, ok := readAssetWithWebpFallback(th.fsys, assetRel); ok {
+			serveBytes(w, r, servedPath, data)
+			return
+		}
+	}
+
+	// 2. Fallback to default theme exact path (and .webp -> .png fallback).
+	if def != nil && def.fsys != nil {
+		if servedPath, data, ok := readAssetWithWebpFallback(def.fsys, assetRel); ok {
+			serveBytes(w, r, servedPath, data)
+			return
+		}
+		// 3. Fallback by state stem (e.g. custom theme asked for poke.webp, default has poke.png).
+		stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
+		if sc, ok := def.manifest.States[stem]; ok {
+			for _, candidate := range []string{sc.Image, sc.Static} {
+				if candidate == "" {
+					continue
+				}
+				if servedPath, data, ok := readAssetWithWebpFallback(def.fsys, candidate); ok {
+					serveBytes(w, r, servedPath, data)
+					return
+				}
+			}
+		}
+		// 4. Final fallback: default idle image.
+		if sc, ok := def.manifest.States["idle"]; ok {
+			for _, candidate := range []string{sc.Image, sc.Static} {
+				if candidate == "" {
+					continue
+				}
+				if servedPath, data, ok := readAssetWithWebpFallback(def.fsys, candidate); ok {
+					serveBytes(w, r, servedPath, data)
+					return
+				}
+			}
+		}
+	}
+
+	http.NotFound(w, r)
+}
+
+func readAssetWithWebpFallback(fsys fs.FS, assetRel string) (string, []byte, bool) {
+	if data, ok := readFSFile(fsys, assetRel); ok {
+		return assetRel, data, true
+	}
+	lower := strings.ToLower(assetRel)
+	if strings.HasSuffix(lower, ".webp") || strings.HasSuffix(lower, ".webm") {
+		pngRel := assetRel[:len(assetRel)-5] + ".png"
+		if data, ok := readFSFile(fsys, pngRel); ok {
+			return pngRel, data, true
+		}
+	}
+	return "", nil, false
+}
+
+func (m *Manager) serveSound(w http.ResponseWriter, r *http.Request, themeID, name string) {
+	m.mu.RLock()
+	th := m.themes[themeID]
+	def := m.defaultTh
+	m.mu.RUnlock()
+
+	candidates := soundCandidates(name)
+
+	if th != nil && th.fsys != nil {
+		for _, c := range candidates {
+			if data, ok := readFSFile(th.fsys, c); ok {
+				serveBytes(w, r, c, data)
+				return
+			}
+		}
+	}
+
+	if def != nil && def.fsys != nil {
+		for _, c := range candidates {
+			if data, ok := readFSFile(def.fsys, c); ok {
+				serveBytes(w, r, c, data)
+				return
+			}
+		}
+	}
+
+	// Fallback to synthesized built-in WAV.
+	m.serveBuiltinSound(w, r, name)
+}
+
+func soundCandidates(name string) []string {
+	clean := path.Base(name)
+	if path.Ext(clean) != "" {
+		return []string{path.Join("sounds", clean)}
+	}
+	return []string{
+		path.Join("sounds", clean+".wav"),
+		path.Join("sounds", clean+".mp3"),
+		path.Join("sounds", clean+".ogg"),
+	}
+}
+
+func serveBytes(w http.ResponseWriter, r *http.Request, name string, data []byte) {
+	ct := contentTypeForName(name)
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, path.Base(name), time.Time{}, bytes.NewReader(data))
+}
+
+func contentTypeForName(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".webm":
+		return "video/webm"
+	case ".png":
+		return "image/png"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".svg":
+		return "image/svg+xml"
+	case ".wav":
+		return "audio/wav"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".ogg":
+		return "audio/ogg"
+	default:
+		if ct := mime.TypeByExtension(path.Ext(name)); ct != "" {
+			return ct
+		}
+		return "application/octet-stream"
+	}
+}
+
+// Watch watches external theme directories (exeThemesDir and userThemesDir) using
+// mygo.WatchFiles with debouncing, reloads themes on changes, and invokes onChange.
+// Blocks until ctx is cancelled.
+func (m *Manager) Watch(ctx context.Context, onChange func(version int64)) error {
+	dirs := m.watchableDirs()
+	if len(dirs) == 0 {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	trigger := make(chan struct{}, 1)
+	var wg sync.WaitGroup
+	var started int
+	var firstErr error
+
+	for _, dir := range dirs {
+		w, err := mygo.WatchFiles(ctx, dir, mygo.FileWatchOptions{
+			Recursive: true,
+			Debounce:  200 * time.Millisecond,
+			MaxDelay:  500 * time.Millisecond,
+		})
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		started++
+		wg.Add(1)
+		go func(watcher *mygo.FileWatcher) {
+			defer wg.Done()
+			defer watcher.Close()
+			for {
+				events, err := watcher.Next(ctx)
+				if err != nil {
+					if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
+						return
+					}
+					return
+				}
+				if len(events) > 0 {
+					select {
+					case trigger <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}(w)
+	}
+
+	if started == 0 {
+		if firstErr != nil {
+			return fmt.Errorf("theme: watch external dirs: %w", firstErr)
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	const debounceWindow = 250 * time.Millisecond
+	var timer *time.Timer
+	var timerCh <-chan time.Time
+
+	for {
+		select {
+		case <-ctx.Done():
+			if timer != nil {
+				timer.Stop()
+			}
+			wg.Wait()
+			return ctx.Err()
+		case <-trigger:
+			if timer == nil {
+				timer = time.NewTimer(debounceWindow)
+				timerCh = timer.C
+			} else {
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				timer.Reset(debounceWindow)
+			}
+		case <-timerCh:
+			timer = nil
+			timerCh = nil
+			v := m.Reload()
+			if onChange != nil {
+				onChange(v)
+			}
+		}
+	}
+}
+
+func (m *Manager) watchableDirs() []string {
+	seen := make(map[string]bool)
+	var dirs []string
+	for _, d := range []string{m.exeThemesDir, m.userThemesDir} {
+		if d == "" {
+			continue
+		}
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			continue
+		}
+		abs, err := filepath.Abs(d)
+		if err != nil {
+			continue
+		}
+		key := strings.ToLower(abs)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		dirs = append(dirs, abs)
+	}
+	return dirs
+}
+
+func (m *Manager) loadBuiltinThemes() (*loadedTheme, map[string]*loadedTheme) {
+	fallback := hardcodedDefaultTheme()
+	merged := map[string]*loadedTheme{}
+
+	// 1. Multi-theme BuiltinThemesFS (e.g. pink-maid/, pink-casual/).
+	if m.builtinThemesFS != nil {
+		// Load pink-maid first as base if present.
+		base := fallback
+		if sub, err := fs.Sub(m.builtinThemesFS, DefaultThemeID); err == nil && fsFileExists(sub, "theme.json") {
+			base = loadSingleTheme(DefaultThemeID, sub, "embedded", fallback)
+		}
+		merged[base.manifest.ID] = base
+
+		if entries, err := fs.ReadDir(m.builtinThemesFS, "."); err == nil {
+			for _, entry := range entries {
+				if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+					continue
+				}
+				name := entry.Name()
+				if name == DefaultThemeID {
+					continue
+				}
+				if sub, err := fs.Sub(m.builtinThemesFS, name); err == nil {
+					th := loadSingleTheme(name, sub, "embedded", base)
+					merged[th.manifest.ID] = th
+				}
+			}
+		}
+		return base, merged
+	}
+
+	// 2. Single-theme EmbeddedFS (backwards compatibility).
+	base := fallback
+	if m.embeddedFS != nil {
+		fsys := m.embeddedFS
+		if !fsFileExists(fsys, "theme.json") {
+			if sub, err := fs.Sub(fsys, DefaultThemeID); err == nil && fsFileExists(sub, "theme.json") {
+				fsys = sub
+			} else if sub, err := fs.Sub(fsys, "default_theme"); err == nil && fsFileExists(sub, "theme.json") {
+				fsys = sub
+			}
+		}
+		base = loadSingleTheme(DefaultThemeID, fsys, "embedded", fallback)
+	}
+	merged[base.manifest.ID] = base
+	return base, merged
+}
+
+func loadDirThemes(rootDir, source string, base *loadedTheme, out map[string]*loadedTheme) {
+	entries, err := os.ReadDir(rootDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		dirPath := filepath.Join(rootDir, name)
+		fsys := os.DirFS(dirPath)
+		th := loadSingleTheme(name, fsys, source, base)
+		out[th.manifest.ID] = th
+	}
+}
+
+func loadSingleTheme(dirID string, fsys fs.FS, source string, base *loadedTheme) *loadedTheme {
+	var raw rawManifest
+	manifestOK := false
+	if data, ok := readFSFile(fsys, "theme.json"); ok {
+		if err := json.Unmarshal(data, &raw); err == nil {
+			manifestOK = true
+		}
+	}
+
+	manifest := mergeManifest(dirID, raw, manifestOK, fsys, base)
+
+	var rawDialogues Dialogues
+	if data, ok := readFSFile(fsys, "dialogues.json"); ok {
+		_ = json.Unmarshal(data, &rawDialogues)
+	}
+	dialogues := mergeDialogues(rawDialogues, base)
+
+	return &loadedTheme{
+		manifest:  manifest,
+		dialogues: dialogues,
+		fsys:      fsys,
+		source:    source,
+	}
+}
+
+func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base *loadedTheme) Manifest {
+	res := cloneManifest(base.manifest)
+	if !parsed {
+		res.ID = dirID
+		if dirID != base.manifest.ID {
+			res.Name = dirID
+		}
+		return res
+	}
+
+	if strings.TrimSpace(raw.ID) != "" {
+		res.ID = strings.TrimSpace(raw.ID)
+	} else {
+		res.ID = dirID
+	}
+	if strings.TrimSpace(raw.Name) != "" {
+		res.Name = strings.TrimSpace(raw.Name)
+	} else if res.ID != base.manifest.ID {
+		res.Name = res.ID
+	}
+	if strings.TrimSpace(raw.Author) != "" {
+		res.Author = strings.TrimSpace(raw.Author)
+	}
+	if strings.TrimSpace(raw.Version) != "" {
+		res.Version = strings.TrimSpace(raw.Version)
+	}
+	if strings.TrimSpace(raw.Description) != "" {
+		res.Description = strings.TrimSpace(raw.Description)
+	}
+	if raw.VfxEnabled != nil {
+		res.VfxEnabled = *raw.VfxEnabled
+	}
+	if raw.DefaultScale > 0 {
+		res.DefaultScale = raw.DefaultScale
+	}
+	if raw.Canvas != nil {
+		cp := *raw.Canvas
+		res.Canvas = &cp
+		if ax, ay, ok := parseAnchorPercent(raw.Canvas.Anchor); ok {
+			res.Anchor = Anchor{X: ax, Y: ay}
+		}
+	}
+	if raw.Anchor.X > 0 || raw.Anchor.Y > 0 {
+		res.Anchor = raw.Anchor
+	}
+	if strings.TrimSpace(raw.Fallback) != "" {
+		res.Fallback = strings.TrimSpace(raw.Fallback)
+	}
+	if raw.Icons != nil {
+		cp := *raw.Icons
+		res.Icons = &cp
+	}
+
+	// Merge colors field by field; sync bubble <-> bubbleBg and text <-> bubbleText.
+	if raw.Colors.Primary != "" {
+		res.Colors.Primary = raw.Colors.Primary
+	}
+	if raw.Colors.PrimaryLight != "" {
+		res.Colors.PrimaryLight = raw.Colors.PrimaryLight
+	}
+	if raw.Colors.Secondary != "" {
+		res.Colors.Secondary = raw.Colors.Secondary
+	}
+	if raw.Colors.Accent != "" {
+		res.Colors.Accent = raw.Colors.Accent
+	}
+	bubbleColor := raw.Colors.Bubble
+	if bubbleColor == "" {
+		bubbleColor = raw.Colors.BubbleBg
+	}
+	if bubbleColor != "" {
+		res.Colors.Bubble = bubbleColor
+		res.Colors.BubbleBg = bubbleColor
+	}
+	if raw.Colors.BubbleBorder != "" {
+		res.Colors.BubbleBorder = raw.Colors.BubbleBorder
+	}
+	textColor := raw.Colors.Text
+	if textColor == "" {
+		textColor = raw.Colors.BubbleText
+	}
+	if textColor != "" {
+		res.Colors.Text = textColor
+		res.Colors.BubbleText = textColor
+	}
+
+	// Merge states: validate referenced image/static exists in fsys (allowing .webp -> .png fallback for slim embedded packs).
+	for stateName, sc := range raw.States {
+		merged := res.States[stateName]
+		if sc.Static != "" {
+			staticPath := normalizeAssetPath(sc.Static)
+			if fsFileExists(fsys, staticPath) {
+				merged.Static = staticPath
+			}
+		}
+		if sc.Image != "" {
+			imgPath := normalizeAssetPath(sc.Image)
+			if fsFileExists(fsys, imgPath) {
+				merged.Image = imgPath
+			} else if lower := strings.ToLower(imgPath); strings.HasSuffix(lower, ".webp") || strings.HasSuffix(lower, ".webm") {
+				pngPath := imgPath[:len(imgPath)-5] + ".png"
+				if fsFileExists(fsys, pngPath) {
+					merged.Image = pngPath
+				}
+			} else if merged.Static != "" && fsFileExists(fsys, merged.Static) {
+				merged.Image = merged.Static
+			}
+		}
+		if sc.MotionMode != "" {
+			merged.MotionMode = sc.MotionMode
+		}
+		if sc.Loop != nil {
+			v := *sc.Loop
+			merged.Loop = &v
+		}
+		if len(sc.VariantIntervalSec) > 0 {
+			merged.VariantIntervalSec = append([]int(nil), sc.VariantIntervalSec...)
+		}
+		if len(sc.Variants) > 0 {
+			var valid []VariantConfig
+			for _, vc := range sc.Variants {
+				if vc.Image == "" {
+					continue
+				}
+				vPath := normalizeAssetPath(vc.Image)
+				if !fsFileExists(fsys, vPath) {
+					if lower := strings.ToLower(vPath); strings.HasSuffix(lower, ".webp") || strings.HasSuffix(lower, ".webm") {
+						pngPath := vPath[:len(vPath)-5] + ".png"
+						if fsFileExists(fsys, pngPath) {
+							vPath = pngPath
+						} else {
+							continue
+						}
+					} else {
+						continue
+					}
+				}
+				vc.Image = vPath
+				valid = append(valid, vc)
+			}
+			merged.Variants = valid
+		}
+		if sc.FloatAmp != nil {
+			merged.FloatAmp = *sc.FloatAmp
+		}
+		if sc.FloatSpeed != nil {
+			merged.FloatSpeed = *sc.FloatSpeed
+		}
+		if sc.TiltDeg != nil {
+			merged.TiltDeg = *sc.TiltDeg
+		}
+		if sc.Breathe != nil {
+			merged.Breathe = *sc.Breathe
+		}
+		if sc.Badge != nil {
+			merged.Badge = *sc.Badge
+		}
+		if sc.Filter != nil {
+			merged.Filter = *sc.Filter
+		}
+		res.States[stateName] = merged
+	}
+
+	// Ensure every canonical state exists.
+	for _, st := range CanonicalStates {
+		if _, ok := res.States[st]; !ok {
+			if baseSC, ok := base.manifest.States[st]; ok {
+				res.States[st] = baseSC
+			}
+		}
+	}
+
+	return res
+}
+
+// parseAnchorPercent parses CSS-like anchor strings such as "50% 92%" into (0.5, 0.92).
+func parseAnchorPercent(s string) (float64, float64, bool) {
+	fields := strings.Fields(strings.TrimSpace(s))
+	if len(fields) != 2 {
+		return 0, 0, false
+	}
+	parseOne := func(tok string) (float64, bool) {
+		tok = strings.TrimSpace(tok)
+		if strings.HasSuffix(tok, "%") {
+			v, err := strconv.ParseFloat(strings.TrimSuffix(tok, "%"), 64)
+			if err != nil {
+				return 0, false
+			}
+			return v / 100.0, true
+		}
+		v, err := strconv.ParseFloat(tok, 64)
+		if err != nil {
+			return 0, false
+		}
+		return v, true
+	}
+	x, ok1 := parseOne(fields[0])
+	y, ok2 := parseOne(fields[1])
+	if !ok1 || !ok2 {
+		return 0, 0, false
+	}
+	return x, y, true
+}
+
+func mergeDialogues(raw Dialogues, base *loadedTheme) Dialogues {
+	// Normalize raw keys with v0.1/v0.2 bidirectional aliases.
+	normalized := make(Dialogues)
+	for k, v := range raw {
+		canon := canonicalDialogueTrigger(k)
+		for _, l := range v {
+			if trimmed := strings.TrimSpace(l); trimmed != "" {
+				normalized[canon] = append(normalized[canon], trimmed)
+			}
+		}
+	}
+
+	out := make(Dialogues, len(CanonicalDialogueTriggers))
+	for _, trig := range CanonicalDialogueTriggers {
+		lines := normalized[trig]
+		if len(lines) == 0 && trig == "longBreak" {
+			lines = normalized["breakStart"]
+		}
+		if len(lines) == 0 && base != nil {
+			lines = append([]string(nil), base.dialogues[trig]...)
+		}
+		if len(lines) > 0 {
+			out[trig] = lines
+		}
+	}
+	// Preserve any extra custom trigger groups too.
+	for k, v := range normalized {
+		if _, exists := out[k]; exists {
+			continue
+		}
+		if len(v) > 0 {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func normalizeAssetPath(p string) string {
+	p = strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(p, "\\", "/")), "/")
+	if !strings.HasPrefix(p, "assets/") {
+		return path.Join("assets", p)
+	}
+	return p
+}
+
+func readFSFile(fsys fs.FS, name string) ([]byte, bool) {
+	if fsys == nil || name == "" {
+		return nil, false
+	}
+	name = strings.TrimPrefix(path.Clean("/"+name), "/")
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return nil, false
+	}
+	return data, true
+}
+
+func fsFileExists(fsys fs.FS, name string) bool {
+	if fsys == nil || name == "" {
+		return false
+	}
+	name = strings.TrimPrefix(path.Clean("/"+name), "/")
+	info, err := fs.Stat(fsys, name)
+	return err == nil && !info.IsDir()
+}
+
+func cloneManifest(m Manifest) Manifest {
+	cp := m
+	if m.Canvas != nil {
+		c := *m.Canvas
+		cp.Canvas = &c
+	}
+	if m.Icons != nil {
+		ic := *m.Icons
+		cp.Icons = &ic
+	}
+	cp.States = make(map[string]StateConfig, len(m.States))
+	for k, v := range m.States {
+		if v.Loop != nil {
+			lv := *v.Loop
+			v.Loop = &lv
+		}
+		if len(v.VariantIntervalSec) > 0 {
+			v.VariantIntervalSec = append([]int(nil), v.VariantIntervalSec...)
+		}
+		if len(v.Variants) > 0 {
+			v.Variants = append([]VariantConfig(nil), v.Variants...)
+		}
+		cp.States[k] = v
+	}
+	return cp
+}
+
+func hardcodedDefaultTheme() *loadedTheme {
+	states := make(map[string]StateConfig, len(CanonicalStates))
+	for _, st := range CanonicalStates {
+		states[st] = StateConfig{
+			Image:      "assets/" + st + ".png",
+			Static:     "assets/" + st + ".png",
+			FloatAmp:   3,
+			FloatSpeed: 3.5,
+			TiltDeg:    1.5,
+			Breathe:    0.02,
+		}
+	}
+	dialogues := Dialogues{
+		"focusStart": {"主人，这 25 分钟我陪你一起。"},
+		"focusHalf":  {"已经过半啦，节奏很稳呢。"},
+		"focusEnd":   {"快好了，再坚持一下下。"},
+		"breakStart": {"时间到啦，起来活动活动，我给你倒茶。"},
+		"longBreak":  {"长休息，好好放松，我陪你发会儿呆。"},
+		"breakEnd":   {"休息结束啦，随时准备好就可以开始下一轮。"},
+		"complete":   {"太棒啦！这一轮圆满完成。"},
+		"paused":     {"先暂停一下，有事忙完再回来就好。"},
+		"poke":       {"欸？！专心啦。"},
+	}
+	return &loadedTheme{
+		manifest: Manifest{
+			ID:         DefaultThemeID,
+			Name:       "Pink Maid（章鱼女仆）",
+			Author:     "Maidoro",
+			Version:    "0.2.0",
+			VfxEnabled: true,
+			Colors: Colors{
+				Primary:      "#F27B9B",
+				PrimaryLight: "#F6A6BC",
+				Secondary:    "#263056",
+				Accent:       "#49C6C6",
+				Bubble:       "#FFFFFF",
+				BubbleBg:     "#FFFFFF",
+				BubbleBorder: "#F6A6BC",
+				Text:         "#33304A",
+				BubbleText:   "#33304A",
+			},
+			DefaultScale: 1.0,
+			Anchor:       Anchor{X: 0.5, Y: 0.92},
+			Fallback:     "idle",
+			States:       states,
+		},
+		dialogues: dialogues,
+		source:    "builtin",
+	}
+}

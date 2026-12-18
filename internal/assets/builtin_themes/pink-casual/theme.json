@@ -1,0 +1,146 @@
+{
+  "name": "Pink Casual（日常装）",
+  "author": "希落凛",
+  "version": "0.3.1",
+  "description": "Maidoro 主题：二次元形象原服装（藏青卫衣+米色针织衫），与章鱼女仆主题可切换",
+  "vfxEnabled": true,
+  "colors": {
+    "primary": "#F27B9B",
+    "primaryLight": "#F6A6BC",
+    "secondary": "#263056",
+    "accent": "#49C6C6",
+    "bubble": "#FFFFFF",
+    "bubbleBorder": "#F6A6BC",
+    "text": "#33304A"
+  },
+  "canvas": {
+    "width": 640,
+    "height": 640,
+    "anchor": "50% 92%",
+    "miniSize": 256
+  },
+  "states": {
+    "idle": {
+      "image": "assets/idle.webm",
+      "static": "assets/idle.png",
+      "floatAmp": 4,
+      "floatSpeed": 3.2,
+      "tiltDeg": 1.5,
+      "breathe": 0.02,
+      "badge": "none",
+      "filter": "",
+      "motionMode": "native"
+    },
+    "focus": {
+      "image": "assets/focus.webm",
+      "static": "assets/focus.png",
+      "floatAmp": 2,
+      "floatSpeed": 4.2,
+      "tiltDeg": 0.8,
+      "breathe": 0.015,
+      "badge": "sparkle",
+      "filter": "",
+      "motionMode": "native"
+    },
+    "focus-end": {
+      "image": "assets/focus-end.webm",
+      "static": "assets/focus-end.png",
+      "floatAmp": 5,
+      "floatSpeed": 2.0,
+      "tiltDeg": 2.5,
+      "breathe": 0.025,
+      "badge": "sweat",
+      "filter": "",
+      "motionMode": "native"
+    },
+    "break": {
+      "image": "assets/break.webm",
+      "static": "assets/break.png",
+      "floatAmp": 6,
+      "floatSpeed": 3.6,
+      "tiltDeg": 2.8,
+      "breathe": 0.03,
+      "badge": "tea",
+      "filter": "",
+      "motionMode": "native"
+    },
+    "long-break": {
+      "image": "assets/long-break.webm",
+      "static": "assets/long-break.png",
+      "floatAmp": 7,
+      "floatSpeed": 4.8,
+      "tiltDeg": 3.0,
+      "breathe": 0.03,
+      "badge": "zzz",
+      "filter": "",
+      "motionMode": "native"
+    },
+    "paused": {
+      "image": "assets/paused.webm",
+      "static": "assets/paused.png",
+      "floatAmp": 1,
+      "floatSpeed": 5.5,
+      "tiltDeg": 0.5,
+      "breathe": 0.01,
+      "badge": "pause",
+      "filter": "",
+      "motionMode": "native"
+    },
+    "celebrate": {
+      "image": "assets/celebrate.webm",
+      "static": "assets/celebrate.png",
+      "floatAmp": 14,
+      "floatSpeed": 1.2,
+      "tiltDeg": 4.5,
+      "breathe": 0.02,
+      "badge": "sparkle",
+      "filter": "",
+      "motionMode": "native"
+    },
+    "drag": {
+      "image": "assets/drag.webm",
+      "static": "assets/drag.png",
+      "floatAmp": 0,
+      "floatSpeed": 0,
+      "tiltDeg": 0,
+      "breathe": 0,
+      "badge": "none",
+      "filter": "",
+      "motionMode": "native"
+    },
+    "poke": {
+      "image": "assets/poke.webm",
+      "static": "assets/poke.png",
+      "floatAmp": 0,
+      "floatSpeed": 0,
+      "tiltDeg": 0,
+      "breathe": 0,
+      "badge": "exclaim",
+      "filter": "",
+      "motionMode": "native",
+      "loop": false
+    },
+    "mini": {
+      "image": "assets/mini.webm",
+      "static": "assets/mini.png",
+      "floatAmp": 2,
+      "floatSpeed": 3.6,
+      "tiltDeg": 1.0,
+      "breathe": 0.01,
+      "badge": "none",
+      "filter": "",
+      "motionMode": "native"
+    }
+  },
+  "fallback": "idle",
+  "icons": {
+    "app": "icons/maidoro.ico",
+    "appPng": "icons/maidoro-icon-1024.png",
+    "tray": {
+      "idle": "icons/tray-idle-256.png",
+      "focus": "icons/tray-focus-256.png",
+      "break": "icons/tray-break-256.png",
+      "paused": "icons/tray-paused-256.png"
+    }
+  }
+}

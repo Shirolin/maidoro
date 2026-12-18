@@ -1,0 +1,290 @@
+import type {
+  MotionMode,
+  PetVisualState,
+  ThemeColors,
+  ThemeManifest,
+  ThemeStateConfig,
+  ThemeVariant,
+  VfxBadge,
+} from "../types";
+
+export interface ResolvedThemeColors {
+  primary: string;
+  primaryLight: string;
+  secondary: string;
+  accent: string;
+  bubbleBg: string;
+  bubbleBorder: string;
+  bubbleText: string;
+}
+
+export interface ResolvedStateMedia {
+  url: string;
+  fallbackStaticUrl: string;
+  isVideo: boolean;
+  motionMode: MotionMode;
+  loop: boolean;
+}
+
+export const DEFAULT_THEME_COLORS: ResolvedThemeColors = {
+  primary: "#F27B9B",
+  primaryLight: "#F6A6BC",
+  secondary: "#263056",
+  accent: "#49C6C6",
+  bubbleBg: "#FFFFFF",
+  bubbleBorder: "#F6A6BC",
+  bubbleText: "#263056",
+};
+
+export const DEFAULT_STATE_CONFIG: ThemeStateConfig = {
+  image: "idle.webp",
+  floatAmp: 4,
+  floatSpeed: 3.2,
+  tiltDeg: 1.5,
+  breathe: 0.02,
+};
+
+const DEFAULT_BADGE_MAP: Record<PetVisualState, VfxBadge> = {
+  idle: "none",
+  focus: "sparkle",
+  "focus-end": "sweat",
+  break: "tea",
+  "long-break": "zzz",
+  paused: "pause",
+  celebrate: "none",
+  drag: "none",
+  poke: "exclaim",
+  mini: "none",
+};
+
+const VALID_BADGES = new Set<string>([
+  "none",
+  "sparkle",
+  "sweat",
+  "tea",
+  "zzz",
+  "music",
+  "pause",
+  "exclaim",
+]);
+
+export function resolveThemeColors(theme?: ThemeManifest | null): ResolvedThemeColors {
+  const c: Partial<ThemeColors> = theme?.colors ?? {};
+  return {
+    primary: c.primary || DEFAULT_THEME_COLORS.primary,
+    primaryLight: c.primaryLight || c.bubbleBorder || DEFAULT_THEME_COLORS.primaryLight,
+    secondary: c.secondary || DEFAULT_THEME_COLORS.secondary,
+    accent: c.accent || DEFAULT_THEME_COLORS.accent,
+    bubbleBg: c.bubbleBg || c.bubble || DEFAULT_THEME_COLORS.bubbleBg,
+    bubbleBorder: c.bubbleBorder || c.primaryLight || DEFAULT_THEME_COLORS.bubbleBorder,
+    bubbleText: c.bubbleText || c.text || DEFAULT_THEME_COLORS.bubbleText,
+  };
+}
+
+export function isVfxEnabled(theme?: ThemeManifest | null): boolean {
+  return theme?.vfxEnabled !== false;
+}
+
+export function isVideoMedia(fileOrUrl: string): boolean {
+  if (!fileOrUrl) return false;
+  const clean = fileOrUrl.split(/[?#]/)[0].toLowerCase();
+  return clean.endsWith(".webm");
+}
+
+/**
+ * Resolves the character transform-origin from v0.2.0 `canvas.anchor` (e.g. "50% 92%")
+ * or legacy `anchor` ({ x, y }), defaulting to "50% 92%".
+ */
+export function resolveAnchorOrigin(theme?: ThemeManifest | null): string {
+  const raw = theme?.canvas?.anchor?.trim();
+  if (raw) {
+    return raw;
+  }
+  if (theme?.anchor && typeof theme.anchor.x === "number" && typeof theme.anchor.y === "number") {
+    const xPct = Math.round(theme.anchor.x * 1000) / 10;
+    const yPct = Math.round(theme.anchor.y * 1000) / 10;
+    return `${xPct}% ${yPct}%`;
+  }
+  return "50% 92%";
+}
+
+export function resolveStateConfig(
+  theme: ThemeManifest | null | undefined,
+  state: PetVisualState,
+): ThemeStateConfig {
+  const fallback = theme?.states?.idle ?? DEFAULT_STATE_CONFIG;
+  const found = theme?.states?.[state];
+  if (!found) return fallback;
+  return {
+    image: found.image || fallback.image,
+    static: found.static,
+    floatAmp: typeof found.floatAmp === "number" ? found.floatAmp : fallback.floatAmp,
+    floatSpeed: typeof found.floatSpeed === "number" ? found.floatSpeed : fallback.floatSpeed,
+    tiltDeg: typeof found.tiltDeg === "number" ? found.tiltDeg : fallback.tiltDeg,
+    breathe: typeof found.breathe === "number" ? found.breathe : fallback.breathe,
+    badge: found.badge,
+    filter: found.filter,
+    motionMode: found.motionMode,
+    loop: found.loop,
+    variantIntervalSec: found.variantIntervalSec,
+    variants: found.variants,
+  };
+}
+
+export function resolveMotionMode(cfg: ThemeStateConfig): MotionMode {
+  if (cfg.motionMode === "native") return "native";
+  if (cfg.motionMode === "procedural") return "procedural";
+  return isVideoMedia(cfg.image) ? "native" : "procedural";
+}
+
+function deriveStaticFallbackFile(cfg: ThemeStateConfig): string {
+  if (cfg.static && cfg.static.trim() !== "") {
+    return cfg.static.trim();
+  }
+  if (isVideoMedia(cfg.image)) {
+    return cfg.image.replace(/\.webm$/i, ".png");
+  }
+  return cfg.image;
+}
+
+/**
+ * Resolves the active media (video or image), fallback static PNG, motionMode, and loop flag
+ * for a given visual state, supporting v0.3.0 native WebM/WebP animation and v0.2.0 procedural PNGs.
+ */
+export function resolveStateMedia(
+  theme: ThemeManifest | null | undefined,
+  state: PetVisualState,
+  version: number,
+): ResolvedStateMedia {
+  const themeId = theme?.id || "pink-maid";
+  const cfg = resolveStateConfig(theme, state);
+  const motionMode = resolveMotionMode(cfg);
+  const fallbackFile = deriveStaticFallbackFile(cfg);
+  const fallbackStaticUrl = buildAssetUrl(themeId, fallbackFile, version);
+
+  // Native frame-by-frame video/animated image mode: use cfg.image directly
+  if (motionMode === "native") {
+    const file = cfg.image;
+    return {
+      url: buildAssetUrl(themeId, file, version),
+      fallbackStaticUrl,
+      isVideo: isVideoMedia(file),
+      motionMode: "native",
+      loop: cfg.loop !== false,
+    };
+  }
+
+  // Procedural mode (v0.2.0 anti-double-animation rule): prefer static PNG when vfxEnabled !== false
+  const file =
+    isVfxEnabled(theme) && cfg.static && cfg.static.trim() !== ""
+      ? cfg.static.trim()
+      : cfg.image;
+
+  return {
+    url: buildAssetUrl(themeId, file, version),
+    fallbackStaticUrl,
+    isVideo: isVideoMedia(file),
+    motionMode: "procedural",
+    loop: cfg.loop !== false,
+  };
+}
+
+export function resolveStateImageFile(
+  theme: ThemeManifest | null | undefined,
+  state: PetVisualState,
+): string {
+  const cfg = resolveStateConfig(theme, state);
+  if (cfg.motionMode === "native" || isVideoMedia(cfg.image)) {
+    return cfg.image;
+  }
+  if (isVfxEnabled(theme) && cfg.static && cfg.static.trim() !== "") {
+    return cfg.static.trim();
+  }
+  return cfg.image;
+}
+
+export function resolveStateBadge(
+  theme: ThemeManifest | null | undefined,
+  state: PetVisualState,
+): VfxBadge {
+  if (!isVfxEnabled(theme)) return "none";
+  const cfg = theme?.states?.[state];
+  if (cfg && typeof cfg.badge === "string" && cfg.badge.trim() !== "") {
+    const normalized = cfg.badge.trim().toLowerCase();
+    if (VALID_BADGES.has(normalized)) {
+      return normalized as VfxBadge;
+    }
+  }
+  return DEFAULT_BADGE_MAP[state] ?? "none";
+}
+
+export function resolveStateFilter(
+  theme: ThemeManifest | null | undefined,
+  state: PetVisualState,
+): string {
+  const cfg = theme?.states?.[state];
+  if (cfg && typeof cfg.filter === "string") {
+    return cfg.filter.trim();
+  }
+  return "";
+}
+
+export function pickWeightedVariant(variants?: ThemeVariant[]): ThemeVariant | null {
+  if (!variants || variants.length === 0) return null;
+  const valid = variants.filter((v) => v && typeof v.image === "string" && v.image.trim() !== "");
+  if (valid.length === 0) return null;
+  const totalWeight = valid.reduce((sum, v) => sum + (v.weight && v.weight > 0 ? v.weight : 1), 0);
+  let r = Math.random() * totalWeight;
+  for (const item of valid) {
+    const w = item.weight && item.weight > 0 ? item.weight : 1;
+    r -= w;
+    if (r <= 0) return item;
+  }
+  return valid[valid.length - 1];
+}
+
+export function resolveVariantIntervalMs(intervalSec?: number[]): number {
+  let minSec = 25;
+  let maxSec = 55;
+  if (Array.isArray(intervalSec) && intervalSec.length >= 2) {
+    const a = Number(intervalSec[0]);
+    const b = Number(intervalSec[1]);
+    if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b >= a) {
+      minSec = a;
+      maxSec = b;
+    }
+  } else if (Array.isArray(intervalSec) && intervalSec.length === 1) {
+    const a = Number(intervalSec[0]);
+    if (Number.isFinite(a) && a > 0) {
+      minSec = a;
+      maxSec = a;
+    }
+  }
+  const sec = minSec + Math.random() * (maxSec - minSec);
+  return Math.max(1000, Math.round(sec * 1000));
+}
+
+export function buildAssetUrl(themeId: string, file: string, version: number): string {
+  if (!file) return "";
+  if (
+    file.startsWith("data:") ||
+    file.startsWith("http://") ||
+    file.startsWith("https://") ||
+    file.startsWith("blob:") ||
+    file.startsWith("/theme/")
+  ) {
+    return file;
+  }
+  const cleanFile = file.replace(/^\/+/, "").replace(/^assets\//, "");
+  return `/theme/${encodeURIComponent(themeId)}/assets/${cleanFile}?v=${version}`;
+}
+
+export function buildSoundUrl(themeId: string, name: string, version: number): string {
+  const clean = name.replace(/^\/+/, "").replace(/^sounds\//, "");
+  return `/theme/${encodeURIComponent(themeId)}/sounds/${encodeURIComponent(clean)}?v=${version}`;
+}
+
+export function buildBuiltinSoundUrl(name: string, version: number): string {
+  const clean = name.replace(/^\/+/, "").replace(/^sounds\//, "").replace(/\.wav$/i, "");
+  return `/theme/_builtin/sounds/${encodeURIComponent(clean)}.wav?v=${version}`;
+}

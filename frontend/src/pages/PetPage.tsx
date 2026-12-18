@@ -1,0 +1,1116 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  MoveWindowBy,
+  Poke,
+  SetInputRegions,
+  SetScale,
+  ShowContextMenu,
+  TimerReset,
+  TimerSkip,
+  TimerToggle,
+  isMyGoRuntime,
+} from "../bridge";
+import { PetMediaCrossfade } from "../components/PetMediaCrossfade";
+import { PetVfxLayer, type VfxBurstEvent, type VfxBurstKind } from "../components/PetVfxLayer";
+import type { AppStatePayload, InputRect, PetVisualState, ThemeVariant } from "../types";
+import { clamp, formatMMSS, phaseLabelZh } from "../utils/format";
+import { playThemeSound } from "../utils/sound";
+import {
+  buildAssetUrl,
+  isVfxEnabled,
+  isVideoMedia,
+  pickWeightedVariant,
+  resolveAnchorOrigin,
+  resolveStateBadge,
+  resolveStateConfig,
+  resolveStateFilter,
+  resolveStateMedia,
+  resolveThemeColors,
+  resolveVariantIntervalMs,
+} from "../utils/theme";
+import "../styles/pet.css";
+
+interface PetPageProps {
+  state: AppStatePayload;
+}
+
+const BASE_SPRITE_SIZE = 164;
+const DRAG_THRESHOLD_PX = 5;
+const POKE_DURATION_MS = 1200;
+const NATIVE_VIDEO_FALLBACK_TIMEOUT_MS = 8000;
+const RAPID_POKE_WINDOW_MS = 3000;
+const CELEBRATE_DURATION_MS = 4500;
+const BUBBLE_DURATION_MS = 5000;
+const BUBBLE_FADE_MS = 320;
+
+type ActionAnimClass =
+  | ""
+  | "pet-action-swap"
+  | "pet-action-shake"
+  | "pet-action-pause-pop"
+  | "pet-action-land"
+  | "pet-action-poke"
+  | "pet-action-poke-rapid"
+  | "pet-action-celebrate";
+
+function OctopusProgressBadge({
+  progress,
+  ringColor,
+  size = 30,
+}: {
+  progress: number;
+  ringColor: string;
+  size?: number;
+}) {
+  const r = 12.5;
+  const circumference = 2 * Math.PI * r;
+  const clamped = clamp(progress, 0, 1);
+  const dashOffset = circumference * (1 - clamped);
+
+  return (
+    <svg width={size} height={size} viewBox="0 0 30 30" aria-hidden="true">
+      <circle cx="15" cy="15" r={r} fill="none" stroke="rgba(38, 48, 86, 0.12)" strokeWidth="2.6" />
+      <circle
+        cx="15"
+        cy="15"
+        r={r}
+        fill="none"
+        stroke={ringColor}
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={dashOffset}
+        transform="rotate(-90 15 15)"
+        style={{ transition: "stroke-dashoffset 280ms ease, stroke 200ms ease" }}
+      />
+      <g fill={ringColor}>
+        <circle cx="15" cy="13.2" r="5.1" />
+        <circle cx="11.2" cy="18.2" r="1.45" />
+        <circle cx="13.7" cy="19.1" r="1.45" />
+        <circle cx="16.3" cy="19.1" r="1.45" />
+        <circle cx="18.8" cy="18.2" r="1.45" />
+      </g>
+      <circle cx="13.3" cy="13.1" r="0.95" fill="#FFFFFF" />
+      <circle cx="16.7" cy="13.1" r="0.95" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M4.2 2.8a.9.9 0 0 1 1.35-.78l8.1 4.9a.9.9 0 0 1 0 1.56l-8.1 4.9A.9.9 0 0 1 4.2 12.6V2.8z" />
+    </svg>
+  );
+}
+
+function PauseIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <rect x="3.5" y="2.8" width="3.2" height="10.4" rx="1.2" />
+      <rect x="9.3" y="2.8" width="3.2" height="10.4" rx="1.2" />
+    </svg>
+  );
+}
+
+function SkipIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M2.8 3.2a.8.8 0 0 1 1.22-.68l5.8 3.8a.8.8 0 0 1 0 1.36l-5.8 3.8A.8.8 0 0 1 2.8 10.8V3.2z" />
+      <rect x="11.2" y="2.8" width="2" height="8.4" rx="1" />
+    </svg>
+  );
+}
+
+function ResetIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.2 7.8a4.9 4.9 0 1 1 1.3 3.6" />
+      <path d="M3.2 4.2v3.6h3.6" />
+    </svg>
+  );
+}
+
+function LockIcon() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3.5" y="7.5" width="9" height="6.5" rx="1.8" />
+      <path d="M5.5 7.5V5.4a2.5 2.5 0 0 1 5 0v2.1" />
+    </svg>
+  );
+}
+
+export const PetPage: React.FC<PetPageProps> = ({ state }) => {
+  const { timer, settings, windowState, activeTheme, dialogue, sound, themeVersion } = state;
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const spriteWrapRef = useRef<HTMLDivElement | null>(null);
+  const shadowRef = useRef<HTMLDivElement | null>(null);
+
+  const [hovered, setHovered] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isPoked, setIsPoked] = useState(false);
+  const [pokePlaybackSeq, setPokePlaybackSeq] = useState(0);
+  const [isCelebrating, setIsCelebrating] = useState(false);
+  const [activeVariant, setActiveVariant] = useState<ThemeVariant | null>(null);
+
+  // Layer 4 burst event + action keyframe state
+  const burstSeqRef = useRef(0);
+  const [burstEvent, setBurstEvent] = useState<VfxBurstEvent | null>(null);
+  const [actionAnim, setActionAnim] = useState<{ id: number; cls: ActionAnimClass }>({
+    id: 0,
+    cls: "",
+  });
+  const actionClearTimerRef = useRef<number | null>(null);
+
+  // Dialogue bubble state
+  const [bubbleText, setBubbleText] = useState<string | null>(null);
+  const [bubbleFading, setBubbleFading] = useState(false);
+  const lastDialogueIdRef = useRef<string | null>(null);
+  const bubbleTimerRef = useRef<number | null>(null);
+  const bubbleFadeTimerRef = useRef<number | null>(null);
+
+  // Sound dedupe & celebrate dedupe
+  const lastSoundIdRef = useRef<string | null>(null);
+
+  // Timers & rapid-poke tracking
+  const pokeTimerRef = useRef<number | null>(null);
+  const pokeTimestampsRef = useRef<number[]>([]);
+  const celebrateTimerRef = useRef<number | null>(null);
+
+  // Physical drag pendulum state (read inside rAF loop without re-rendering)
+  const dragTiltCurrentRef = useRef(0);
+  const dragTiltTargetRef = useRef(0);
+
+  // Drag tracking
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+    pendingDx: number;
+    pendingDy: number;
+    rafId: number | null;
+  } | null>(null);
+
+  const colors = useMemo(() => resolveThemeColors(activeTheme), [activeTheme]);
+  const vfxEnabled = useMemo(() => isVfxEnabled(activeTheme), [activeTheme]);
+  const anchorOrigin = useMemo(() => resolveAnchorOrigin(activeTheme), [activeTheme]);
+  const scale = clamp(windowState.scale || activeTheme.defaultScale || 1, 0.6, 1.8);
+  const isRunning =
+    timer.state === "focus" || timer.state === "shortBreak" || timer.state === "longBreak";
+
+  const visualState: PetVisualState = useMemo(() => {
+    if (windowState.miniMode) return "mini";
+    if (isDragging) return "drag";
+    if (isPoked) return "poke";
+    if (isCelebrating) return "celebrate";
+    if (timer.state === "paused") return "paused";
+    if (
+      timer.state === "focus" &&
+      (timer.nearEnd || (timer.remainingSeconds > 0 && timer.remainingSeconds <= 60))
+    ) {
+      return "focus-end";
+    }
+    if (timer.state === "focus") return "focus";
+    if (timer.state === "longBreak") return "long-break";
+    if (timer.state === "shortBreak") return "break";
+    return "idle";
+  }, [
+    windowState.miniMode,
+    isDragging,
+    isPoked,
+    isCelebrating,
+    timer.state,
+    timer.nearEnd,
+    timer.remainingSeconds,
+  ]);
+
+  const stateConfig = useMemo(
+    () => resolveStateConfig(activeTheme, visualState),
+    [activeTheme, visualState],
+  );
+  const stateBadge = useMemo(
+    () => resolveStateBadge(activeTheme, visualState),
+    [activeTheme, visualState],
+  );
+  const stateFilter = useMemo(
+    () => resolveStateFilter(activeTheme, visualState),
+    [activeTheme, visualState],
+  );
+
+  // Target state media (supports v0.3.0 native WebM/WebP + v0.2.0 procedural static PNG)
+  const baseMedia = useMemo(
+    () => resolveStateMedia(activeTheme, visualState, themeVersion),
+    [activeTheme, visualState, themeVersion],
+  );
+
+  const miniMedia = useMemo(
+    () => resolveStateMedia(activeTheme, "mini", themeVersion),
+    [activeTheme, themeVersion],
+  );
+
+  const pokeMedia = useMemo(
+    () => resolveStateMedia(activeTheme, "poke", themeVersion),
+    [activeTheme, themeVersion],
+  );
+
+  const celebrateMedia = useMemo(
+    () => resolveStateMedia(activeTheme, "celebrate", themeVersion),
+    [activeTheme, themeVersion],
+  );
+
+  // Occasional variant scheduler (paused during drag / poke / celebrate / paused / mini)
+  const variantBlocked =
+    windowState.miniMode ||
+    visualState === "drag" ||
+    visualState === "poke" ||
+    visualState === "celebrate" ||
+    visualState === "paused";
+
+  useEffect(() => {
+    setActiveVariant(null);
+  }, [visualState, activeTheme.id, themeVersion, variantBlocked]);
+
+  useEffect(() => {
+    if (variantBlocked) return;
+    const variants = stateConfig.variants;
+    if (!variants || variants.length === 0) return;
+
+    let cancelled = false;
+    let triggerTimer: number | null = null;
+    let endTimer: number | null = null;
+
+    const clearAll = () => {
+      if (triggerTimer !== null) {
+        window.clearTimeout(triggerTimer);
+        triggerTimer = null;
+      }
+      if (endTimer !== null) {
+        window.clearTimeout(endTimer);
+        endTimer = null;
+      }
+    };
+
+    if (!activeVariant) {
+      const waitMs = resolveVariantIntervalMs(stateConfig.variantIntervalSec);
+      triggerTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        const chosen = pickWeightedVariant(variants);
+        if (chosen) {
+          setActiveVariant(chosen);
+        }
+      }, waitMs);
+    } else {
+      const isVid = isVideoMedia(activeVariant.image);
+      const fallbackDurationMs =
+        activeVariant.durationMs && activeVariant.durationMs > 0
+          ? activeVariant.durationMs
+          : isVid
+            ? 15000
+            : 3000;
+      endTimer = window.setTimeout(() => {
+        if (!cancelled) {
+          setActiveVariant(null);
+        }
+      }, fallbackDurationMs);
+    }
+
+    return () => {
+      cancelled = true;
+      clearAll();
+    };
+  }, [variantBlocked, activeVariant, stateConfig.variants, stateConfig.variantIntervalSec]);
+
+  const effectiveMedia = useMemo(() => {
+    if (activeVariant && !variantBlocked) {
+      const variantUrl = buildAssetUrl(activeTheme.id, activeVariant.image, themeVersion);
+      const isVid = isVideoMedia(activeVariant.image);
+      return {
+        url: variantUrl,
+        fallbackStaticUrl: baseMedia.fallbackStaticUrl,
+        isVideo: isVid,
+        motionMode: isVid ? ("native" as const) : baseMedia.motionMode,
+        loop: false,
+      };
+    }
+    return baseMedia;
+  }, [activeVariant, variantBlocked, activeTheme.id, themeVersion, baseMedia]);
+
+  const handleMediaEnded = useCallback(() => {
+    if (activeVariant) {
+      setActiveVariant(null);
+      return;
+    }
+    if (isPoked && pokeMedia.isVideo && !pokeMedia.loop) {
+      if (pokeTimerRef.current !== null) {
+        window.clearTimeout(pokeTimerRef.current);
+        pokeTimerRef.current = null;
+      }
+      setIsPoked(false);
+      return;
+    }
+    if (isCelebrating && celebrateMedia.isVideo && !celebrateMedia.loop) {
+      if (celebrateTimerRef.current !== null) {
+        window.clearTimeout(celebrateTimerRef.current);
+        celebrateTimerRef.current = null;
+      }
+      setIsCelebrating(false);
+    }
+  }, [
+    activeVariant,
+    isPoked,
+    pokeMedia.isVideo,
+    pokeMedia.loop,
+    isCelebrating,
+    celebrateMedia.isVideo,
+    celebrateMedia.loop,
+  ]);
+
+  const triggerBurst = useCallback(
+    (kind: VfxBurstKind, extra?: Omit<VfxBurstEvent, "id" | "kind">) => {
+      if (!vfxEnabled) return;
+      burstSeqRef.current += 1;
+      setBurstEvent({ id: burstSeqRef.current, kind, ...extra });
+    },
+    [vfxEnabled],
+  );
+
+  const triggerActionAnim = useCallback((cls: ActionAnimClass, durationMs: number) => {
+    if (actionClearTimerRef.current !== null) {
+      window.clearTimeout(actionClearTimerRef.current);
+      actionClearTimerRef.current = null;
+    }
+    setActionAnim((prev) => ({ id: prev.id + 1, cls }));
+    if (cls && durationMs > 0) {
+      actionClearTimerRef.current = window.setTimeout(() => {
+        setActionAnim((prev) => (prev.cls === cls ? { id: prev.id, cls: "" } : prev));
+      }, durationMs);
+    }
+  }, []);
+
+  const handleMediaSwapped = useCallback(() => {
+    if (effectiveMedia.motionMode === "native") return;
+    setActionAnim((prev) => {
+      if (
+        prev.cls === "pet-action-poke" ||
+        prev.cls === "pet-action-poke-rapid" ||
+        prev.cls === "pet-action-land" ||
+        prev.cls === "pet-action-celebrate" ||
+        prev.cls === "pet-action-shake"
+      ) {
+        return prev;
+      }
+      return { id: prev.id + 1, cls: "pet-action-swap" };
+    });
+  }, [effectiveMedia.motionMode]);
+
+  // Trigger state-entry VFX bursts & micro-animations
+  const prevVisualStateRef = useRef<PetVisualState | null>(null);
+  useEffect(() => {
+    const prev = prevVisualStateRef.current;
+    prevVisualStateRef.current = visualState;
+    if (prev === null || prev === visualState) return;
+
+    if (visualState === "focus" && prev !== "focus-end") {
+      triggerBurst("focus-start");
+    } else if (visualState === "focus-end") {
+      triggerActionAnim("pet-action-shake", 280);
+    } else if (visualState === "break") {
+      triggerBurst("break-start");
+    } else if (visualState === "long-break") {
+      triggerBurst("long-break-start");
+    } else if (visualState === "paused") {
+      triggerActionAnim("pet-action-pause-pop", 220);
+    }
+  }, [visualState, triggerBurst, triggerActionAnim]);
+
+  // Trigger celebrate sequence helper
+  const triggerCelebrate = useCallback(() => {
+    setIsCelebrating(true);
+    const isOneShotCelebrateVideo = celebrateMedia.isVideo && !celebrateMedia.loop;
+    if (windowState.miniMode) {
+      triggerBurst("mini-celebrate");
+    } else {
+      triggerBurst("celebrate");
+      if (celebrateMedia.motionMode !== "native") {
+        triggerActionAnim("pet-action-celebrate", CELEBRATE_DURATION_MS);
+      }
+    }
+    if (celebrateTimerRef.current !== null) {
+      window.clearTimeout(celebrateTimerRef.current);
+    }
+    celebrateTimerRef.current = window.setTimeout(
+      () => {
+        celebrateTimerRef.current = null;
+        setIsCelebrating(false);
+      },
+      isOneShotCelebrateVideo ? NATIVE_VIDEO_FALLBACK_TIMEOUT_MS : CELEBRATE_DURATION_MS,
+    );
+  }, [
+    windowState.miniMode,
+    celebrateMedia.isVideo,
+    celebrateMedia.loop,
+    celebrateMedia.motionMode,
+    triggerBurst,
+    triggerActionAnim,
+  ]);
+
+  // Clear bubble timers helper
+  const clearBubbleTimers = useCallback(() => {
+    if (bubbleTimerRef.current !== null) {
+      window.clearTimeout(bubbleTimerRef.current);
+      bubbleTimerRef.current = null;
+    }
+    if (bubbleFadeTimerRef.current !== null) {
+      window.clearTimeout(bubbleFadeTimerRef.current);
+      bubbleFadeTimerRef.current = null;
+    }
+  }, []);
+
+  const dismissBubble = useCallback(() => {
+    clearBubbleTimers();
+    setBubbleFading(true);
+    bubbleTimerRef.current = window.setTimeout(() => {
+      setBubbleText(null);
+      setBubbleFading(false);
+    }, BUBBLE_FADE_MS);
+  }, [clearBubbleTimers]);
+
+  // Dialogue & celebrate on incoming dialogue events
+  useEffect(() => {
+    if (!dialogue || !dialogue.text || dialogue.id === lastDialogueIdRef.current) return;
+    lastDialogueIdRef.current = dialogue.id;
+
+    clearBubbleTimers();
+    setBubbleText(dialogue.text);
+    setBubbleFading(false);
+
+    bubbleFadeTimerRef.current = window.setTimeout(() => {
+      setBubbleFading(true);
+    }, BUBBLE_DURATION_MS - BUBBLE_FADE_MS);
+
+    bubbleTimerRef.current = window.setTimeout(() => {
+      setBubbleText(null);
+      setBubbleFading(false);
+    }, BUBBLE_DURATION_MS);
+
+    if (dialogue.trigger === "complete") {
+      triggerCelebrate();
+    }
+  }, [dialogue, clearBubbleTimers, triggerCelebrate]);
+
+  // Audio playback & celebrate on incoming sound events
+  useEffect(() => {
+    if (!sound || !sound.name || sound.id === lastSoundIdRef.current) return;
+    lastSoundIdRef.current = sound.id;
+
+    if (sound.name === "complete") {
+      triggerCelebrate();
+    }
+
+    if (settings.soundEnabled) {
+      void playThemeSound(
+        activeTheme.id,
+        sound.name,
+        themeVersion,
+        settings.soundVolume,
+        !isMyGoRuntime(),
+      );
+    }
+  }, [sound, settings.soundEnabled, settings.soundVolume, activeTheme.id, themeVersion, triggerCelebrate]);
+
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      clearBubbleTimers();
+      if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
+      if (celebrateTimerRef.current !== null) window.clearTimeout(celebrateTimerRef.current);
+      if (actionClearTimerRef.current !== null) window.clearTimeout(actionClearTimerRef.current);
+    };
+  }, [clearBubbleTimers]);
+
+  // Procedural animation loop: float, breathe, tilt, drag pendulum & linked ground shadow.
+  // In "native" motionMode, automatic float/breathe/tilt are disabled to prevent double-motion,
+  // while real-time drag pendulum tilt & shadow lift remain active.
+  useEffect(() => {
+    if (windowState.miniMode) return;
+
+    let rafId = 0;
+    const startTime = performance.now();
+    const isNativeMotion = effectiveMedia.motionMode === "native";
+
+    const baseAmp = isNativeMotion ? 0 : stateConfig.floatAmp ?? 0;
+    const baseSpeed = Math.max(0.45, stateConfig.floatSpeed || 3.2);
+    const baseTilt = isNativeMotion ? 0 : stateConfig.tiltDeg ?? 0;
+    const baseBreathe = isNativeMotion ? 0 : stateConfig.breathe ?? 0;
+
+    // Respect click-through calm mode
+    const motionFactor = windowState.clickThrough ? 0.35 : 1;
+    const amp = baseAmp * motionFactor;
+    const tiltMax = baseTilt * motionFactor;
+    const breatheAmp = baseBreathe;
+    const omega = (Math.PI * 2) / (windowState.clickThrough ? Math.max(baseSpeed, 4.5) : baseSpeed);
+
+    const frame = (now: number) => {
+      const elapsed = (now - startTime) / 1000;
+
+      if (isDragging) {
+        // Damped physical pendulum tilt driven by horizontal drag velocity
+        dragTiltCurrentRef.current += (dragTiltTargetRef.current - dragTiltCurrentRef.current) * 0.2;
+        dragTiltTargetRef.current *= 0.86;
+
+        if (spriteWrapRef.current) {
+          spriteWrapRef.current.style.transform = `translate3d(0, -6px, 0) rotate(${dragTiltCurrentRef.current.toFixed(2)}deg) scale(1, 1)`;
+        }
+        if (shadowRef.current) {
+          shadowRef.current.style.transform = "scale(0.72)";
+          shadowRef.current.style.opacity = "0.35";
+        }
+      } else {
+        // Smoothly relax residual drag tilt back to 0
+        dragTiltCurrentRef.current *= 0.82;
+        dragTiltTargetRef.current = 0;
+
+        const wave = Math.sin(elapsed * omega);
+        const tiltWave = Math.sin(elapsed * omega * 0.65);
+
+        const floatOffset = ((wave + 1) * 0.5) * amp; // positive upward distance in px
+        const y = -floatOffset;
+        const tilt = tiltWave * tiltMax + dragTiltCurrentRef.current;
+        const scaleY = 1 + wave * breatheAmp;
+        const scaleX = 1 - wave * breatheAmp * 0.45;
+
+        if (spriteWrapRef.current) {
+          spriteWrapRef.current.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0) rotate(${tilt.toFixed(2)}deg) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`;
+        }
+
+        if (shadowRef.current) {
+          // Spec formula: shadowScale = 1 - floatOffset * 0.018, shadowOpacity = 1 - floatOffset * 0.03
+          const shadowScale = clamp(1 - floatOffset * 0.018, 0.62, 1.04);
+          const shadowOpacity = clamp(1 - floatOffset * 0.03, 0.45, 1);
+          shadowRef.current.style.transform = `scale(${shadowScale.toFixed(3)})`;
+          shadowRef.current.style.opacity = shadowOpacity.toFixed(3);
+        }
+      }
+
+      rafId = window.requestAnimationFrame(frame);
+    };
+
+    rafId = window.requestAnimationFrame(frame);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    windowState.miniMode,
+    windowState.clickThrough,
+    isDragging,
+    effectiveMedia.motionMode,
+    stateConfig.floatAmp,
+    stateConfig.floatSpeed,
+    stateConfig.tiltDeg,
+    stateConfig.breathe,
+  ]);
+
+  // Sync interactive input regions (DIPs) to Go with debounce & dedupe
+  const lastRectsKeyRef = useRef<string>("");
+  const syncTimerRef = useRef<number | null>(null);
+
+  const scheduleSyncInputRegions = useCallback(() => {
+    if (syncTimerRef.current !== null) {
+      window.clearTimeout(syncTimerRef.current);
+    }
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      const root = viewportRef.current;
+      if (!root) return;
+      const nodes = root.querySelectorAll<HTMLElement>('[data-input-region="true"]');
+      const rects: InputRect[] = [];
+      nodes.forEach((el) => {
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || style.pointerEvents === "none") {
+          return;
+        }
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        const pad = 2;
+        rects.push({
+          x: Math.max(0, Math.floor(r.left - pad)),
+          y: Math.max(0, Math.floor(r.top - pad)),
+          width: Math.ceil(r.width + pad * 2),
+          height: Math.ceil(r.height + pad * 2),
+        });
+      });
+
+      const key = JSON.stringify(rects);
+      if (key === lastRectsKeyRef.current) return;
+      lastRectsKeyRef.current = key;
+      void SetInputRegions(rects).catch(() => {});
+    }, 40);
+  }, []);
+
+  useEffect(() => {
+    const root = viewportRef.current;
+    if (!root) return;
+
+    scheduleSyncInputRegions();
+
+    const ro = new ResizeObserver(() => scheduleSyncInputRegions());
+    ro.observe(root);
+
+    const mo = new MutationObserver(() => scheduleSyncInputRegions());
+    mo.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+
+    window.addEventListener("resize", scheduleSyncInputRegions);
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener("resize", scheduleSyncInputRegions);
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+      }
+    };
+  }, [scheduleSyncInputRegions, bubbleText, hovered, scale, windowState.miniMode]);
+
+  // Trigger poke visual + rapid-poke easter egg + IPC
+  const triggerPoke = useCallback(
+    (clientX?: number, clientY?: number) => {
+      const now = Date.now();
+      const recent = pokeTimestampsRef.current.filter((t) => now - t <= RAPID_POKE_WINDOW_MS);
+      recent.push(now);
+      pokeTimestampsRef.current = recent;
+      const isRapidPoke = recent.length >= 3;
+
+      let originX = 50;
+      let originY = 45;
+      if (stageRef.current && typeof clientX === "number" && typeof clientY === "number") {
+        const rect = stageRef.current.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          originX = clamp(((clientX - rect.left) / rect.width) * 100, 15, 85);
+          originY = clamp(((clientY - rect.top) / rect.height) * 100, 15, 85);
+        }
+      }
+
+      const isOneShotPokeVideo = pokeMedia.isVideo && !pokeMedia.loop;
+      setIsPoked(true);
+      if (isOneShotPokeVideo) {
+        setPokePlaybackSeq((s) => s + 1);
+      }
+      if (!windowState.miniMode) {
+        triggerActionAnim(
+          isRapidPoke ? "pet-action-poke-rapid" : "pet-action-poke",
+          isRapidPoke ? 600 : 520,
+        );
+        triggerBurst("poke", { originX, originY, rapidPoke: isRapidPoke });
+      }
+
+      if (pokeTimerRef.current !== null) {
+        window.clearTimeout(pokeTimerRef.current);
+      }
+      pokeTimerRef.current = window.setTimeout(
+        () => {
+          pokeTimerRef.current = null;
+          setIsPoked(false);
+        },
+        isOneShotPokeVideo ? NATIVE_VIDEO_FALLBACK_TIMEOUT_MS : POKE_DURATION_MS,
+      );
+
+      void Poke().catch(() => {});
+    },
+    [windowState.miniMode, pokeMedia.isVideo, pokeMedia.loop, triggerActionAnim, triggerBurst],
+  );
+
+  // Pointer drag / poke handlers
+  const handlePointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button")) return;
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.screenX,
+      startY: e.screenY,
+      lastX: e.screenX,
+      lastY: e.screenY,
+      moved: false,
+      pendingDx: 0,
+      pendingDy: 0,
+      rafId: null,
+    };
+  }, []);
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      if (windowState.locked) return;
+
+      const totalDist = Math.hypot(e.screenX - drag.startX, e.screenY - drag.startY);
+      if (!drag.moved && totalDist > DRAG_THRESHOLD_PX) {
+        drag.moved = true;
+        setIsDragging(true);
+        if (!windowState.miniMode) {
+          triggerBurst("drag-start");
+        }
+      }
+
+      if (drag.moved) {
+        const dx = e.screenX - drag.lastX;
+        const dy = e.screenY - drag.lastY;
+        drag.lastX = e.screenX;
+        drag.lastY = e.screenY;
+        drag.pendingDx += dx;
+        drag.pendingDy += dy;
+
+        // Horizontal velocity drives damped pendulum tilt (-10° ~ +10°)
+        if (dx !== 0) {
+          dragTiltTargetRef.current = clamp(dragTiltTargetRef.current + dx * 0.55, -10, 10);
+        }
+
+        if (drag.rafId === null) {
+          drag.rafId = window.requestAnimationFrame(() => {
+            const cur = dragRef.current;
+            if (!cur) return;
+            cur.rafId = null;
+            const moveX = cur.pendingDx;
+            const moveY = cur.pendingDy;
+            cur.pendingDx = 0;
+            cur.pendingDy = 0;
+            if (moveX !== 0 || moveY !== 0) {
+              void MoveWindowBy(moveX, moveY).catch(() => {});
+            }
+          });
+        }
+      }
+    },
+    [windowState.locked, windowState.miniMode, triggerBurst],
+  );
+
+  const finishPointer = useCallback(
+    (e: React.PointerEvent<HTMLElement>, canceled: boolean) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+
+      if (drag.rafId !== null) {
+        window.cancelAnimationFrame(drag.rafId);
+      }
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      const wasDragging = drag.moved;
+      dragRef.current = null;
+      setIsDragging(false);
+
+      if (wasDragging) {
+        if (!windowState.miniMode) {
+          triggerActionAnim("pet-action-land", 360);
+        }
+      } else if (!canceled) {
+        triggerPoke(e.clientX, e.clientY);
+      }
+    },
+    [windowState.miniMode, triggerActionAnim, triggerPoke],
+  );
+
+  // Wheel scale (0.6x - 1.8x)
+  const handleWheel = useCallback(
+    (e: React.WheelEvent<HTMLElement>) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      const next = clamp(Number((scale + delta).toFixed(2)), 0.6, 1.8);
+      if (next !== scale) {
+        void SetScale(next).catch(() => {});
+      }
+    },
+    [scale],
+  );
+
+  // Context menu
+  const handleContextMenu = useCallback((e: React.MouseEvent<HTMLElement>) => {
+    e.preventDefault();
+    void ShowContextMenu(Math.round(e.clientX), Math.round(e.clientY)).catch(() => {});
+  }, []);
+
+  // Timer progress & colors
+  const progress =
+    typeof timer.progress === "number"
+      ? clamp(timer.progress, 0, 1)
+      : timer.totalSeconds > 0
+        ? clamp(1 - timer.remainingSeconds / timer.totalSeconds, 0, 1)
+        : 0;
+  const ringColor =
+    timer.state === "paused"
+      ? "#E5A14B"
+      : timer.phase === "focus"
+        ? colors.primary
+        : colors.accent;
+
+  const totalRoundDots = Math.max(1, timer.roundsBeforeLongBreak || settings.roundsBeforeLongBreak || 4);
+  const completedFocus = timer.completedFocusRounds || 0;
+  const activeRoundCount = completedFocus % totalRoundDots;
+  const filledDots =
+    completedFocus > 0 && activeRoundCount === 0 && timer.phase === "longBreak"
+      ? totalRoundDots
+      : activeRoundCount;
+
+  const phaseTagClass =
+    timer.state === "paused"
+      ? "pet-phase-tag is-paused"
+      : timer.phase !== "focus"
+        ? "pet-phase-tag is-break"
+        : "pet-phase-tag";
+
+  const capsuleMoodClass =
+    visualState === "celebrate"
+      ? " is-celebrate"
+      : visualState === "focus-end"
+        ? " is-focus-end"
+        : timer.phase !== "focus"
+          ? " is-break"
+          : "";
+
+  const phaseText = timer.state === "paused" ? "暂停" : phaseLabelZh(timer.phase);
+
+  const rootStyle = {
+    "--pet-primary": colors.primary,
+    "--pet-secondary": colors.secondary,
+    "--pet-accent": colors.accent,
+    "--pet-bubble-bg": colors.bubbleBg,
+    "--pet-bubble-border": colors.bubbleBorder,
+    "--pet-bubble-text": colors.bubbleText,
+    "--pet-anchor": anchorOrigin,
+  } as React.CSSProperties;
+
+  const spriteDim = Math.round(BASE_SPRITE_SIZE * scale);
+  const spriteFilterStyle = stateFilter
+    ? `${stateFilter} drop-shadow(0 4px 10px rgba(38, 48, 86, 0.14))`
+    : undefined;
+
+  return (
+    <div className="pet-viewport" ref={viewportRef}>
+      <div
+        className={`pet-root${windowState.clickThrough ? " is-click-through" : ""}`}
+        style={rootStyle}
+      >
+        {/* Layer 5: Dialogue Bubble */}
+        <div className="pet-bubble-slot">
+          {bubbleText && (
+            <div
+              className={`pet-bubble${bubbleFading ? " is-fading" : ""}`}
+              data-input-region="true"
+              onClick={dismissBubble}
+              onContextMenu={handleContextMenu}
+              title="点击收起"
+            >
+              {bubbleText}
+            </div>
+          )}
+        </div>
+
+        {windowState.miniMode ? (
+          /* Compact Mini Mode */
+          <div
+            className={`pet-mini${windowState.locked ? " is-locked" : ""}${isDragging ? " is-dragging" : ""}`}
+            data-input-region="true"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={(e) => finishPointer(e, false)}
+            onPointerCancel={(e) => finishPointer(e, true)}
+            onWheel={handleWheel}
+            onContextMenu={handleContextMenu}
+          >
+            <PetVfxLayer
+              visualState="mini"
+              badge="none"
+              vfxEnabled={vfxEnabled}
+              clickThrough={windowState.clickThrough}
+              burst={burstEvent}
+              miniMode
+            />
+
+            <div className="pet-mini-avatar-wrap">
+              <svg className="pet-mini-ring" width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
+                <circle cx="19" cy="19" r="17" fill="none" stroke="rgba(38,48,86,0.12)" strokeWidth="2.4" />
+                <circle
+                  cx="19"
+                  cy="19"
+                  r="17"
+                  fill="none"
+                  stroke={ringColor}
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 17}
+                  strokeDashoffset={2 * Math.PI * 17 * (1 - progress)}
+                  transform="rotate(-90 19 19)"
+                />
+              </svg>
+              {miniMedia.isVideo ? (
+                <video
+                  className="pet-mini-avatar"
+                  src={miniMedia.url}
+                  autoPlay
+                  muted
+                  playsInline
+                  loop
+                  style={{ background: "transparent" }}
+                />
+              ) : (
+                <img className="pet-mini-avatar" src={miniMedia.url} alt={activeTheme.name} draggable={false} />
+              )}
+            </div>
+
+            <div className="pet-mini-info">
+              <span className="pet-mini-time tabular-nums">{formatMMSS(timer.remainingSeconds)}</span>
+              <span className="pet-mini-sub">{phaseText}</span>
+            </div>
+
+            <button
+              type="button"
+              className="pet-mini-toggle"
+              aria-label={isRunning ? "暂停" : "开始"}
+              title={isRunning ? "暂停" : "开始"}
+              onClick={(e) => {
+                e.stopPropagation();
+                void TimerToggle().catch(() => {});
+              }}
+            >
+              {isRunning ? <PauseIcon /> : <PlayIcon />}
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Layers 1-4: Character Stage */}
+            <div
+              ref={stageRef}
+              className={`pet-stage${windowState.locked ? " is-locked" : ""}${isDragging ? " is-dragging" : ""}`}
+              data-input-region="true"
+              onMouseEnter={() => setHovered(true)}
+              onMouseLeave={() => setHovered(false)}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={(e) => finishPointer(e, false)}
+              onPointerCancel={(e) => finishPointer(e, true)}
+              onWheel={handleWheel}
+              onContextMenu={handleContextMenu}
+            >
+              <div
+                className="pet-character-box"
+                style={{ width: `${spriteDim}px`, height: `${spriteDim}px` }}
+              >
+                {/* Layers 3 & 4: Persistent Badges + One-Shot VFX */}
+                <PetVfxLayer
+                  visualState={visualState}
+                  badge={stateBadge}
+                  vfxEnabled={vfxEnabled}
+                  clickThrough={windowState.clickThrough}
+                  burst={burstEvent}
+                />
+
+                {/* Layer 2: Character Sprite (rAF loop + action keyframes + 180ms dual-layer crossfade) */}
+                <div className="pet-sprite-wrap" ref={spriteWrapRef}>
+                  <div
+                    key={actionAnim.cls ? `${actionAnim.cls}-${actionAnim.id}` : "idle-action"}
+                    className={`pet-action-wrap${actionAnim.cls ? ` ${actionAnim.cls}` : ""}`}
+                  >
+                    <PetMediaCrossfade
+                      src={effectiveMedia.url}
+                      fallbackSrc={effectiveMedia.fallbackStaticUrl}
+                      isVideo={effectiveMedia.isVideo}
+                      loop={effectiveMedia.loop}
+                      playbackKey={visualState === "poke" ? pokePlaybackSeq : 0}
+                      alt={activeTheme.name}
+                      filterStyle={spriteFilterStyle}
+                      onMediaEnded={
+                        activeVariant ||
+                        (visualState === "poke" && !effectiveMedia.loop) ||
+                        (visualState === "celebrate" && !effectiveMedia.loop)
+                          ? handleMediaEnded
+                          : undefined
+                      }
+                      onSwapped={handleMediaSwapped}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Layer 1: Ground Elliptical Shadow */}
+              <div className="pet-shadow" ref={shadowRef} />
+
+              {/* Hover Quick Action Bar */}
+              <div
+                className={`pet-hover-bar${hovered && !isDragging ? " is-visible" : ""}`}
+                data-input-region={hovered && !isDragging ? "true" : undefined}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className="pet-ctrl-btn is-primary"
+                  title={isRunning ? "暂停" : "开始"}
+                  aria-label={isRunning ? "暂停" : "开始"}
+                  onClick={() => void TimerToggle().catch(() => {})}
+                >
+                  {isRunning ? <PauseIcon /> : <PlayIcon />}
+                </button>
+                <button
+                  type="button"
+                  className="pet-ctrl-btn"
+                  title="跳过本阶段"
+                  aria-label="跳过本阶段"
+                  onClick={() => void TimerSkip().catch(() => {})}
+                >
+                  <SkipIcon />
+                </button>
+                <button
+                  type="button"
+                  className="pet-ctrl-btn"
+                  title="重置当前阶段"
+                  aria-label="重置当前阶段"
+                  onClick={() => void TimerReset().catch(() => {})}
+                >
+                  <ResetIcon />
+                </button>
+              </div>
+            </div>
+
+            {/* Layer 5: Footer Timer Capsule */}
+            <div
+              className={`pet-capsule${capsuleMoodClass}`}
+              data-input-region="true"
+              onClick={() => void TimerToggle().catch(() => {})}
+              onContextMenu={handleContextMenu}
+              onWheel={handleWheel}
+              title="点击开始/暂停，右键打开菜单"
+            >
+              <div className="pet-octo-ring">
+                <OctopusProgressBadge progress={progress} ringColor={ringColor} />
+              </div>
+
+              <div className="pet-capsule-body">
+                <div className="pet-capsule-top">
+                  <span className="pet-time-text tabular-nums">
+                    {formatMMSS(timer.remainingSeconds)}
+                  </span>
+                  <span className={phaseTagClass}>{phaseText}</span>
+                </div>
+                <div className="pet-rounds-row" aria-label={`已完成 ${filledDots}/${totalRoundDots} 轮`}>
+                  {Array.from({ length: totalRoundDots }).map((_, i) => (
+                    <span
+                      key={i}
+                      className={`pet-round-dot${i < filledDots ? " is-done" : ""}`}
+                    />
+                  ))}
+                  {windowState.locked && (
+                    <span className="pet-lock-badge" title="位置已锁定">
+                      <LockIcon />
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

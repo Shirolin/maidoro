@@ -1,0 +1,217 @@
+export type Phase = "focus" | "shortBreak" | "longBreak";
+
+export type TimerStatus = "idle" | "focus" | "shortBreak" | "longBreak" | "paused";
+
+export type PetVisualState =
+  | "idle"
+  | "focus"
+  | "focus-end"
+  | "break"
+  | "long-break"
+  | "paused"
+  | "celebrate"
+  | "drag"
+  | "poke"
+  | "mini";
+
+export interface TimerState {
+  state: TimerStatus;
+  phase: Phase;
+  nextPhase: Phase;
+  remainingSeconds: number;
+  totalSeconds: number;
+  elapsedSeconds: number;
+  completedFocusRounds: number;
+  roundsBeforeLongBreak: number;
+  progress?: number;
+  nearEnd?: boolean;
+}
+
+export interface Settings {
+  focusMinutes: number;
+  shortBreakMinutes: number;
+  longBreakMinutes: number;
+  roundsBeforeLongBreak: number;
+  autoStartBreak: boolean;
+  autoStartFocus: boolean;
+  soundEnabled: boolean;
+  soundVolume: number;
+  activeTheme: string;
+  openAtLogin: boolean;
+  hotkeyToggle: string;
+  hotkeyVisibility: string;
+  hotkeyClickThrough: string;
+}
+
+export type SettingsPatch = Partial<Settings>;
+
+export interface WindowState {
+  x: number;
+  y: number;
+  hasPosition: boolean;
+  scale: number;
+  locked: boolean;
+  miniMode: boolean;
+  clickThrough: boolean;
+}
+
+export type VfxBadge =
+  | "none"
+  | "sparkle"
+  | "sweat"
+  | "tea"
+  | "zzz"
+  | "music"
+  | "pause"
+  | "exclaim";
+
+export interface ThemeColors {
+  primary: string;
+  primaryLight?: string;
+  secondary: string;
+  accent: string;
+  bubble?: string;
+  bubbleBg?: string;
+  bubbleBorder: string;
+  text?: string;
+  bubbleText?: string;
+}
+
+export interface ThemeAnchor {
+  x: number;
+  y: number;
+}
+
+export interface ThemeCanvas {
+  width?: number;
+  height?: number;
+  anchor?: string; // e.g. "50% 92%"
+  miniSize?: number;
+}
+
+export type MotionMode = "native" | "procedural";
+
+export interface ThemeVariant {
+  image: string;
+  durationMs?: number;
+  weight?: number;
+}
+
+export interface ThemeStateConfig {
+  image: string;
+  static?: string;
+  floatAmp: number;
+  floatSpeed: number;
+  tiltDeg: number;
+  breathe: number;
+  badge?: VfxBadge | string;
+  filter?: string;
+  motionMode?: MotionMode;
+  loop?: boolean;
+  variantIntervalSec?: number[];
+  variants?: ThemeVariant[];
+}
+
+export interface ThemeManifest {
+  id: string;
+  name: string;
+  author: string;
+  version?: string;
+  description?: string;
+  vfxEnabled?: boolean;
+  colors: ThemeColors;
+  defaultScale: number;
+  anchor: ThemeAnchor;
+  canvas?: ThemeCanvas;
+  states: Record<PetVisualState, ThemeStateConfig>;
+}
+
+export interface ThemeSummary {
+  id: string;
+  name: string;
+  author: string;
+  description?: string;
+}
+
+export interface DailyStat {
+  date: string; // YYYY-MM-DD
+  label?: string;
+  completedRounds: number;
+  focusSeconds: number;
+  totalRecords?: number;
+}
+
+export interface RecordItem {
+  id: string;
+  startedAt: string; // ISO-8601
+  endedAt: string; // ISO-8601
+  phase: Phase;
+  plannedSeconds: number;
+  actualSeconds: number;
+  completed: boolean;
+}
+
+export interface StatsSummary {
+  today: DailyStat;
+  week: DailyStat[];
+  recent: RecordItem[];
+}
+
+export interface DialogueEvent {
+  id: string;
+  trigger: string;
+  text: string;
+  timestamp?: number;
+}
+
+export interface SoundEvent {
+  id: string;
+  name: "start" | "break" | "complete" | string;
+  timestamp?: number;
+}
+
+export interface InputRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ExportCSVResult {
+  ok: boolean;
+  path?: string;
+  message?: string;
+  canceled?: boolean;
+}
+
+export interface ImportThemeResult {
+  ok: boolean;
+  imported?: string[];
+  activeTheme?: string;
+  message?: string;
+  canceled?: boolean;
+}
+
+export interface AppStatePayload {
+  timer: TimerState;
+  settings: Settings;
+  windowState: WindowState;
+  activeTheme: ThemeManifest;
+  themes: ThemeSummary[];
+  stats: StatsSummary;
+  dialogue?: DialogueEvent | null;
+  sound?: SoundEvent | null;
+  themeVersion: number;
+}
+
+export interface MyGoRuntime {
+  call<T = unknown>(method: string, ...args: unknown[]): Promise<T>;
+  on<T = unknown>(event: string, listener: (payload: T) => void): () => void;
+  once?<T = unknown>(event: string, listener: (payload: T) => void): () => void;
+}
+
+declare global {
+  interface Window {
+    mygo?: MyGoRuntime;
+  }
+}

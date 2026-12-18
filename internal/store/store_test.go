@@ -1,0 +1,206 @@
+package store
+
+import (
+	"bytes"
+	"encoding/csv"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestStoreAtomicWriteAndDefaults(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	// Missing files return defaults.
+	cfg, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings missing: %v", err)
+	}
+	if cfg.FocusMinutes != 25 || cfg.ActiveTheme != "pink-maid" || cfg.HotkeyToggle != "Ctrl+Alt+P" {
+		t.Fatalf("unexpected default settings: %+v", cfg)
+	}
+
+	// Save custom settings including cleared hotkey, then overwrite to test atomic replace.
+	cfg.FocusMinutes = 30
+	cfg.SoundVolume = 0.45
+	cfg.HotkeyClickThrough = ""
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings 1: %v", err)
+	}
+	cfg.FocusMinutes = 40
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings 2: %v", err)
+	}
+
+	loaded, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings after save: %v", err)
+	}
+	if loaded.FocusMinutes != 40 || loaded.SoundVolume != 0.45 || loaded.HotkeyClickThrough != "" {
+		t.Fatalf("unexpected loaded settings: %+v", loaded)
+	}
+
+	// Verify no leftover temp files in dir.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".maidoro-tmp-") {
+			t.Fatalf("leftover temp file found: %s", e.Name())
+		}
+	}
+
+	// WindowState defaults and scale clamping.
+	ws, err := st.LoadWindowState()
+	if err != nil {
+		t.Fatalf("LoadWindowState missing: %v", err)
+	}
+	if ws.Scale != 1.0 || ws.HasPosition {
+		t.Fatalf("unexpected default window state: %+v", ws)
+	}
+	ws.X, ws.Y, ws.HasPosition = 120, 240, true
+	ws.Scale = 2.5 // should clamp to 1.8
+	ws.Locked = true
+	if err := st.SaveWindowState(ws); err != nil {
+		t.Fatalf("SaveWindowState: %v", err)
+	}
+	wsLoaded, err := st.LoadWindowState()
+	if err != nil {
+		t.Fatalf("LoadWindowState after save: %v", err)
+	}
+	if wsLoaded.Scale != 1.8 || !wsLoaded.Locked || wsLoaded.X != 120 || wsLoaded.Y != 240 {
+		t.Fatalf("unexpected loaded window state: %+v", wsLoaded)
+	}
+}
+
+func TestRecordsSummariesAndCSVExport(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Date(2026, 12, 18, 15, 0, 0, 0, loc)
+
+	recs := []Record{
+		// Today: completed focus 25m
+		{
+			ID:             "r1",
+			StartedAt:      now.Add(-2 * time.Hour),
+			EndedAt:        now.Add(-95 * time.Minute),
+			Phase:          PhaseFocus,
+			PlannedSeconds: 1500,
+			ActualSeconds:  1500,
+			Completed:      true,
+		},
+		// Today: skipped focus 3m (actual >= 60s, completed=false)
+		{
+			ID:             "r2",
+			StartedAt:      now.Add(-60 * time.Minute),
+			EndedAt:        now.Add(-57 * time.Minute),
+			Phase:          PhaseFocus,
+			PlannedSeconds: 1500,
+			ActualSeconds:  180,
+			Completed:      false,
+		},
+		// Today: short break (should not count as focus seconds or focus rounds)
+		{
+			ID:             "r3",
+			StartedAt:      now.Add(-50 * time.Minute),
+			EndedAt:        now.Add(-45 * time.Minute),
+			Phase:          PhaseShortBreak,
+			PlannedSeconds: 300,
+			ActualSeconds:  300,
+			Completed:      true,
+		},
+		// 6 days ago: inside 7-day window
+		{
+			ID:             "r4",
+			StartedAt:      now.AddDate(0, 0, -6).Add(-25 * time.Minute),
+			EndedAt:        now.AddDate(0, 0, -6),
+			Phase:          PhaseFocus,
+			PlannedSeconds: 1500,
+			ActualSeconds:  1500,
+			Completed:      true,
+		},
+		// 8 days ago: outside 7-day window
+		{
+			ID:             "r5",
+			StartedAt:      now.AddDate(0, 0, -8).Add(-25 * time.Minute),
+			EndedAt:        now.AddDate(0, 0, -8),
+			Phase:          PhaseFocus,
+			PlannedSeconds: 1500,
+			ActualSeconds:  1500,
+			Completed:      true,
+		},
+	}
+
+	for _, r := range recs {
+		if err := st.AppendRecord(r); err != nil {
+			t.Fatalf("AppendRecord %s: %v", r.ID, err)
+		}
+	}
+
+	today, err := st.TodaySummary(now)
+	if err != nil {
+		t.Fatalf("TodaySummary: %v", err)
+	}
+	if today.Date != "2026-12-18" || today.CompletedRounds != 1 || today.FocusSeconds != 1680 || today.TotalRecords != 3 {
+		t.Fatalf("unexpected TodaySummary: %+v", today)
+	}
+
+	week, err := st.WeeklySummary(now)
+	if err != nil {
+		t.Fatalf("WeeklySummary: %v", err)
+	}
+	if len(week) != 7 {
+		t.Fatalf("expected 7 days, got %d", len(week))
+	}
+	if week[0].Date != "2026-12-12" || week[0].CompletedRounds != 1 || week[0].FocusSeconds != 1500 {
+		t.Fatalf("unexpected week[0]: %+v", week[0])
+	}
+	if week[6].Date != "2026-12-18" || week[6].CompletedRounds != 1 || week[6].FocusSeconds != 1680 {
+		t.Fatalf("unexpected week[6]: %+v", week[6])
+	}
+
+	// CSV export in memory
+	var buf bytes.Buffer
+	if err := st.ExportCSV(&buf); err != nil {
+		t.Fatalf("ExportCSV: %v", err)
+	}
+	raw := buf.Bytes()
+	if !bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatalf("expected UTF-8 BOM prefix in CSV")
+	}
+	rows, err := csv.NewReader(bytes.NewReader(raw[3:])).ReadAll()
+	if err != nil {
+		t.Fatalf("parse CSV: %v", err)
+	}
+	if len(rows) != 6 { // header + 5 records
+		t.Fatalf("expected 6 CSV rows, got %d", len(rows))
+	}
+	if rows[0][0] != "id" || rows[1][0] != "r1" || rows[1][6] != "true" || rows[2][6] != "false" {
+		t.Fatalf("unexpected CSV content: header=%v row1=%v row2=%v", rows[0], rows[1], rows[2])
+	}
+
+	// CSV export to file
+	csvPath := filepath.Join(dir, "exports", "records.csv")
+	if err := st.ExportCSVToFile(csvPath); err != nil {
+		t.Fatalf("ExportCSVToFile: %v", err)
+	}
+	fileBytes, err := os.ReadFile(csvPath)
+	if err != nil {
+		t.Fatalf("ReadFile exported CSV: %v", err)
+	}
+	if !bytes.Equal(raw, fileBytes) {
+		t.Fatalf("exported CSV file mismatch")
+	}
+}
