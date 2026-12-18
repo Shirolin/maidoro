@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ExportCSV,
   ImportThemeZip,
+  ListOpenWindows,
   OpenThemesDir,
   SettingsClose,
   SettingsMinimize,
@@ -14,6 +15,8 @@ import type {
   AmbientTrackId,
   AppearanceMode,
   AppStatePayload,
+  FocusGuardSettings,
+  OpenWindowInfo,
   Settings,
   SettingsPatch,
 } from "../types";
@@ -49,6 +52,25 @@ interface RhythmPreset {
   shortBreakMinutes: number;
   longBreakMinutes: number;
 }
+
+const DEFAULT_FOCUS_GUARD: FocusGuardSettings = {
+  enabled: false,
+  soundAlert: false,
+  graceSeconds: 10,
+  cooldownSeconds: 90,
+  processes: ["steam.exe", "weixin.exe", "wechat.exe", "qq.exe"],
+  titleKeywords: ["哔哩哔哩", "bilibili", "抖音", "youtube"],
+};
+
+const QUICK_GUARD_PROCESSES = [
+  { label: "Steam", value: "steam.exe" },
+  { label: "微信", value: "weixin.exe" },
+  { label: "旧版微信", value: "wechat.exe" },
+  { label: "QQ", value: "qq.exe" },
+  { label: "网易云", value: "cloudmusic.exe" },
+];
+
+const QUICK_GUARD_KEYWORDS = ["哔哩哔哩", "抖音", "YouTube", "微博", "知乎", "小红书"];
 
 const RHYTHM_PRESETS: RhythmPreset[] = [
   {
@@ -186,6 +208,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const [tab, setTab] = useState<ActiveTab>("settings");
   const [recordingField, setRecordingField] = useState<HotkeyField | null>(null);
   const [newTagInput, setNewTagInput] = useState("");
+  const [newProcInput, setNewProcInput] = useState("");
+  const [newKwInput, setNewKwInput] = useState("");
+  const [openWindows, setOpenWindows] = useState<OpenWindowInfo[]>([]);
+  const [windowFilter, setWindowFilter] = useState("");
+  const [loadingWindows, setLoadingWindows] = useState(false);
+  const [showWindowPicker, setShowWindowPicker] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const saveStatusTimerRef = useRef<number | null>(null);
   const [exporting, setExporting] = useState(false);
   const [importingTheme, setImportingTheme] = useState(false);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
@@ -220,14 +250,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
+      if (saveStatusTimerRef.current !== null) {
+        window.clearTimeout(saveStatusTimerRef.current);
+      }
     };
   }, []);
 
   const patchSettings = useCallback(
     (patch: SettingsPatch) => {
-      void UpdateSettings(patch).catch((err) => {
-        showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`, true);
-      });
+      if (saveStatusTimerRef.current !== null) {
+        window.clearTimeout(saveStatusTimerRef.current);
+        saveStatusTimerRef.current = null;
+      }
+      setSaveStatus("saving");
+      void UpdateSettings(patch)
+        .then(() => {
+          setSaveStatus("saved");
+          saveStatusTimerRef.current = window.setTimeout(() => {
+            saveStatusTimerRef.current = null;
+            setSaveStatus("idle");
+          }, 2200);
+        })
+        .catch((err) => {
+          setSaveStatus("error");
+          saveStatusTimerRef.current = window.setTimeout(() => {
+            saveStatusTimerRef.current = null;
+            setSaveStatus("idle");
+          }, 3600);
+          showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`, true);
+        });
     },
     [showToast],
   );
@@ -318,6 +369,94 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     },
     [ambient.master, patchAmbient, showToast],
   );
+
+  const focusGuard: FocusGuardSettings = useMemo(
+    () => ({
+      ...DEFAULT_FOCUS_GUARD,
+      ...(settings.focusGuard ?? {}),
+      processes: settings.focusGuard?.processes ?? DEFAULT_FOCUS_GUARD.processes,
+      titleKeywords: settings.focusGuard?.titleKeywords ?? DEFAULT_FOCUS_GUARD.titleKeywords,
+    }),
+    [settings.focusGuard],
+  );
+
+  const patchFocusGuard = useCallback(
+    (partial: Partial<FocusGuardSettings>) => {
+      patchSettings({
+        focusGuard: {
+          ...focusGuard,
+          ...partial,
+          processes: partial.processes ?? focusGuard.processes,
+          titleKeywords: partial.titleKeywords ?? focusGuard.titleKeywords,
+        },
+      });
+    },
+    [focusGuard, patchSettings],
+  );
+
+  const handleAddGuardProcess = useCallback(
+    (raw: string) => {
+      const val = raw.trim().toLowerCase().slice(0, 64);
+      if (!val) return;
+      if (focusGuard.processes.some((p) => p.toLowerCase() === val)) {
+        showToast(`「${val}」已在分心应用名单中`);
+        return;
+      }
+      if (focusGuard.processes.length >= 32) {
+        showToast("分心应用最多可添加 32 项", true);
+        return;
+      }
+      patchFocusGuard({ processes: [...focusGuard.processes, val] });
+      setNewProcInput("");
+    },
+    [focusGuard.processes, patchFocusGuard, showToast],
+  );
+
+  const handleRemoveGuardProcess = useCallback(
+    (proc: string) => {
+      patchFocusGuard({ processes: focusGuard.processes.filter((p) => p !== proc) });
+    },
+    [focusGuard.processes, patchFocusGuard],
+  );
+
+  const handleAddGuardKeyword = useCallback(
+    (raw: string) => {
+      const val = raw.trim().slice(0, 32);
+      if (!val) return;
+      if (focusGuard.titleKeywords.some((k) => k.toLowerCase() === val.toLowerCase())) {
+        showToast(`「${val}」已在标题关键词名单中`);
+        return;
+      }
+      if (focusGuard.titleKeywords.length >= 32) {
+        showToast("标题关键词最多可添加 32 项", true);
+        return;
+      }
+      patchFocusGuard({ titleKeywords: [...focusGuard.titleKeywords, val] });
+      setNewKwInput("");
+    },
+    [focusGuard.titleKeywords, patchFocusGuard, showToast],
+  );
+
+  const handleRemoveGuardKeyword = useCallback(
+    (kw: string) => {
+      patchFocusGuard({ titleKeywords: focusGuard.titleKeywords.filter((k) => k !== kw) });
+    },
+    [focusGuard.titleKeywords, patchFocusGuard],
+  );
+
+  const handleRefreshOpenWindows = useCallback(async () => {
+    if (loadingWindows) return;
+    setLoadingWindows(true);
+    setShowWindowPicker(true);
+    try {
+      const list = await ListOpenWindows();
+      setOpenWindows(list ?? []);
+    } catch (err) {
+      showToast(`读取窗口列表失败：${err instanceof Error ? err.message : String(err)}`, true);
+    } finally {
+      setLoadingWindows(false);
+    }
+  }, [loadingWindows, showToast]);
 
   const handleApplyPreset = useCallback(
     (preset: RhythmPreset) => {
@@ -947,6 +1086,284 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               </div>
             </section>
 
+            {/* Gentle Focus Guard (Window Awareness) */}
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot is-amber" />
+                  温和防分心（窗口感知）
+                </h2>
+                <span className="card-hint">
+                  {!focusGuard.enabled
+                    ? "未开启 · 仅本地内存比对，不落盘"
+                    : state.guardSnoozed
+                      ? "本轮已暂不提醒"
+                      : "专注期间自动守护"}
+                </span>
+              </div>
+
+              <div className="setting-list">
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">启用温和防分心</span>
+                    <span className="setting-desc">
+                      专注时停留摸鱼窗口超过宽限时间，女仆轻抖吐槽提醒（不锁机、不记录历史）
+                    </span>
+                  </div>
+                  <Switch
+                    label="启用温和防分心"
+                    checked={focusGuard.enabled}
+                    onChange={(v) => patchFocusGuard({ enabled: v })}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">分心时附带轻提示音</span>
+                    <span className="setting-desc">默认静默气泡提醒，开启后同时播放柔和提示音</span>
+                  </div>
+                  <Switch
+                    label="分心时附带轻提示音"
+                    checked={focusGuard.soundAlert}
+                    onChange={(v) => patchFocusGuard({ soundAlert: v })}
+                  />
+                </div>
+              </div>
+
+              <div className="duration-grid guard-timing-grid">
+                <NumberStepper
+                  label="宽限时间"
+                  unit="秒（短瞄一眼不误报）"
+                  value={focusGuard.graceSeconds}
+                  min={5}
+                  max={60}
+                  onChange={(v) => patchFocusGuard({ graceSeconds: v })}
+                />
+                <NumberStepper
+                  label="提醒冷却"
+                  unit="秒（避免频繁打扰）"
+                  value={focusGuard.cooldownSeconds}
+                  min={30}
+                  max={300}
+                  onChange={(v) => patchFocusGuard({ cooldownSeconds: v })}
+                />
+              </div>
+
+              {/* Pick from currently open desktop windows */}
+              <div className="guard-picker-bar">
+                <span className="guard-section-label">不知道进程名？从当前打开的窗口一键添加</span>
+                <div className="inline-controls">
+                  {showWindowPicker && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => setShowWindowPicker(false)}
+                    >
+                      收起
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={loadingWindows}
+                    onClick={() => void handleRefreshOpenWindows()}
+                  >
+                    {loadingWindows ? "读取中…" : showWindowPicker ? "刷新窗口" : "读取当前窗口"}
+                  </button>
+                </div>
+              </div>
+
+              {showWindowPicker && (
+                <div className="guard-window-panel">
+                  <input
+                    type="text"
+                    className="tag-add-input guard-window-search"
+                    placeholder="按进程名或窗口标题筛选（如：weixin、微信、chrome）…"
+                    value={windowFilter}
+                    onChange={(e) => setWindowFilter(e.target.value)}
+                  />
+                  <div className="guard-window-list">
+                    {(() => {
+                      const q = windowFilter.trim().toLowerCase();
+                      const filtered = q
+                        ? openWindows.filter(
+                            (w) =>
+                              w.processName.toLowerCase().includes(q) ||
+                              w.title.toLowerCase().includes(q),
+                          )
+                        : openWindows;
+                      if (filtered.length === 0) {
+                        return (
+                          <div className="guard-window-empty">
+                            {openWindows.length === 0
+                              ? "暂无可识别的桌面窗口"
+                              : "没有匹配的窗口，试试换个关键词"}
+                          </div>
+                        );
+                      }
+                      return filtered.map((w, idx) => {
+                        const procAdded = focusGuard.processes.some(
+                          (p) => p.toLowerCase() === w.processName.toLowerCase(),
+                        );
+                        const kwCandidate = w.title.slice(0, 20).trim();
+                        const kwAdded =
+                          kwCandidate !== "" &&
+                          focusGuard.titleKeywords.some(
+                            (k) => k.toLowerCase() === kwCandidate.toLowerCase(),
+                          );
+                        return (
+                          <div className="guard-window-row" key={`${w.processName}-${idx}`}>
+                            <div className="guard-window-meta">
+                              <span className="guard-window-proc">{w.processName}</span>
+                              <span className="guard-window-title" title={w.title}>
+                                {w.title}
+                              </span>
+                            </div>
+                            <div className="guard-window-actions">
+                              <button
+                                type="button"
+                                className="btn btn-xs"
+                                disabled={procAdded}
+                                onClick={() => handleAddGuardProcess(w.processName)}
+                              >
+                                {procAdded ? "已加进程" : "+ 进程"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-xs"
+                                disabled={kwAdded || !kwCandidate}
+                                onClick={() => handleAddGuardKeyword(kwCandidate)}
+                              >
+                                {kwAdded ? "已加标题" : "+ 标题"}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+              )}
+
+              {/* Distracting Processes */}
+              <div className="guard-block">
+                <div className="guard-block-head">
+                  <span className="guard-section-label">摸鱼应用（进程名）</span>
+                  <div className="guard-quick-row">
+                    {QUICK_GUARD_PROCESSES.map((item) => {
+                      const exists = focusGuard.processes.some(
+                        (p) => p.toLowerCase() === item.value,
+                      );
+                      return (
+                        <button
+                          key={item.value}
+                          type="button"
+                          className="guard-quick-btn"
+                          disabled={exists}
+                          onClick={() => handleAddGuardProcess(item.value)}
+                        >
+                          + {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="tag-chip-list">
+                  {focusGuard.processes.map((proc) => (
+                    <div key={proc} className="tag-chip-group">
+                      <span className="tag-chip-static">{proc}</span>
+                      <button
+                        type="button"
+                        className="tag-chip-remove"
+                        aria-label={`移除进程 ${proc}`}
+                        onClick={() => handleRemoveGuardProcess(proc)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <form
+                  className="tag-add-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleAddGuardProcess(newProcInput);
+                  }}
+                >
+                  <input
+                    type="text"
+                    className="tag-add-input"
+                    maxLength={64}
+                    placeholder="输入进程名（如：steam.exe、wechat.exe）…"
+                    value={newProcInput}
+                    onChange={(e) => setNewProcInput(e.target.value)}
+                  />
+                  <button type="submit" className="btn" disabled={!newProcInput.trim()}>
+                    添加进程
+                  </button>
+                </form>
+              </div>
+
+              {/* Distracting Title Keywords */}
+              <div className="guard-block">
+                <div className="guard-block-head">
+                  <span className="guard-section-label">分心网页（窗口标题关键词）</span>
+                  <div className="guard-quick-row">
+                    {QUICK_GUARD_KEYWORDS.map((kw) => {
+                      const exists = focusGuard.titleKeywords.some(
+                        (k) => k.toLowerCase() === kw.toLowerCase(),
+                      );
+                      return (
+                        <button
+                          key={kw}
+                          type="button"
+                          className="guard-quick-btn"
+                          disabled={exists}
+                          onClick={() => handleAddGuardKeyword(kw)}
+                        >
+                          + {kw}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="tag-chip-list">
+                  {focusGuard.titleKeywords.map((kw) => (
+                    <div key={kw} className="tag-chip-group">
+                      <span className="tag-chip-static">{kw}</span>
+                      <button
+                        type="button"
+                        className="tag-chip-remove"
+                        aria-label={`移除关键词 ${kw}`}
+                        onClick={() => handleRemoveGuardKeyword(kw)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <form
+                  className="tag-add-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleAddGuardKeyword(newKwInput);
+                  }}
+                >
+                  <input
+                    type="text"
+                    className="tag-add-input"
+                    maxLength={32}
+                    placeholder="输入网页/窗口标题关键词（如：哔哩哔哩、抖音）…"
+                    value={newKwInput}
+                    onChange={(e) => setNewKwInput(e.target.value)}
+                  />
+                  <button type="submit" className="btn" disabled={!newKwInput.trim()}>
+                    添加关键词
+                  </button>
+                </form>
+              </div>
+            </section>
+
             {/* Automation & Startup */}
             <section className="settings-card">
               <div className="card-header">
@@ -1363,9 +1780,28 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         </main>
       </div>
 
-      {toast && (
-        <div className={`toast-banner${toast.isError ? " is-error" : ""}`} role="status">
-          {toast.text}
+      {(toast || saveStatus !== "idle") && (
+        <div
+          className={`snackbar${
+            toast
+              ? toast.isError
+                ? " is-error"
+                : " is-saved"
+              : ` is-${saveStatus}`
+          }`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="snackbar-dot" aria-hidden="true" />
+          <span>
+            {toast
+              ? toast.text
+              : saveStatus === "saving"
+                ? "正在保存…"
+                : saveStatus === "saved"
+                  ? "设置已保存并生效"
+                  : "保存失败"}
+          </span>
         </div>
       )}
     </div>

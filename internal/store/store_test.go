@@ -231,8 +231,11 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	if cfg.Appearance != AppearanceSystem || !cfg.Ambient.FollowFocus || cfg.Ambient.Tracks["rain"] != 0.65 {
 		t.Fatalf("expected default appearance & ambient preserved on legacy load, got %+v", cfg)
 	}
+	if cfg.FocusGuard.Enabled || cfg.FocusGuard.GraceSeconds != 10 || cfg.FocusGuard.CooldownSeconds != 90 || len(cfg.FocusGuard.Processes) == 0 {
+		t.Fatalf("expected default focusGuard preserved on legacy load, got %+v", cfg.FocusGuard)
+	}
 
-	// Normalization: trim, dedupe, clamp length, invalid timerMode fallback, ambient track clamp.
+	// Normalization: trim, dedupe, clamp length, invalid timerMode fallback, ambient & focusGuard clamp.
 	cfg.TimerMode = "stopwatch"
 	cfg.Appearance = "dark"
 	cfg.Ambient = AmbientSettings{
@@ -240,6 +243,14 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 		FollowFocus: false,
 		Master:      1.8,
 		Tracks:      map[string]float64{"rain": 1.5, "wind": -0.2, "unknown": 0.9},
+	}
+	cfg.FocusGuard = FocusGuardSettings{
+		Enabled:         true,
+		SoundAlert:      true,
+		GraceSeconds:    2,   // clamps to 5
+		CooldownSeconds: 999, // clamps to 300
+		Processes:       []string{" Steam.EXE ", "steam.exe", ""},
+		TitleKeywords:   []string{" 哔哩哔哩 ", "哔哩哔哩", "YouTube"},
 	}
 	cfg.Tags = []string{"  编码 ", "", "编码", "阅读", "超长标签名称测试超过二十个字符的时候会被自动截断掉的哦"}
 	cfg.ActiveTag = " 编码 "
@@ -258,6 +269,9 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	}
 	if _, hasUnknown := loaded.Ambient.Tracks["unknown"]; hasUnknown {
 		t.Fatalf("expected unknown ambient track to be stripped: %+v", loaded.Ambient.Tracks)
+	}
+	if !loaded.FocusGuard.Enabled || !loaded.FocusGuard.SoundAlert || loaded.FocusGuard.GraceSeconds != 5 || loaded.FocusGuard.CooldownSeconds != 300 || len(loaded.FocusGuard.Processes) != 1 || loaded.FocusGuard.Processes[0] != "steam.exe" || len(loaded.FocusGuard.TitleKeywords) != 2 {
+		t.Fatalf("unexpected normalized focusGuard: %+v", loaded.FocusGuard)
 	}
 	if len(loaded.Tags) != 3 || len([]rune(loaded.Tags[2])) != 20 {
 		t.Fatalf("unexpected normalized tags: %v", loaded.Tags)

@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"maidoro/internal/assets"
+	"maidoro/internal/guard"
 	"maidoro/internal/store"
 	"maidoro/internal/theme"
 	"maidoro/internal/timer"
@@ -40,8 +41,9 @@ type SettingsPatch struct {
 	TimerMode             *string                `json:"timerMode,omitempty"`
 	Tags                  *[]string              `json:"tags,omitempty"`
 	ActiveTag             *string                `json:"activeTag,omitempty"`
-	Appearance            *string                `json:"appearance,omitempty"`
-	Ambient               *store.AmbientSettings `json:"ambient,omitempty"`
+	Appearance            *string                   `json:"appearance,omitempty"`
+	Ambient               *store.AmbientSettings    `json:"ambient,omitempty"`
+	FocusGuard            *store.FocusGuardSettings `json:"focusGuard,omitempty"`
 }
 
 // InputRect represents an interactive bounding box in window DIPs.
@@ -96,14 +98,17 @@ type AppStatePayload struct {
 	Sound         *SoundEvent        `json:"sound,omitempty"`
 	ThemeVersion  int64              `json:"themeVersion"`
 	EffectiveDark bool               `json:"effectiveDark"`
+	GuardSnoozed  bool               `json:"guardSnoozed"`
 }
 
 // Controller orchestrates Maidoro's windows, tray, timer, store, theme manager, and lifecycle.
 type Controller struct {
-	store         *store.Store
-	themeMgr      *theme.Manager
-	engine        *timer.Engine
-	userThemesDir string
+	store          *store.Store
+	themeMgr       *theme.Manager
+	engine         *timer.Engine
+	guardEval      *guard.Evaluator
+	windowProvider guard.WindowProvider
+	userThemesDir  string
 
 	mu             sync.Mutex
 	settings       store.Settings
@@ -172,13 +177,15 @@ func NewController() (*Controller, error) {
 	}
 
 	c := &Controller{
-		store:         st,
-		themeMgr:      themeMgr,
-		userThemesDir: userThemesDir,
-		settings:      cfg,
-		windowState:   ws,
-		petVisible:    true,
-		lastBondLevel: initialBond.Level,
+		store:          st,
+		themeMgr:       themeMgr,
+		guardEval:      guard.NewEvaluator(),
+		windowProvider: guard.NewPlatformProvider(),
+		userThemesDir:  userThemesDir,
+		settings:       cfg,
+		windowState:    ws,
+		petVisible:     true,
+		lastBondLevel:  initialBond.Level,
 	}
 
 	c.engine = timer.New(timer.Options{
@@ -231,6 +238,7 @@ func (c *Controller) Start() {
 	}
 
 	go c.engine.Run(c.ctx, 250*time.Millisecond)
+	go c.runFocusGuardLoop(c.ctx)
 	go func() {
 		if err := c.themeMgr.Watch(c.ctx, func(version int64) {
 			c.refreshTray(c.engine.Snapshot())
@@ -632,6 +640,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 
 	switch ev.Type {
 	case timer.EventFocusStart:
+		c.guardEval.ClearSnooze()
 		dialogue = makeDialogue("focusStart")
 		sound = makeSound("start")
 	case timer.EventFocusHalf:
@@ -639,6 +648,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	case timer.EventFocusEnd:
 		dialogue = makeDialogue("focusEnd")
 	case timer.EventBreakStart:
+		c.guardEval.ClearSnooze()
 		if ev.Phase == timer.PhaseLongBreak {
 			dialogue = makeDialogue("longBreak")
 		} else {
@@ -650,6 +660,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		sound = makeSound("complete")
 		c.sendNotification("Maidoro · 休息结束", dialogueTextOr(dialogue, "休息时间到啦，准备好就可以开始下一轮。"), soundEnabled)
 	case timer.EventComplete:
+		c.guardEval.ClearSnooze()
 		if levelUp != nil {
 			dialogue = &DialogueEvent{
 				ID:        c.nextID("dlg"),
@@ -663,12 +674,83 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		sound = makeSound("complete")
 		c.sendNotification("Maidoro · 专注完成", dialogueTextOr(dialogue, "太棒啦！这一轮番茄圆满完成。"), soundEnabled)
 	case timer.EventPaused:
+		c.guardEval.ResetTracking()
 		dialogue = makeDialogue("paused")
 	case timer.EventTick:
 		// Just broadcast updated timer snapshot.
 	}
 
 	c.broadcast(dialogue, sound)
+}
+
+func (c *Controller) runFocusGuardLoop(ctx context.Context) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			c.sampleFocusGuard(now)
+		}
+	}
+}
+
+func (c *Controller) sampleFocusGuard(now time.Time) {
+	snap := c.engine.Snapshot()
+	focusing := snap.State == timer.StateFocus
+
+	c.mu.Lock()
+	guardCfg := c.settings.FocusGuard
+	activeTheme := c.settings.ActiveTheme
+	soundEnabled := c.settings.SoundEnabled
+	petVisible := c.petVisible
+	bondLevel := c.lastBondLevel
+	c.mu.Unlock()
+
+	if !focusing || !guardCfg.Enabled || c.guardEval.IsSnoozed() {
+		c.guardEval.ResetTracking()
+		return
+	}
+
+	info, err := c.windowProvider.Foreground()
+	if err != nil {
+		return
+	}
+	alert := c.guardEval.Evaluate(now, focusing, guardCfg, info)
+	if alert == nil {
+		return
+	}
+
+	text := c.themeMgr.PickDialogueWithContext(activeTheme, "distracted", theme.DialogueContext{
+		Now:       now,
+		BondLevel: bondLevel,
+	})
+	if text == "" {
+		text = "抓到啦！主人是不是偷偷去摸鱼了？"
+	}
+
+	if !petVisible {
+		c.sendNotification("Maidoro · 温和提醒", text, !guardCfg.SoundAlert)
+		return
+	}
+
+	dlg := &DialogueEvent{
+		ID:        c.nextID("dlg"),
+		Trigger:   "distracted",
+		Text:      text,
+		Timestamp: now.UnixMilli(),
+	}
+	var snd *SoundEvent
+	if guardCfg.SoundAlert && soundEnabled {
+		snd = &SoundEvent{
+			ID:        c.nextID("snd"),
+			Name:      "break",
+			Timestamp: now.UnixMilli(),
+		}
+	}
+	c.broadcast(dlg, snd)
 }
 
 func (c *Controller) sendNotification(title, body string, appSoundEnabled bool) {
@@ -707,6 +789,7 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 		Sound:         sound,
 		ThemeVersion:  c.themeMgr.Version(),
 		EffectiveDark: mygo.Theme.IsDark(),
+		GuardSnoozed:  c.guardEval.IsSnoozed(),
 	}
 }
 
@@ -937,15 +1020,31 @@ func (a *AppRPC) TimerToggle() {
 }
 
 func (a *AppRPC) TimerSkip() {
+	a.c.guardEval.ClearSnooze()
 	a.c.engine.Skip()
 }
 
 func (a *AppRPC) TimerFinish() {
+	a.c.guardEval.ClearSnooze()
 	a.c.engine.Finish()
 }
 
 func (a *AppRPC) TimerReset() {
+	a.c.guardEval.ClearSnooze()
 	a.c.engine.Reset()
+}
+
+func (a *AppRPC) SnoozeFocusGuard() {
+	a.c.guardEval.SnoozeRound()
+	a.c.broadcast(nil, nil)
+}
+
+func (a *AppRPC) ListOpenWindows() []guard.WindowInfo {
+	list, err := a.c.windowProvider.ListVisible()
+	if err != nil || list == nil {
+		return []guard.WindowInfo{}
+	}
+	return list
 }
 
 func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
@@ -1014,6 +1113,12 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 		}
 		cfg.Ambient = amb
 	}
+	if patch.FocusGuard != nil {
+		fg := *patch.FocusGuard
+		fg.Processes = append([]string(nil), fg.Processes...)
+		fg.TitleKeywords = append([]string(nil), fg.TitleKeywords...)
+		cfg.FocusGuard = fg
+	}
 	a.c.mu.Unlock()
 
 	if err := a.c.store.SaveSettings(cfg); err != nil {
@@ -1051,6 +1156,11 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 
 	if cfg.Appearance != prev.Appearance {
 		mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
+	}
+
+	if patch.FocusGuard != nil {
+		// Reset stale dwell/cooldown/snooze so updated guard rules take effect immediately without restart.
+		a.c.guardEval.ClearSnooze()
 	}
 
 	if cfg.ActiveTheme != prev.ActiveTheme ||
@@ -1308,6 +1418,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	ws := a.c.windowState
 	isStopwatchSetting := a.c.settings.TimerMode == store.TimerModeStopwatch
 	ambientCfg := a.c.settings.Ambient
+	focusGuardCfg := a.c.settings.FocusGuard
 	a.c.mu.Unlock()
 	if win == nil || win.IsDestroyed() {
 		return
@@ -1376,6 +1487,34 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 				_ = a.UpdateSettings(SettingsPatch{Ambient: &next})
 			},
 		},
+		&mygo.MenuItem{
+			Label:   "温和防分心",
+			Type:    mygo.MenuItemCheckbox,
+			Checked: focusGuardCfg.Enabled,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				next := focusGuardCfg
+				next.Enabled = !focusGuardCfg.Enabled
+				_ = a.UpdateSettings(SettingsPatch{FocusGuard: &next})
+			},
+		},
+	)
+	if focusGuardCfg.Enabled && snap.State == timer.StateFocus {
+		snoozed := a.c.guardEval.IsSnoozed()
+		items = append(items, &mygo.MenuItem{
+			Label:   "本轮暂不提醒",
+			Type:    mygo.MenuItemCheckbox,
+			Checked: snoozed,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				if snoozed {
+					a.c.guardEval.ClearSnooze()
+					a.c.broadcast(nil, nil)
+				} else {
+					a.SnoozeFocusGuard()
+				}
+			},
+		})
+	}
+	items = append(items,
 		mygo.Separator(),
 		&mygo.MenuItem{
 			Label:   "锁定位置",

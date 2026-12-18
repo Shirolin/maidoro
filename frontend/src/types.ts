@@ -13,6 +13,20 @@ export interface AmbientSettings {
   tracks: Record<AmbientTrackId, number>;
 }
 
+export interface FocusGuardSettings {
+  enabled: boolean;
+  soundAlert: boolean;
+  graceSeconds: number;
+  cooldownSeconds: number;
+  processes: string[];
+  titleKeywords: string[];
+}
+
+export interface OpenWindowInfo {
+  processName: string;
+  title: string;
+}
+
 export type TimerStatus = "idle" | "focus" | "shortBreak" | "longBreak" | "paused";
 
 export type PetVisualState =
@@ -61,6 +75,7 @@ export interface Settings {
   activeTag: string;
   appearance: AppearanceMode;
   ambient: AmbientSettings;
+  focusGuard: FocusGuardSettings;
 }
 
 export type SettingsPatch = Partial<Settings>;
@@ -246,6 +261,7 @@ export interface AppStatePayload {
   sound?: SoundEvent | null;
   themeVersion: number;
   effectiveDark?: boolean;
+  guardSnoozed?: boolean;
 }
 
 export interface MyGoRuntime {

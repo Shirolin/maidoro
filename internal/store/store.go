@@ -31,10 +31,95 @@ const (
 	maxTagLength = 20
 	maxTagCount  = 16
 
+	maxGuardItems      = 32
+	maxGuardKeywordLen = 32
+
 	settingsFileName    = "settings.json"
 	recordsFileName     = "records.json"
 	windowStateFileName = "window_state.json"
 )
+
+// FocusGuardSettings holds gentle distraction-guard preferences (in-memory matching only).
+type FocusGuardSettings struct {
+	Enabled         bool     `json:"enabled"`
+	SoundAlert      bool     `json:"soundAlert"`
+	GraceSeconds    int      `json:"graceSeconds"`
+	CooldownSeconds int      `json:"cooldownSeconds"`
+	Processes       []string `json:"processes"`
+	TitleKeywords   []string `json:"titleKeywords"`
+}
+
+// DefaultFocusGuardSettings returns gentle defaults (disabled by default until user opts in).
+func DefaultFocusGuardSettings() FocusGuardSettings {
+	return FocusGuardSettings{
+		Enabled:         false,
+		SoundAlert:      false,
+		GraceSeconds:    10,
+		CooldownSeconds: 90,
+		Processes:       []string{"steam.exe", "weixin.exe", "wechat.exe", "qq.exe"},
+		TitleKeywords:   []string{"哔哩哔哩", "bilibili", "抖音", "youtube"},
+	}
+}
+
+func normalizeGuardList(items []string, lower bool, maxLen int) []string {
+	if len(items) == 0 {
+		return []string{}
+	}
+	seen := make(map[string]struct{}, len(items))
+	out := make([]string, 0, len(items))
+	for _, raw := range items {
+		t := strings.TrimSpace(raw)
+		if t == "" {
+			continue
+		}
+		if lower {
+			t = strings.ToLower(t)
+		}
+		runes := []rune(t)
+		if maxLen > 0 && len(runes) > maxLen {
+			t = strings.TrimSpace(string(runes[:maxLen]))
+		}
+		if t == "" {
+			continue
+		}
+		key := strings.ToLower(t)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, t)
+		if len(out) >= maxGuardItems {
+			break
+		}
+	}
+	return out
+}
+
+func normalizeFocusGuardSettings(g FocusGuardSettings) FocusGuardSettings {
+	if g.GraceSeconds < 5 {
+		if g.GraceSeconds == 0 {
+			g.GraceSeconds = 10
+		} else {
+			g.GraceSeconds = 5
+		}
+	}
+	if g.GraceSeconds > 60 {
+		g.GraceSeconds = 60
+	}
+	if g.CooldownSeconds < 30 {
+		if g.CooldownSeconds == 0 {
+			g.CooldownSeconds = 90
+		} else {
+			g.CooldownSeconds = 30
+		}
+	}
+	if g.CooldownSeconds > 300 {
+		g.CooldownSeconds = 300
+	}
+	g.Processes = normalizeGuardList(g.Processes, true, 64)
+	g.TitleKeywords = normalizeGuardList(g.TitleKeywords, false, maxGuardKeywordLen)
+	return g
+}
 
 var allowedAmbientTracks = []string{"rain", "fireplace", "wind", "cafe", "pink"}
 
@@ -102,8 +187,9 @@ type Settings struct {
 	TimerMode             string          `json:"timerMode"`
 	Tags                  []string        `json:"tags"`
 	ActiveTag             string          `json:"activeTag"`
-	Appearance            string          `json:"appearance"`
-	Ambient               AmbientSettings `json:"ambient"`
+	Appearance            string             `json:"appearance"`
+	Ambient               AmbientSettings    `json:"ambient"`
+	FocusGuard            FocusGuardSettings `json:"focusGuard"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -127,6 +213,7 @@ func DefaultSettings() Settings {
 		ActiveTag:             "",
 		Appearance:            AppearanceSystem,
 		Ambient:               DefaultAmbientSettings(),
+		FocusGuard:            DefaultFocusGuardSettings(),
 	}
 }
 
@@ -222,6 +309,7 @@ func normalizeSettings(s Settings) Settings {
 	s.ActiveTag = NormalizeTag(s.ActiveTag)
 	s.Appearance = normalizeAppearance(s.Appearance)
 	s.Ambient = normalizeAmbientSettings(s.Ambient)
+	s.FocusGuard = normalizeFocusGuardSettings(s.FocusGuard)
 	return s
 }
 

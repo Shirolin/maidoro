@@ -51,6 +51,7 @@ var CanonicalDialogueTriggers = []string{
 	"complete",
 	"paused",
 	"poke",
+	"distracted",
 }
 
 // Colors holds theme palette values (supports both v0.1 bubbleBg/bubbleText and v0.2 bubble/primaryLight/text).
@@ -1243,6 +1244,7 @@ func hardcodedDefaultTheme() *loadedTheme {
 		"complete":   {"太棒啦！这一轮圆满完成。"},
 		"paused":     {"先暂停一下，有事忙完再回来就好。"},
 		"poke":       {"欸？！专心啦。"},
+		"distracted": {"抓到啦！主人是不是偷偷去摸鱼了？"},
 	}
 	return &loadedTheme{
 		manifest: Manifest{

@@ -6,6 +6,7 @@ import {
   SetInputRegions,
   SetScale,
   ShowContextMenu,
+  SnoozeFocusGuard,
   TimerFinish,
   TimerReset,
   TimerSkip,
@@ -198,10 +199,13 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
 
   // Dialogue bubble state
   const [bubbleText, setBubbleText] = useState<string | null>(null);
+  const [bubbleTrigger, setBubbleTrigger] = useState<string | null>(null);
   const [bubbleFading, setBubbleFading] = useState(false);
+  const [isDistracted, setIsDistracted] = useState(false);
   const lastDialogueIdRef = useRef<string | null>(null);
   const bubbleTimerRef = useRef<number | null>(null);
   const bubbleFadeTimerRef = useRef<number | null>(null);
+  const distractedTimerRef = useRef<number | null>(null);
 
   // Sound dedupe & celebrate dedupe
   const lastSoundIdRef = useRef<string | null>(null);
@@ -574,6 +578,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
 
     clearBubbleTimers();
     setBubbleText(dialogue.text);
+    setBubbleTrigger(dialogue.trigger);
     setBubbleFading(false);
 
     bubbleFadeTimerRef.current = window.setTimeout(() => {
@@ -582,13 +587,26 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
 
     bubbleTimerRef.current = window.setTimeout(() => {
       setBubbleText(null);
+      setBubbleTrigger(null);
       setBubbleFading(false);
     }, BUBBLE_DURATION_MS);
 
     if (dialogue.trigger === "complete") {
       triggerCelebrate();
+    } else if (dialogue.trigger === "distracted") {
+      if (!windowState.miniMode) {
+        triggerActionAnim("pet-action-shake", 320);
+      }
+      setIsDistracted(true);
+      if (distractedTimerRef.current !== null) {
+        window.clearTimeout(distractedTimerRef.current);
+      }
+      distractedTimerRef.current = window.setTimeout(() => {
+        distractedTimerRef.current = null;
+        setIsDistracted(false);
+      }, 4500);
     }
-  }, [dialogue, clearBubbleTimers, triggerCelebrate]);
+  }, [dialogue, clearBubbleTimers, triggerCelebrate, triggerActionAnim, windowState.miniMode]);
 
   // Audio playback & celebrate on incoming sound events
   useEffect(() => {
@@ -617,6 +635,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
       if (celebrateTimerRef.current !== null) window.clearTimeout(celebrateTimerRef.current);
       if (actionClearTimerRef.current !== null) window.clearTimeout(actionClearTimerRef.current);
+      if (distractedTimerRef.current !== null) window.clearTimeout(distractedTimerRef.current);
     };
   }, [clearBubbleTimers]);
 
@@ -953,13 +972,15 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const capsuleMoodClass =
     visualState === "celebrate"
       ? " is-celebrate"
-      : visualState === "focus-end"
-        ? " is-focus-end"
-        : timer.phase !== "focus"
-          ? " is-break"
-          : isStopwatch
-            ? " is-stopwatch"
-            : "";
+      : isDistracted
+        ? " is-distracted"
+        : visualState === "focus-end"
+          ? " is-focus-end"
+          : timer.phase !== "focus"
+            ? " is-break"
+            : isStopwatch
+              ? " is-stopwatch"
+              : "";
 
   const phaseText = timer.state === "paused" ? "暂停" : phaseLabelZh(timer.phase, timer.mode);
 
@@ -988,13 +1009,27 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         <div className="pet-bubble-slot">
           {bubbleText && (
             <div
-              className={`pet-bubble${bubbleFading ? " is-fading" : ""}`}
+              className={`pet-bubble${bubbleFading ? " is-fading" : ""}${bubbleTrigger === "distracted" ? " is-distracted" : ""}`}
               data-input-region="true"
               onClick={dismissBubble}
               onContextMenu={handleContextMenu}
               title="点击收起"
             >
-              {bubbleText}
+              <div>{bubbleText}</div>
+              {bubbleTrigger === "distracted" && (
+                <button
+                  type="button"
+                  className="pet-bubble-snooze"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    dismissBubble();
+                    setIsDistracted(false);
+                    void SnoozeFocusGuard().catch(() => {});
+                  }}
+                >
+                  本轮放过我
+                </button>
+              )}
             </div>
           )}
         </div>

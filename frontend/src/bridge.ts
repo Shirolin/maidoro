@@ -4,6 +4,7 @@ import type {
   ExportCSVResult,
   ImportThemeResult,
   InputRect,
+  OpenWindowInfo,
   PetVisualState,
   Phase,
   RecordItem,
@@ -301,6 +302,14 @@ class MockBackend {
           pink: 0,
         },
       },
+      focusGuard: {
+        enabled: false,
+        soundAlert: false,
+        graceSeconds: 10,
+        cooldownSeconds: 90,
+        processes: ["steam.exe", "weixin.exe", "wechat.exe", "qq.exe"],
+        titleKeywords: ["哔哩哔哩", "bilibili", "抖音", "youtube"],
+      },
     };
 
     const weekly = createMockWeekly();
@@ -360,6 +369,7 @@ class MockBackend {
       },
       sound: null,
       themeVersion: 1,
+      guardSnoozed: false,
     };
   }
 
@@ -714,6 +724,20 @@ class MockBackend {
     this.emit("poke");
   }
 
+  async snoozeFocusGuard(): Promise<void> {
+    this.state.guardSnoozed = true;
+    this.emit();
+  }
+
+  async listOpenWindows(): Promise<OpenWindowInfo[]> {
+    return [
+      { processName: "chrome.exe", title: "哔哩哔哩 (゜-゜)つロ 干杯~-bilibili - Google Chrome" },
+      { processName: "steam.exe", title: "Steam" },
+      { processName: "weixin.exe", title: "微信" },
+      { processName: "code.exe", title: "maidoro - Visual Studio Code" },
+    ];
+  }
+
   async showContextMenu(x: number, y: number): Promise<void> {
     console.info("[MockBridge] ShowContextMenu", { x, y });
   }
@@ -821,6 +845,14 @@ export function Poke(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("Poke") : mockBackend.poke();
 }
 
+export function SnoozeFocusGuard(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("SnoozeFocusGuard") : mockBackend.snoozeFocusGuard();
+}
+
+export function ListOpenWindows(): Promise<OpenWindowInfo[]> {
+  return isMyGoRuntime() ? invoke<OpenWindowInfo[]>("ListOpenWindows") : mockBackend.listOpenWindows();
+}
+
 export function ShowContextMenu(x: number, y: number): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("ShowContextMenu", x, y) : mockBackend.showContextMenu(x, y);
 }
@@ -860,6 +892,8 @@ export const bridge = {
   ImportThemeZip,
   ExportCSV,
   Poke,
+  SnoozeFocusGuard,
+  ListOpenWindows,
   ShowContextMenu,
   Quit,
   onStateUpdate,
