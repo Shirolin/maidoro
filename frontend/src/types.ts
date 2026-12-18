@@ -168,6 +168,9 @@ export interface ThemeSummary {
   name: string;
   author: string;
   description?: string;
+  preview?: string;
+  primaryColor?: string;
+  source?: string;
 }
 
 export interface DailyStat {

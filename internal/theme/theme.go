@@ -169,12 +169,15 @@ type rawManifest struct {
 	Icons        *Icons                    `json:"icons"`
 }
 
-// Summary is a compact theme entry for selection menus.
+// Summary is a compact theme entry for selection menus and visual theme cards.
 type Summary struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Author      string `json:"author"`
-	Description string `json:"description,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Author       string `json:"author"`
+	Description  string `json:"description,omitempty"`
+	Preview      string `json:"preview,omitempty"`
+	PrimaryColor string `json:"primaryColor,omitempty"`
+	Source       string `json:"source,omitempty"`
 }
 
 // Dialogues maps trigger names to pools of lines.
@@ -268,11 +271,22 @@ func (m *Manager) List() []Summary {
 
 	out := make([]Summary, 0, len(m.themes))
 	for _, th := range m.themes {
+		preview := ""
+		if st, ok := th.manifest.States["idle"]; ok {
+			if st.Static != "" {
+				preview = st.Static
+			} else {
+				preview = st.Image
+			}
+		}
 		out = append(out, Summary{
-			ID:          th.manifest.ID,
-			Name:        th.manifest.Name,
-			Author:      th.manifest.Author,
-			Description: th.manifest.Description,
+			ID:           th.manifest.ID,
+			Name:         th.manifest.Name,
+			Author:       th.manifest.Author,
+			Description:  th.manifest.Description,
+			Preview:      preview,
+			PrimaryColor: th.manifest.Colors.Primary,
+			Source:       th.source,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {

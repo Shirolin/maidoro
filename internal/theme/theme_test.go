@@ -374,6 +374,18 @@ func TestV030WebMRangeMotionModeVariantsAndZipImport(t *testing.T) {
 	if mgr.Get("root-pack").Name != "Root Pack" {
 		t.Fatalf("expected Root Pack loaded after import, got %+v", mgr.Get("root-pack"))
 	}
+	foundRootSummary := false
+	for _, s := range mgr.List() {
+		if s.ID == "root-pack" {
+			foundRootSummary = true
+			if s.Preview == "" || s.PrimaryColor == "" || s.Source != "appdata" {
+				t.Fatalf("expected Summary preview/primaryColor/source populated, got %+v", s)
+			}
+		}
+	}
+	if !foundRootSummary {
+		t.Fatalf("expected root-pack in mgr.List()")
+	}
 
 	// Layout 2: <id>/theme.json
 	zip2 := filepath.Join(zipDir, "single-folder.zip")

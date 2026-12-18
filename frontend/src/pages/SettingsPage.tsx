@@ -35,6 +35,7 @@ import {
   phaseLabelZh,
 } from "../utils/format";
 import { playThemeSound } from "../utils/sound";
+import { buildAssetUrl, isVideoMedia } from "../utils/theme";
 import "../styles/settings.css";
 
 interface SettingsPageProps {
@@ -1535,37 +1536,108 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   </div>
                 </div>
 
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">角色主题包</span>
-                    <span className="setting-desc">
-                      {activeTheme.description || "支持自定义主题包，放入目录即热加载"}
-                    </span>
+                <div className="setting-row theme-picker-row">
+                  <div className="theme-picker-head">
+                    <div className="setting-info">
+                      <span className="setting-name">角色主题包</span>
+                      <span className="setting-desc">
+                        点击卡片即时切换主题，支持外部目录热加载与 .zip 一键导入
+                      </span>
+                    </div>
+                    <div className="inline-controls">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={importingTheme}
+                        onClick={() => void handleImportThemeZip()}
+                      >
+                        {importingTheme ? "导入中…" : "导入主题包 (.zip)"}
+                      </button>
+                      <button type="button" className="btn" onClick={handleOpenThemesDir}>
+                        打开主题文件夹
+                      </button>
+                    </div>
                   </div>
-                  <div className="inline-controls">
-                    <select
-                      className="select-control"
-                      aria-label="选择主题"
-                      value={settings.activeTheme}
-                      onChange={(e) => patchSettings({ activeTheme: e.target.value })}
-                    >
-                      {themes.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={importingTheme}
-                      onClick={() => void handleImportThemeZip()}
-                    >
-                      {importingTheme ? "导入中…" : "导入主题包 (.zip)"}
-                    </button>
-                    <button type="button" className="btn" onClick={handleOpenThemesDir}>
-                      打开主题文件夹
-                    </button>
+
+                  <div className="theme-card-grid" role="radiogroup" aria-label="选择角色主题包">
+                    {themes.map((t) => {
+                      const isActive = settings.activeTheme === t.id;
+                      const previewUrl = t.preview
+                        ? buildAssetUrl(t.id, t.preview, themeVersion)
+                        : "";
+                      const isVid = t.preview ? isVideoMedia(t.preview) : false;
+                      const accent = t.primaryColor || "var(--brand-pink)";
+                      const isCustom = Boolean(
+                        t.source && t.source !== "builtin" && t.source !== "embedded",
+                      );
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isActive}
+                          className={`theme-card${isActive ? " is-active" : ""}`}
+                          onClick={() => {
+                            if (!isActive) {
+                              patchSettings({ activeTheme: t.id });
+                            }
+                          }}
+                        >
+                          <div
+                            className="theme-card-thumb"
+                            style={{ "--theme-accent": accent } as React.CSSProperties}
+                          >
+                            {previewUrl ? (
+                              isVid ? (
+                                <video
+                                  className="theme-card-img"
+                                  src={previewUrl}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                />
+                              ) : (
+                                <img
+                                  className="theme-card-img"
+                                  src={previewUrl}
+                                  alt={t.name}
+                                  loading="lazy"
+                                  draggable={false}
+                                />
+                              )
+                            ) : (
+                              <span
+                                className="theme-card-swatch"
+                                style={{ background: accent }}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
+
+                          <div className="theme-card-body">
+                            <div className="theme-card-top">
+                              <span
+                                className="theme-card-dot"
+                                style={{ background: accent }}
+                                aria-hidden="true"
+                              />
+                              <span className="theme-card-name">{t.name}</span>
+                              {isActive ? (
+                                <span className="theme-card-badge is-active">使用中</span>
+                              ) : (
+                                <span className="theme-card-badge">
+                                  {isCustom ? "自定义" : "内置"}
+                                </span>
+                              )}
+                            </div>
+                            <span className="theme-card-desc">
+                              {t.description || "支持自定义角色与台词的主题包"}
+                            </span>
+                            <span className="theme-card-author">by {t.author || "Maidoro"}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>

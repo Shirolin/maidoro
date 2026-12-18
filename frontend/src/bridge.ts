@@ -160,8 +160,24 @@ function createMockThemes(): { list: ThemeSummary[]; manifests: Record<string, T
 
   return {
     list: [
-      { id: pinkMaid.id, name: pinkMaid.name, author: pinkMaid.author, description: pinkMaid.description },
-      { id: pinkCasual.id, name: pinkCasual.name, author: pinkCasual.author, description: pinkCasual.description },
+      {
+        id: pinkMaid.id,
+        name: pinkMaid.name,
+        author: pinkMaid.author,
+        description: pinkMaid.description,
+        preview: pinkMaid.states.idle.image,
+        primaryColor: pinkMaid.colors.primary,
+        source: "builtin",
+      },
+      {
+        id: pinkCasual.id,
+        name: pinkCasual.name,
+        author: pinkCasual.author,
+        description: pinkCasual.description,
+        preview: pinkCasual.states.idle.image,
+        primaryColor: pinkCasual.colors.primary,
+        source: "builtin",
+      },
     ],
     manifests: {
       [pinkMaid.id]: pinkMaid,
