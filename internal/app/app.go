@@ -41,6 +41,7 @@ type SettingsPatch struct {
 	TimerMode             *string                `json:"timerMode,omitempty"`
 	Tags                  *[]string              `json:"tags,omitempty"`
 	ActiveTag             *string                `json:"activeTag,omitempty"`
+	ActiveNote            *string                `json:"activeNote,omitempty"`
 	Appearance            *string                   `json:"appearance,omitempty"`
 	Ambient               *store.AmbientSettings    `json:"ambient,omitempty"`
 	FocusGuard            *store.FocusGuardSettings `json:"focusGuard,omitempty"`
@@ -1083,6 +1084,17 @@ func (a *AppRPC) ListOpenWindows() []guard.WindowInfo {
 	return list
 }
 
+func (a *AppRPC) UpdateRecordNote(id, note string) error {
+	updated, err := a.c.store.UpdateRecordNote(id, note)
+	if err != nil {
+		return err
+	}
+	if updated {
+		a.c.broadcast(nil, nil)
+	}
+	return nil
+}
+
 func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	a.c.mu.Lock()
 	prev := a.c.settings
@@ -1134,6 +1146,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	}
 	if patch.ActiveTag != nil {
 		cfg.ActiveTag = *patch.ActiveTag
+	}
+	if patch.ActiveNote != nil {
+		cfg.ActiveNote = *patch.ActiveNote
 	}
 	if patch.Appearance != nil {
 		cfg.Appearance = *patch.Appearance

@@ -790,8 +790,10 @@ func (e *Engine) newRecordLocked(phase Phase, startedAt, endedAt time.Time, plan
 		mode = store.TimerModeCountdown
 	}
 	tag := ""
+	note := ""
 	if phase == PhaseFocus {
 		tag = store.NormalizeTag(e.settings.ActiveTag)
+		note = store.NormalizeNote(e.settings.ActiveNote)
 	}
 	return store.Record{
 		ID:             fmt.Sprintf("%d-%d", endedAt.UnixNano(), e.recordSeq),
@@ -803,6 +805,7 @@ func (e *Engine) newRecordLocked(phase Phase, startedAt, endedAt time.Time, plan
 		Completed:      completed,
 		Mode:           mode,
 		Tag:            tag,
+		Note:           note,
 	}
 }
 

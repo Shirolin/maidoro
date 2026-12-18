@@ -73,6 +73,7 @@ export interface Settings {
   timerMode: TimerMode;
   tags: string[];
   activeTag: string;
+  activeNote?: string;
   appearance: AppearanceMode;
   ambient: AmbientSettings;
   focusGuard: FocusGuardSettings;
@@ -191,6 +192,7 @@ export interface RecordItem {
   completed: boolean;
   mode?: TimerMode;
   tag?: string;
+  note?: string;
 }
 
 export interface TagStat {

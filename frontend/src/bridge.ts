@@ -237,6 +237,7 @@ function createMockRecords(): RecordItem[] {
       completed: true,
       mode: "countdown",
       tag: "编码",
+      note: "完成设置页左侧分类导航与渐变滑块重构",
     },
     {
       id: "mock-2",
@@ -269,6 +270,7 @@ function createMockRecords(): RecordItem[] {
       completed: true,
       mode: "stopwatch",
       tag: "编码",
+      note: "梳理 v0.5.0 专注小记与 Markdown 日报方案",
     },
   ];
 }
@@ -324,6 +326,7 @@ class MockBackend {
       timerMode: "countdown",
       tags: ["工作", "学习", "编码", "阅读"],
       activeTag: "编码",
+      activeNote: "",
       appearance: "system",
       ambient: {
         enabled: false,
@@ -534,6 +537,7 @@ class MockBackend {
       completed: true,
       mode: finishedMode,
       tag: finishedPhase === "focus" ? this.state.settings.activeTag || undefined : undefined,
+      note: finishedPhase === "focus" ? this.state.settings.activeNote || undefined : undefined,
     };
     this.state.stats.recent.unshift(rec);
 
@@ -778,6 +782,15 @@ class MockBackend {
     ];
   }
 
+  async updateRecordNote(id: string, note: string): Promise<void> {
+    const cleaned = note.replace(/\r?\n/g, " ").trim().slice(0, 120);
+    const rec = this.state.stats.recent.find((r) => r.id === id);
+    if (rec) {
+      rec.note = cleaned || undefined;
+      this.emit();
+    }
+  }
+
   async showContextMenu(x: number, y: number): Promise<void> {
     console.info("[MockBridge] ShowContextMenu", { x, y });
   }
@@ -893,6 +906,10 @@ export function ListOpenWindows(): Promise<OpenWindowInfo[]> {
   return isMyGoRuntime() ? invoke<OpenWindowInfo[]>("ListOpenWindows") : mockBackend.listOpenWindows();
 }
 
+export function UpdateRecordNote(id: string, note: string): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("UpdateRecordNote", id, note) : mockBackend.updateRecordNote(id, note);
+}
+
 export function ShowContextMenu(x: number, y: number): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("ShowContextMenu", x, y) : mockBackend.showContextMenu(x, y);
 }
@@ -934,6 +951,7 @@ export const bridge = {
   Poke,
   SnoozeFocusGuard,
   ListOpenWindows,
+  UpdateRecordNote,
   ShowContextMenu,
   Quit,
   onStateUpdate,

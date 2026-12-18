@@ -22,6 +22,7 @@ func TestFocusMilestonesAndLongBreakCycle(t *testing.T) {
 	cfg.ShortBreakMinutes = 2
 	cfg.LongBreakMinutes = 5
 	cfg.RoundsBeforeLongBreak = 2
+	cfg.ActiveNote = "  推进 v0.5.0\n小记功能  "
 
 	var events []Event
 	var records []store.Record
@@ -62,7 +63,7 @@ func TestFocusMilestonesAndLongBreakCycle(t *testing.T) {
 	if !hasEventType(events, EventComplete) {
 		t.Fatalf("expected complete event")
 	}
-	if len(records) != 1 || !records[0].Completed || records[0].ActualSeconds != 600 || records[0].Phase != store.PhaseFocus {
+	if len(records) != 1 || !records[0].Completed || records[0].ActualSeconds != 600 || records[0].Phase != store.PhaseFocus || records[0].Note != "推进 v0.5.0 小记功能" {
 		t.Fatalf("unexpected record after round 1: %+v", records)
 	}
 	snap := eng.Snapshot()
@@ -74,6 +75,9 @@ func TestFocusMilestonesAndLongBreakCycle(t *testing.T) {
 	eng.Start()
 	clk.Advance(2 * time.Minute)
 	eng.Tick()
+	if len(records) != 2 || records[1].Phase != store.PhaseShortBreak || records[1].Note != "" {
+		t.Fatalf("expected break record without note, got %+v", records)
+	}
 	if eng.Snapshot().NextPhase != PhaseFocus {
 		t.Fatalf("expected nextPhase=focus after short break, got %+v", eng.Snapshot())
 	}

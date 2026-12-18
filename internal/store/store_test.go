@@ -326,14 +326,95 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse CSV: %v", err)
 	}
-	if len(rows[0]) != 9 || rows[0][7] != "mode" || rows[0][8] != "tag" {
+	if len(rows[0]) != 10 || rows[0][7] != "mode" || rows[0][8] != "tag" || rows[0][9] != "note" {
 		t.Fatalf("unexpected CSV header: %v", rows[0])
 	}
-	if rows[1][7] != TimerModeStopwatch || rows[1][8] != "编码" {
+	if rows[1][7] != TimerModeStopwatch || rows[1][8] != "编码" || rows[1][9] != "" {
 		t.Fatalf("unexpected stopwatch CSV row: %v", rows[1])
 	}
-	if rows[3][7] != TimerModeCountdown || rows[3][8] != "" {
+	if rows[3][7] != TimerModeCountdown || rows[3][8] != "" || rows[3][9] != "" {
 		t.Fatalf("expected legacy empty mode to export as countdown, got: %v", rows[3])
+	}
+}
+
+func TestNotesPersistenceUpdateAndCSV(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	// NormalizeNote flattens newlines, trims, and clamps to 120 runes.
+	if got := NormalizeNote("  第一行\r\n第二行\t第三段  "); got != "第一行 第二行 第三段" {
+		t.Fatalf("unexpected normalized note: %q", got)
+	}
+	longNote := strings.Repeat("专", 135)
+	if got := NormalizeNote(longNote); len([]rune(got)) != maxNoteLength {
+		t.Fatalf("expected note clamped to %d runes, got %d", maxNoteLength, len([]rune(got)))
+	}
+
+	// ActiveNote persists through SaveSettings/LoadSettings with normalization.
+	cfg, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings: %v", err)
+	}
+	cfg.ActiveNote = "  完成\n小记功能  "
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	loadedCfg, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings after save: %v", err)
+	}
+	if loadedCfg.ActiveNote != "完成 小记功能" {
+		t.Fatalf("unexpected loaded ActiveNote: %q", loadedCfg.ActiveNote)
+	}
+
+	now := time.Date(2026, 12, 18, 17, 0, 0, 0, time.UTC)
+	if err := st.AppendRecord(Record{
+		ID:             "n1",
+		StartedAt:      now.Add(-25 * time.Minute),
+		EndedAt:        now,
+		Phase:          PhaseFocus,
+		PlannedSeconds: 1500,
+		ActualSeconds:  1500,
+		Completed:      true,
+		Tag:            "编码",
+		Note:           "  初版\n记录 ",
+	}); err != nil {
+		t.Fatalf("AppendRecord: %v", err)
+	}
+
+	// UpdateRecordNote on missing ID returns false, nil.
+	found, err := st.UpdateRecordNote("missing", "x")
+	if err != nil || found {
+		t.Fatalf("expected missing ID to return (false, nil), got (%v, %v)", found, err)
+	}
+
+	// UpdateRecordNote on existing ID normalizes and persists.
+	found, err = st.UpdateRecordNote("n1", "  补写\r\n复盘结论  ")
+	if err != nil || !found {
+		t.Fatalf("UpdateRecordNote: found=%v err=%v", found, err)
+	}
+	recs, err := st.LoadRecords()
+	if err != nil {
+		t.Fatalf("LoadRecords: %v", err)
+	}
+	if len(recs) != 1 || recs[0].Note != "补写 复盘结论" {
+		t.Fatalf("unexpected updated record note: %+v", recs)
+	}
+
+	// CSV exports updated note in 10th column.
+	var buf bytes.Buffer
+	if err := st.ExportCSV(&buf); err != nil {
+		t.Fatalf("ExportCSV: %v", err)
+	}
+	rows, err := csv.NewReader(bytes.NewReader(buf.Bytes()[3:])).ReadAll()
+	if err != nil {
+		t.Fatalf("parse CSV: %v", err)
+	}
+	if len(rows) != 2 || len(rows[1]) != 10 || rows[1][9] != "补写 复盘结论" {
+		t.Fatalf("unexpected CSV note row: %v", rows)
 	}
 }
 

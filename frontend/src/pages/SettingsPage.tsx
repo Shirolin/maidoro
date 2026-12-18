@@ -7,6 +7,7 @@ import {
   SettingsClose,
   SettingsMinimize,
   SettingsToggleMaximize,
+  UpdateRecordNote,
   UpdateSettings,
   isMyGoRuntime,
 } from "../bridge";
@@ -220,6 +221,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   } | null>(null);
   const [recordingField, setRecordingField] = useState<HotkeyField | null>(null);
   const [newTagInput, setNewTagInput] = useState("");
+  const [activeNoteDraft, setActiveNoteDraft] = useState(settings.activeNote ?? "");
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editingNoteDraft, setEditingNoteDraft] = useState("");
   const [newProcInput, setNewProcInput] = useState("");
   const [newKwInput, setNewKwInput] = useState("");
   const [openWindows, setOpenWindows] = useState<OpenWindowInfo[]>([]);
@@ -587,6 +591,31 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     }
   }, [importingTheme, showToast]);
 
+  useEffect(() => {
+    setActiveNoteDraft(settings.activeNote ?? "");
+  }, [settings.activeNote]);
+
+  const handleCommitActiveNote = useCallback(() => {
+    const cleaned = activeNoteDraft.trim().slice(0, 120);
+    if (cleaned !== (settings.activeNote ?? "")) {
+      patchSettings({ activeNote: cleaned });
+    }
+  }, [activeNoteDraft, settings.activeNote, patchSettings]);
+
+  const handleSaveRecordNote = useCallback(
+    async (id: string) => {
+      const cleaned = editingNoteDraft.trim().slice(0, 120);
+      setEditingNoteId(null);
+      try {
+        await UpdateRecordNote(id, cleaned);
+        showToast(cleaned ? "已保存专注小记" : "已清空小记");
+      } catch (err) {
+        showToast(`保存小记失败：${err instanceof Error ? err.message : String(err)}`, true);
+      }
+    },
+    [editingNoteDraft, showToast],
+  );
+
   const handleExportCSV = useCallback(async () => {
     if (exporting) return;
     setExporting(true);
@@ -695,6 +724,68 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     [weekly],
   );
   const todayDateStr = stats.today?.date || (weekly.length > 0 ? weekly[weekly.length - 1].date : "");
+
+  const handleCopyDailyMarkdown = useCallback(async () => {
+    const dateLabel = todayDateStr || new Date().toISOString().slice(0, 10);
+    const todayFocusRecords = recentRecords.filter((rec) => {
+      if (rec.phase !== "focus") return false;
+      const d = new Date(rec.endedAt || rec.startedAt);
+      if (Number.isNaN(d.getTime())) return false;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      return key === dateLabel;
+    });
+
+    const lines: string[] = [
+      `## Maidoro 专注日报（${dateLabel}）`,
+      "",
+      `- **今日完成**：${todayRounds} 轮 · ${formatDurationZh(todayFocusSeconds)}（目标 ${dailyGoalMinutes} 分钟，${dailyGoalReached ? "已达标 ✓" : `${dailyGoalPct}%`}）`,
+      `- **连续专注**：${bond.currentStreak} 天 · 羁绊 Lv.${bond.level}「${bond.title}」`,
+    ];
+
+    if (todayFocusRecords.length > 0) {
+      lines.push("", "### 今日专注明细");
+      for (const rec of [...todayFocusRecords].reverse()) {
+        const tagPart = rec.tag ? ` \`#${rec.tag}\`` : "";
+        const modePart = rec.mode === "stopwatch" ? "（心流）" : "";
+        const statusPart = rec.completed ? "" : "（未完成）";
+        const notePart = rec.note ? ` — ${rec.note}` : "";
+        lines.push(
+          `- ${formatDateTimeShort(rec.startedAt).slice(6)} · ${formatDurationZh(rec.actualSeconds)}${modePart}${statusPart}${tagPart}${notePart}`,
+        );
+      }
+    }
+
+    const md = lines.join("\n");
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(md);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = md;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      showToast("已复制今日 Markdown 专注日报");
+    } catch {
+      showToast("复制失败，请检查剪贴板权限", true);
+    }
+  }, [
+    todayDateStr,
+    recentRecords,
+    todayRounds,
+    todayFocusSeconds,
+    dailyGoalMinutes,
+    dailyGoalReached,
+    dailyGoalPct,
+    bond.currentStreak,
+    bond.level,
+    bond.title,
+    showToast,
+  ]);
 
   const hotkeyRows: Array<{ field: HotkeyField; name: string; desc: string }> = [
     { field: "hotkeyToggle", name: "开始 / 暂停", desc: "全局切换番茄钟运行或暂停" },
@@ -1137,6 +1228,42 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   添加并选中
                 </button>
               </form>
+
+              <div className="active-note-box">
+                <label className="active-note-label" htmlFor="active-focus-note">
+                  当前专注小记（可选，本轮专注结算时自动归档）
+                </label>
+                <div className="tag-add-form">
+                  <input
+                    id="active-focus-note"
+                    type="text"
+                    className="tag-add-input"
+                    maxLength={120}
+                    placeholder="记一句这轮想完成的事（如：重构设置页导航、读完第 3 章）…"
+                    value={activeNoteDraft}
+                    onChange={(e) => setActiveNoteDraft(e.target.value)}
+                    onBlur={handleCommitActiveNote}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleCommitActiveNote();
+                      }
+                    }}
+                  />
+                  {activeNoteDraft.trim() && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        setActiveNoteDraft("");
+                        patchSettings({ activeNote: "" });
+                      }}
+                    >
+                      清空
+                    </button>
+                  )}
+                </div>
+              </div>
             </section>
                 </>
               )}
@@ -2116,14 +2243,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <span className="card-dot is-cyan" />
                   近期记录
                 </h2>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={exporting}
-                  onClick={() => void handleExportCSV()}
-                >
-                  {exporting ? "导出中…" : "导出 CSV"}
-                </button>
+                <div className="inline-controls">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void handleCopyDailyMarkdown()}
+                  >
+                    复制日报 (MD)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={exporting}
+                    onClick={() => void handleExportCSV()}
+                  >
+                    {exporting ? "导出中…" : "导出 CSV"}
+                  </button>
+                </div>
               </div>
 
               {recentRecords.length === 0 ? (
@@ -2135,6 +2271,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       <tr>
                         <th>阶段</th>
                         <th>标签</th>
+                        <th>小记</th>
                         <th>开始时间</th>
                         <th>实际 / 计划</th>
                         <th>状态</th>
@@ -2143,6 +2280,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <tbody>
                       {recentRecords.map((rec) => {
                         const isFlow = rec.mode === "stopwatch";
+                        const isEditing = editingNoteId === rec.id;
                         return (
                           <tr key={rec.id}>
                             <td>
@@ -2163,6 +2301,42 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 <span className="badge badge-tag">#{rec.tag}</span>
                               ) : (
                                 <span className="table-muted">-</span>
+                              )}
+                            </td>
+                            <td className="record-note-cell">
+                              {rec.phase !== "focus" ? (
+                                <span className="table-muted">-</span>
+                              ) : isEditing ? (
+                                <input
+                                  type="text"
+                                  className="record-note-input"
+                                  maxLength={120}
+                                  autoFocus
+                                  placeholder="输入专注小记，回车保存…"
+                                  value={editingNoteDraft}
+                                  onChange={(e) => setEditingNoteDraft(e.target.value)}
+                                  onBlur={() => void handleSaveRecordNote(rec.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      void handleSaveRecordNote(rec.id);
+                                    } else if (e.key === "Escape") {
+                                      setEditingNoteId(null);
+                                    }
+                                  }}
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={`record-note-btn${rec.note ? "" : " is-empty"}`}
+                                  title={rec.note ? `${rec.note}（点击编辑）` : "点击补充一句专注小记"}
+                                  onClick={() => {
+                                    setEditingNoteId(rec.id);
+                                    setEditingNoteDraft(rec.note ?? "");
+                                  }}
+                                >
+                                  {rec.note || "+ 添加小记"}
+                                </button>
                               )}
                             </td>
                             <td className="tabular-nums">{formatDateTimeShort(rec.startedAt)}</td>

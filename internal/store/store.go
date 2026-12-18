@@ -31,6 +31,8 @@ const (
 	maxTagLength = 20
 	maxTagCount  = 16
 
+	maxNoteLength = 120
+
 	maxGuardItems      = 32
 	maxGuardKeywordLen = 32
 
@@ -187,6 +189,7 @@ type Settings struct {
 	TimerMode             string          `json:"timerMode"`
 	Tags                  []string        `json:"tags"`
 	ActiveTag             string          `json:"activeTag"`
+	ActiveNote            string          `json:"activeNote,omitempty"`
 	Appearance            string             `json:"appearance"`
 	Ambient               AmbientSettings    `json:"ambient"`
 	FocusGuard            FocusGuardSettings `json:"focusGuard"`
@@ -232,6 +235,19 @@ func NormalizeTag(raw string) string {
 		t = strings.TrimSpace(string(runes[:maxTagLength]))
 	}
 	return t
+}
+
+// NormalizeNote trims whitespace, flattens line breaks/tabs, and clamps a focus note to maxNoteLength runes.
+func NormalizeNote(raw string) string {
+	s := strings.Join(strings.Fields(raw), " ")
+	if s == "" {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) > maxNoteLength {
+		s = strings.TrimSpace(string(runes[:maxNoteLength]))
+	}
+	return s
 }
 
 func normalizeTags(tags []string) []string {
@@ -311,6 +327,7 @@ func normalizeSettings(s Settings) Settings {
 	s.TimerMode = normalizeTimerMode(s.TimerMode)
 	s.Tags = normalizeTags(s.Tags)
 	s.ActiveTag = NormalizeTag(s.ActiveTag)
+	s.ActiveNote = NormalizeNote(s.ActiveNote)
 	s.Appearance = normalizeAppearance(s.Appearance)
 	s.Ambient = normalizeAmbientSettings(s.Ambient)
 	s.FocusGuard = normalizeFocusGuardSettings(s.FocusGuard)
@@ -335,6 +352,7 @@ type Record struct {
 	Completed      bool      `json:"completed"`
 	Mode           string    `json:"mode,omitempty"`
 	Tag            string    `json:"tag,omitempty"`
+	Note           string    `json:"note,omitempty"`
 }
 
 // DaySummary aggregates focus statistics for a single local calendar day.
@@ -550,8 +568,31 @@ func (s *Store) AppendRecord(rec Record) error {
 	if rec.ID == "" {
 		rec.ID = fmt.Sprintf("%d-%d", rec.EndedAt.UnixNano(), len(records)+1)
 	}
+	rec.Note = NormalizeNote(rec.Note)
 	records = append(records, rec)
 	return writeJSONAtomic(filepath.Join(s.dir, recordsFileName), records)
+}
+
+// UpdateRecordNote updates the note of an existing record by ID and atomically saves records.json.
+func (s *Store) UpdateRecordNote(id, note string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	records, err := s.loadRecordsLocked()
+	if err != nil {
+		return false, err
+	}
+	normalized := NormalizeNote(note)
+	for i := range records {
+		if records[i].ID == id {
+			records[i].Note = normalized
+			if err := writeJSONAtomic(filepath.Join(s.dir, recordsFileName), records); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // TodaySummary returns aggregated focus stats for the calendar day of now.
@@ -901,6 +942,7 @@ func WriteRecordsCSV(w io.Writer, records []Record) error {
 		"completed",
 		"mode",
 		"tag",
+		"note",
 	}); err != nil {
 		return err
 	}
@@ -919,6 +961,7 @@ func WriteRecordsCSV(w io.Writer, records []Record) error {
 			strconv.FormatBool(r.Completed),
 			mode,
 			r.Tag,
+			r.Note,
 		}); err != nil {
 			return err
 		}
