@@ -52,6 +52,7 @@ var CanonicalDialogueTriggers = []string{
 	"paused",
 	"poke",
 	"distracted",
+	"wellness",
 }
 
 // Colors holds theme palette values (supports both v0.1 bubbleBg/bubbleText and v0.2 bubble/primaryLight/text).
@@ -1245,6 +1246,12 @@ func hardcodedDefaultTheme() *loadedTheme {
 		"paused":     {"先暂停一下，有事忙完再回来就好。"},
 		"poke":       {"欸？！专心啦。"},
 		"distracted": {"抓到啦！主人是不是偷偷去摸鱼了？"},
+		"wellness": {
+			"休息时间到啦~ 试试 20-20-20 护眼法，眺望远处 20 秒吧。",
+			"辛苦啦，起来接杯温水慢慢喝几口吧。",
+			"轻轻转动一下肩颈，把紧绷的肩膀放松下来哦。",
+			"离开座位站起来伸个大懒腰，让大脑透透气吧~",
+		},
 	}
 	return &loadedTheme{
 		manifest: Manifest{

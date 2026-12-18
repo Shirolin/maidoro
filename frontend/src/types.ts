@@ -76,6 +76,8 @@ export interface Settings {
   appearance: AppearanceMode;
   ambient: AmbientSettings;
   focusGuard: FocusGuardSettings;
+  dailyGoalMinutes: number;
+  wellnessReminders: boolean;
 }
 
 export type SettingsPatch = Partial<Settings>;
@@ -210,6 +212,7 @@ export interface BondSummary {
 export interface StatsSummary {
   today: DailyStat;
   week: DailyStat[];
+  heatmap?: DailyStat[];
   tags?: TagStat[];
   bond?: BondSummary;
   recent: RecordItem[];

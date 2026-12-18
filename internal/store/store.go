@@ -190,6 +190,8 @@ type Settings struct {
 	Appearance            string             `json:"appearance"`
 	Ambient               AmbientSettings    `json:"ambient"`
 	FocusGuard            FocusGuardSettings `json:"focusGuard"`
+	DailyGoalMinutes      int                `json:"dailyGoalMinutes"`
+	WellnessReminders     bool               `json:"wellnessReminders"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -214,6 +216,8 @@ func DefaultSettings() Settings {
 		Appearance:            AppearanceSystem,
 		Ambient:               DefaultAmbientSettings(),
 		FocusGuard:            DefaultFocusGuardSettings(),
+		DailyGoalMinutes:      100,
+		WellnessReminders:     true,
 	}
 }
 
@@ -310,6 +314,13 @@ func normalizeSettings(s Settings) Settings {
 	s.Appearance = normalizeAppearance(s.Appearance)
 	s.Ambient = normalizeAmbientSettings(s.Ambient)
 	s.FocusGuard = normalizeFocusGuardSettings(s.FocusGuard)
+	if s.DailyGoalMinutes == 0 {
+		s.DailyGoalMinutes = def.DailyGoalMinutes
+	} else if s.DailyGoalMinutes < 15 {
+		s.DailyGoalMinutes = 15
+	} else if s.DailyGoalMinutes > 720 {
+		s.DailyGoalMinutes = 720
+	}
 	return s
 }
 
@@ -355,13 +366,14 @@ type BondSummary struct {
 	ActiveToday     bool   `json:"activeToday"`
 }
 
-// StatsSummary bundles today's summary, the last 7 days, tag breakdown, bond progression, and recent records.
+// StatsSummary bundles today's summary, the last 7 days, 91-day heatmap, tag breakdown, bond progression, and recent records.
 type StatsSummary struct {
-	Today  DaySummary   `json:"today"`
-	Week   []DaySummary `json:"week"`
-	Tags   []TagSummary `json:"tags"`
-	Bond   BondSummary  `json:"bond"`
-	Recent []Record     `json:"recent"`
+	Today   DaySummary   `json:"today"`
+	Week    []DaySummary `json:"week"`
+	Heatmap []DaySummary `json:"heatmap"`
+	Tags    []TagSummary `json:"tags"`
+	Bond    BondSummary  `json:"bond"`
+	Recent  []Record     `json:"recent"`
 }
 
 // WindowState holds persisted desktop pet window geometry and interaction flags.
@@ -566,7 +578,8 @@ func (s *Store) Stats(now time.Time, recentLimit int) (StatsSummary, error) {
 	if err != nil {
 		return StatsSummary{}, err
 	}
-	week := SummarizeWeek(records, now)
+	heatmap := SummarizeDays(records, now, 91)
+	week := append([]DaySummary(nil), heatmap[len(heatmap)-7:]...)
 	today := week[len(week)-1]
 	tags := SummarizeWeekTags(records, now)
 	bond := SummarizeBond(records, now)
@@ -581,11 +594,12 @@ func (s *Store) Stats(now time.Time, recentLimit int) (StatsSummary, error) {
 	}
 
 	return StatsSummary{
-		Today:  today,
-		Week:   week,
-		Tags:   tags,
-		Bond:   bond,
-		Recent: sorted,
+		Today:   today,
+		Week:    week,
+		Heatmap: heatmap,
+		Tags:    tags,
+		Bond:    bond,
+		Recent:  sorted,
 	}, nil
 }
 
@@ -624,13 +638,21 @@ func SummarizeDay(records []Record, day time.Time) DaySummary {
 
 // SummarizeWeek computes 7 DaySummaries ending on now's local calendar date (oldest first).
 func SummarizeWeek(records []Record, now time.Time) []DaySummary {
+	return SummarizeDays(records, now, 7)
+}
+
+// SummarizeDays computes `days` consecutive DaySummaries ending on now's local calendar date (oldest first).
+func SummarizeDays(records []Record, now time.Time, days int) []DaySummary {
+	if days <= 0 {
+		return []DaySummary{}
+	}
 	loc := now.Location()
 	endDate := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
 
-	indexByDate := make(map[string]int, 7)
-	out := make([]DaySummary, 7)
-	for i := 0; i < 7; i++ {
-		d := endDate.AddDate(0, 0, i-6)
+	indexByDate := make(map[string]int, days)
+	out := make([]DaySummary, days)
+	for i := 0; i < days; i++ {
+		d := endDate.AddDate(0, 0, i-(days-1))
 		key := d.Format("2006-01-02")
 		out[i] = DaySummary{Date: key}
 		indexByDate[key] = i

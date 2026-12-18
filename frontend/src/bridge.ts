@@ -189,6 +189,25 @@ function createMockWeekly(): DailyStat[] {
   return result;
 }
 
+function createMockHeatmap(weekly: DailyStat[]): DailyStat[] {
+  const now = new Date();
+  const pattern = [0, 25, 50, 100, 75, 0, 125, 50, 0, 25, 75, 100, 50, 0];
+  const out: DailyStat[] = [];
+  for (let i = 90; i >= 7; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mins = pattern[(90 - i) % pattern.length];
+    out.push({
+      date: `${yyyy}-${mm}-${dd}`,
+      focusSeconds: mins * 60,
+      completedRounds: Math.floor(mins / 25),
+    });
+  }
+  return [...out, ...weekly.map((w) => ({ ...w }))];
+}
+
 function createMockRecords(): RecordItem[] {
   const now = Date.now();
   return [
@@ -310,9 +329,12 @@ class MockBackend {
         processes: ["steam.exe", "weixin.exe", "wechat.exe", "qq.exe"],
         titleKeywords: ["哔哩哔哩", "bilibili", "抖音", "youtube"],
       },
+      dailyGoalMinutes: 100,
+      wellnessReminders: true,
     };
 
     const weekly = createMockWeekly();
+    const heatmap = createMockHeatmap(weekly);
     const today = weekly[weekly.length - 1];
     const mockRecords = createMockRecords();
 
@@ -346,6 +368,7 @@ class MockBackend {
       stats: {
         today: { ...today },
         week: weekly,
+        heatmap,
         tags: computeMockTagStats(mockRecords),
         bond: {
           level: 2,
@@ -406,6 +429,7 @@ class MockBackend {
       stats: {
         today: { ...this.state.stats.today },
         week: this.state.stats.week.map((w) => ({ ...w })),
+        heatmap: this.state.stats.heatmap?.map((h) => ({ ...h })),
         tags: computeMockTagStats(this.state.stats.recent),
         bond: this.state.stats.bond ? { ...this.state.stats.bond } : undefined,
         recent: [...this.state.stats.recent],

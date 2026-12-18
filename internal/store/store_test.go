@@ -234,6 +234,9 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	if cfg.FocusGuard.Enabled || cfg.FocusGuard.GraceSeconds != 10 || cfg.FocusGuard.CooldownSeconds != 90 || len(cfg.FocusGuard.Processes) == 0 {
 		t.Fatalf("expected default focusGuard preserved on legacy load, got %+v", cfg.FocusGuard)
 	}
+	if cfg.DailyGoalMinutes != 100 || !cfg.WellnessReminders {
+		t.Fatalf("expected default dailyGoalMinutes=100 & wellnessReminders=true on legacy load, got %+v", cfg)
+	}
 
 	// Normalization: trim, dedupe, clamp length, invalid timerMode fallback, ambient & focusGuard clamp.
 	cfg.TimerMode = "stopwatch"
@@ -252,6 +255,8 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 		Processes:       []string{" Steam.EXE ", "steam.exe", ""},
 		TitleKeywords:   []string{" 哔哩哔哩 ", "哔哩哔哩", "YouTube"},
 	}
+	cfg.DailyGoalMinutes = 5 // clamps to 15
+	cfg.WellnessReminders = false
 	cfg.Tags = []string{"  编码 ", "", "编码", "阅读", "超长标签名称测试超过二十个字符的时候会被自动截断掉的哦"}
 	cfg.ActiveTag = " 编码 "
 	if err := st.SaveSettings(cfg); err != nil {
@@ -272,6 +277,9 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	}
 	if !loaded.FocusGuard.Enabled || !loaded.FocusGuard.SoundAlert || loaded.FocusGuard.GraceSeconds != 5 || loaded.FocusGuard.CooldownSeconds != 300 || len(loaded.FocusGuard.Processes) != 1 || loaded.FocusGuard.Processes[0] != "steam.exe" || len(loaded.FocusGuard.TitleKeywords) != 2 {
 		t.Fatalf("unexpected normalized focusGuard: %+v", loaded.FocusGuard)
+	}
+	if loaded.DailyGoalMinutes != 15 || loaded.WellnessReminders {
+		t.Fatalf("unexpected normalized dailyGoal/wellness: %+v", loaded)
 	}
 	if len(loaded.Tags) != 3 || len([]rune(loaded.Tags[2])) != 20 {
 		t.Fatalf("unexpected normalized tags: %v", loaded.Tags)
@@ -299,6 +307,9 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	}
 	if len(stats.Tags) != 2 {
 		t.Fatalf("expected 2 tag summaries, got %+v", stats.Tags)
+	}
+	if len(stats.Heatmap) != 91 || stats.Heatmap[90].Date != "2026-12-18" || stats.Heatmap[0].Date != "2026-09-19" {
+		t.Fatalf("unexpected 91-day heatmap bounds: len=%d first=%+v last=%+v", len(stats.Heatmap), stats.Heatmap[0], stats.Heatmap[len(stats.Heatmap)-1])
 	}
 	if stats.Tags[0].Tag != "编码" || stats.Tags[0].FocusSeconds != 2400 || stats.Tags[0].CompletedRounds != 1 {
 		t.Fatalf("unexpected top tag summary: %+v", stats.Tags[0])

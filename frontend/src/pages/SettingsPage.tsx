@@ -151,6 +151,7 @@ function NumberStepper({
   value,
   min,
   max,
+  step = 1,
   onChange,
 }: {
   label: string;
@@ -158,6 +159,7 @@ function NumberStepper({
   value: number;
   min: number;
   max: number;
+  step?: number;
   onChange: (next: number) => void;
 }) {
   const commit = (raw: number) => {
@@ -177,7 +179,7 @@ function NumberStepper({
           type="button"
           className="stepper-btn"
           aria-label={`减少${label}`}
-          onClick={() => commit(value - 1)}
+          onClick={() => commit(value - step)}
         >
           -
         </button>
@@ -193,7 +195,7 @@ function NumberStepper({
           type="button"
           className="stepper-btn"
           aria-label={`增加${label}`}
-          onClick={() => commit(value + 1)}
+          onClick={() => commit(value + step)}
         >
           +
         </button>
@@ -629,6 +631,38 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   );
   const todayRounds = stats.today?.completedRounds ?? 0;
   const todayFocusSeconds = stats.today?.focusSeconds ?? 0;
+  const dailyGoalMinutes = settings.dailyGoalMinutes || 100;
+  const dailyGoalSeconds = dailyGoalMinutes * 60;
+  const dailyGoalPct = clamp(Math.round((todayFocusSeconds / Math.max(1, dailyGoalSeconds)) * 100), 0, 100);
+  const dailyGoalReached = todayFocusSeconds >= dailyGoalSeconds;
+  const heatmapDays = stats.heatmap ?? [];
+  const heatmapActiveDays = useMemo(
+    () => heatmapDays.filter((d) => (d.focusSeconds || 0) >= 60).length,
+    [heatmapDays],
+  );
+  // Align 91-day heatmap into Monday-first 7-row columns
+  const heatmapWeeks = useMemo(() => {
+    if (heatmapDays.length === 0) return [] as Array<Array<(typeof heatmapDays)[number] | null>>;
+    const firstParts = heatmapDays[0].date.split("-").map(Number);
+    const firstDate =
+      firstParts.length === 3
+        ? new Date(firstParts[0], firstParts[1] - 1, firstParts[2])
+        : new Date();
+    // Monday=0 .. Sunday=6
+    const leadingBlanks = (firstDate.getDay() + 6) % 7;
+    const cells: Array<(typeof heatmapDays)[number] | null> = [
+      ...Array.from({ length: leadingBlanks }, () => null),
+      ...heatmapDays,
+    ];
+    while (cells.length % 7 !== 0) {
+      cells.push(null);
+    }
+    const cols: Array<Array<(typeof heatmapDays)[number] | null>> = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      cols.push(cells.slice(i, i + 7));
+    }
+    return cols;
+  }, [heatmapDays]);
   const weeklyTotalSeconds = useMemo(
     () => weekly.reduce((acc, item) => acc + (item.focusSeconds || 0), 0),
     [weekly],
@@ -876,6 +910,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   min={1}
                   max={12}
                   onChange={(v) => patchSettings({ roundsBeforeLongBreak: v })}
+                />
+                <NumberStepper
+                  label="每日目标"
+                  unit="分钟 / 天（用于进度环与热力图）"
+                  value={dailyGoalMinutes}
+                  min={15}
+                  max={720}
+                  step={5}
+                  onChange={(v) => patchSettings({ dailyGoalMinutes: v })}
                 />
               </div>
             </section>
@@ -1397,6 +1440,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </div>
                 <div className="setting-row">
                   <div className="setting-info">
+                    <span className="setting-name">休息期健康微提醒</span>
+                    <span className="setting-desc">进入休息时，女仆提醒 20-20-20 护眼、喝水与活动肩颈</span>
+                  </div>
+                  <Switch
+                    label="休息期健康微提醒"
+                    checked={settings.wellnessReminders ?? true}
+                    onChange={(v) => patchSettings({ wellnessReminders: v })}
+                  />
+                </div>
+                <div className="setting-row">
+                  <div className="setting-info">
                     <span className="setting-name">开机自启</span>
                     <span className="setting-desc">登录系统时自动在桌面召唤女仆陪伴</span>
                   </div>
@@ -1600,12 +1654,46 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <span className="metric-value is-pink tabular-nums">{todayRounds}</span>
                 <span className="metric-sub">稳步积累每一颗番茄</span>
               </div>
-              <div className="metric-card">
-                <span className="metric-label">今日专注总时长</span>
-                <span className="metric-value tabular-nums">
-                  {formatDurationZh(todayFocusSeconds)}
-                </span>
-                <span className="metric-sub">仅统计有效专注时长</span>
+              <div className="metric-card metric-card-goal">
+                <div className="metric-goal-text">
+                  <span className="metric-label">今日专注与目标</span>
+                  <span className="metric-value tabular-nums">
+                    {formatDurationZh(todayFocusSeconds)}
+                  </span>
+                  <span className={`metric-sub${dailyGoalReached ? " is-reached" : ""}`}>
+                    {dailyGoalReached
+                      ? `已达成每日 ${dailyGoalMinutes} 分钟目标 ✓`
+                      : `目标 ${dailyGoalMinutes} 分钟 · 已完成 ${dailyGoalPct}%`}
+                  </span>
+                </div>
+                <div className="goal-ring-wrap" aria-label={`今日目标进度 ${dailyGoalPct}%`}>
+                  <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
+                    <circle
+                      cx="24"
+                      cy="24"
+                      r="19"
+                      fill="none"
+                      stroke="var(--bg-subtle)"
+                      strokeWidth="4.5"
+                    />
+                    <circle
+                      cx="24"
+                      cy="24"
+                      r="19"
+                      fill="none"
+                      stroke={dailyGoalReached ? "#2f9c69" : "var(--brand-pink)"}
+                      strokeWidth="4.5"
+                      strokeLinecap="round"
+                      strokeDasharray={2 * Math.PI * 19}
+                      strokeDashoffset={2 * Math.PI * 19 * (1 - dailyGoalPct / 100)}
+                      transform="rotate(-90 24 24)"
+                      style={{ transition: "stroke-dashoffset 320ms ease, stroke 200ms ease" }}
+                    />
+                  </svg>
+                  <span className={`goal-ring-pct tabular-nums${dailyGoalReached ? " is-reached" : ""}`}>
+                    {dailyGoalReached ? "✓" : `${dailyGoalPct}%`}
+                  </span>
+                </div>
               </div>
               <div className="metric-card">
                 <span className="metric-label">近 7 天专注总时长</span>
@@ -1652,6 +1740,69 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       </div>
                     );
                   })}
+                </div>
+              )}
+            </section>
+
+            {/* 90-Day GitHub-Style Focus Heatmap */}
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot" />
+                  近 90 天专注热力图
+                </h2>
+                <div className="heatmap-legend">
+                  <span className="card-hint tabular-nums">活跃 {heatmapActiveDays} 天</span>
+                  <span className="heatmap-legend-text">少</span>
+                  {[0, 1, 2, 3, 4].map((lv) => (
+                    <span key={lv} className={`heatmap-cell is-lv-${lv}`} aria-hidden="true" />
+                  ))}
+                  <span className="heatmap-legend-text">多</span>
+                </div>
+              </div>
+              {heatmapWeeks.length === 0 ? (
+                <div className="empty-state">暂无历史专注数据</div>
+              ) : (
+                <div className="heatmap-wrap">
+                  <div className="heatmap-weekdays" aria-hidden="true">
+                    <span>一</span>
+                    <span />
+                    <span>三</span>
+                    <span />
+                    <span>五</span>
+                    <span />
+                    <span>日</span>
+                  </div>
+                  <div className="heatmap-grid" role="grid" aria-label="近 90 天专注热力图">
+                    {heatmapWeeks.map((col, colIdx) => (
+                      <div className="heatmap-col" key={colIdx}>
+                        {col.map((day, rowIdx) => {
+                          if (!day) {
+                            return <span key={rowIdx} className="heatmap-cell is-empty" />;
+                          }
+                          const ratio = day.focusSeconds / Math.max(1, dailyGoalSeconds);
+                          const lv =
+                            day.focusSeconds <= 0
+                              ? 0
+                              : ratio >= 1
+                                ? 4
+                                : ratio >= 0.6
+                                  ? 3
+                                  : ratio >= 0.25
+                                    ? 2
+                                    : 1;
+                          const isToday = day.date === todayDateStr;
+                          return (
+                            <span
+                              key={day.date}
+                              className={`heatmap-cell is-lv-${lv}${isToday ? " is-today" : ""}`}
+                              title={`${day.date} · ${formatDurationZh(day.focusSeconds)}（${day.completedRounds} 轮）`}
+                            />
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </section>

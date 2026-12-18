@@ -44,6 +44,8 @@ type SettingsPatch struct {
 	Appearance            *string                   `json:"appearance,omitempty"`
 	Ambient               *store.AmbientSettings    `json:"ambient,omitempty"`
 	FocusGuard            *store.FocusGuardSettings `json:"focusGuard,omitempty"`
+	DailyGoalMinutes      *int                      `json:"dailyGoalMinutes,omitempty"`
+	WellnessReminders     *bool                     `json:"wellnessReminders,omitempty"`
 }
 
 // InputRect represents an interactive bounding box in window DIPs.
@@ -114,8 +116,10 @@ type Controller struct {
 	settings       store.Settings
 	windowState    store.WindowState
 	petVisible     bool
-	lastBondLevel  int
-	pendingLevelUp *store.BondSummary
+	lastBondLevel        int
+	pendingLevelUp       *store.BondSummary
+	lastGoalAchievedDate string
+	pendingGoalReached   bool
 
 	petWin      *mygo.Window
 	settingsWin *mygo.Window
@@ -171,21 +175,27 @@ func NewController() (*Controller, error) {
 
 	mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
 
-	initialBond, _ := st.BondSummary(time.Now())
+	now := time.Now()
+	initialBond, _ := st.BondSummary(now)
 	if initialBond.Level < 1 {
 		initialBond.Level = 1
 	}
+	initialGoalDate := ""
+	if todaySum, err := st.TodaySummary(now); err == nil && cfg.DailyGoalMinutes > 0 && todaySum.FocusSeconds >= cfg.DailyGoalMinutes*60 {
+		initialGoalDate = todaySum.Date
+	}
 
 	c := &Controller{
-		store:          st,
-		themeMgr:       themeMgr,
-		guardEval:      guard.NewEvaluator(),
-		windowProvider: guard.NewPlatformProvider(),
-		userThemesDir:  userThemesDir,
-		settings:       cfg,
-		windowState:    ws,
-		petVisible:     true,
-		lastBondLevel:  initialBond.Level,
+		store:                st,
+		themeMgr:             themeMgr,
+		guardEval:            guard.NewEvaluator(),
+		windowProvider:       guard.NewPlatformProvider(),
+		userThemesDir:        userThemesDir,
+		settings:             cfg,
+		windowState:          ws,
+		petVisible:           true,
+		lastBondLevel:        initialBond.Level,
+		lastGoalAchievedDate: initialGoalDate,
 	}
 
 	c.engine = timer.New(timer.Options{
@@ -585,15 +595,20 @@ func (c *Controller) onRecord(rec store.Record) {
 	if rec.Phase != store.PhaseFocus {
 		return
 	}
-	bond, err := c.store.BondSummary(time.Now())
-	if err != nil {
-		return
-	}
+	now := time.Now()
+	bond, err := c.store.BondSummary(now)
+	todaySum, todayErr := c.store.TodaySummary(now)
+
 	c.mu.Lock()
-	if bond.Level > c.lastBondLevel {
+	if err == nil && bond.Level > c.lastBondLevel {
 		c.lastBondLevel = bond.Level
 		up := bond
 		c.pendingLevelUp = &up
+	}
+	goalMinutes := c.settings.DailyGoalMinutes
+	if todayErr == nil && goalMinutes > 0 && todaySum.FocusSeconds >= goalMinutes*60 && todaySum.Date != c.lastGoalAchievedDate {
+		c.lastGoalAchievedDate = todaySum.Date
+		c.pendingGoalReached = true
 	}
 	c.mu.Unlock()
 }
@@ -604,11 +619,20 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	c.mu.Lock()
 	activeTheme := c.settings.ActiveTheme
 	soundEnabled := c.settings.SoundEnabled
+	wellnessEnabled := c.settings.WellnessReminders
+	dailyGoalMinutes := c.settings.DailyGoalMinutes
 	bondLevel := c.lastBondLevel
 	var levelUp *store.BondSummary
-	if ev.Type == timer.EventComplete && c.pendingLevelUp != nil {
-		levelUp = c.pendingLevelUp
-		c.pendingLevelUp = nil
+	var goalReached bool
+	if ev.Type == timer.EventComplete {
+		if c.pendingLevelUp != nil {
+			levelUp = c.pendingLevelUp
+			c.pendingLevelUp = nil
+		}
+		if c.pendingGoalReached {
+			goalReached = true
+			c.pendingGoalReached = false
+		}
 	}
 	c.mu.Unlock()
 
@@ -649,10 +673,15 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		dialogue = makeDialogue("focusEnd")
 	case timer.EventBreakStart:
 		c.guardEval.ClearSnooze()
-		if ev.Phase == timer.PhaseLongBreak {
-			dialogue = makeDialogue("longBreak")
-		} else {
-			dialogue = makeDialogue("breakStart")
+		if wellnessEnabled {
+			dialogue = makeDialogue("wellness")
+		}
+		if dialogue == nil {
+			if ev.Phase == timer.PhaseLongBreak {
+				dialogue = makeDialogue("longBreak")
+			} else {
+				dialogue = makeDialogue("breakStart")
+			}
 		}
 		sound = makeSound("break")
 	case timer.EventBreakEnd:
@@ -666,6 +695,13 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 				ID:        c.nextID("dlg"),
 				Trigger:   "complete",
 				Text:      fmt.Sprintf("羁绊升级 Lv.%d「%s」！解锁了新的专属台词哦~", levelUp.Level, levelUp.Title),
+				Timestamp: time.Now().UnixMilli(),
+			}
+		} else if goalReached {
+			dialogue = &DialogueEvent{
+				ID:        c.nextID("dlg"),
+				Trigger:   "complete",
+				Text:      fmt.Sprintf("今日 %d 分钟专注目标达成啦！主人今天超棒~", dailyGoalMinutes),
 				Timestamp: time.Now().UnixMilli(),
 			}
 		} else {
@@ -1118,6 +1154,12 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 		fg.Processes = append([]string(nil), fg.Processes...)
 		fg.TitleKeywords = append([]string(nil), fg.TitleKeywords...)
 		cfg.FocusGuard = fg
+	}
+	if patch.DailyGoalMinutes != nil {
+		cfg.DailyGoalMinutes = *patch.DailyGoalMinutes
+	}
+	if patch.WellnessReminders != nil {
+		cfg.WellnessReminders = *patch.WellnessReminders
 	}
 	a.c.mu.Unlock()
 
