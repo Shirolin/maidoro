@@ -204,3 +204,158 @@ func TestRecordsSummariesAndCSVExport(t *testing.T) {
 		t.Fatalf("exported CSV file mismatch")
 	}
 }
+
+func TestLegacySettingsTagsAndTagStats(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	// Simulate legacy settings.json without timerMode/tags/activeTag.
+	legacyJSON := `{"focusMinutes":30,"shortBreakMinutes":5,"longBreakMinutes":15,"roundsBeforeLongBreak":4,"soundEnabled":true,"soundVolume":0.7,"activeTheme":"pink-maid"}`
+	if err := os.WriteFile(filepath.Join(dir, settingsFileName), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy settings: %v", err)
+	}
+
+	cfg, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings legacy: %v", err)
+	}
+	if cfg.TimerMode != TimerModeCountdown {
+		t.Fatalf("expected default timerMode=countdown, got %q", cfg.TimerMode)
+	}
+	if len(cfg.Tags) != 4 || cfg.Tags[0] != "工作" {
+		t.Fatalf("expected default tags preserved on legacy load, got %v", cfg.Tags)
+	}
+	if cfg.Appearance != AppearanceSystem || !cfg.Ambient.FollowFocus || cfg.Ambient.Tracks["rain"] != 0.65 {
+		t.Fatalf("expected default appearance & ambient preserved on legacy load, got %+v", cfg)
+	}
+
+	// Normalization: trim, dedupe, clamp length, invalid timerMode fallback, ambient track clamp.
+	cfg.TimerMode = "stopwatch"
+	cfg.Appearance = "dark"
+	cfg.Ambient = AmbientSettings{
+		Enabled:     true,
+		FollowFocus: false,
+		Master:      1.8,
+		Tracks:      map[string]float64{"rain": 1.5, "wind": -0.2, "unknown": 0.9},
+	}
+	cfg.Tags = []string{"  编码 ", "", "编码", "阅读", "超长标签名称测试超过二十个字符的时候会被自动截断掉的哦"}
+	cfg.ActiveTag = " 编码 "
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	loaded, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings after save: %v", err)
+	}
+	if loaded.TimerMode != TimerModeStopwatch || loaded.ActiveTag != "编码" || loaded.Appearance != AppearanceDark {
+		t.Fatalf("unexpected mode/activeTag/appearance: %+v", loaded)
+	}
+	if !loaded.Ambient.Enabled || loaded.Ambient.FollowFocus || loaded.Ambient.Master != 1.0 || loaded.Ambient.Tracks["rain"] != 1.0 || loaded.Ambient.Tracks["wind"] != 0 {
+		t.Fatalf("unexpected normalized ambient: %+v", loaded.Ambient)
+	}
+	if _, hasUnknown := loaded.Ambient.Tracks["unknown"]; hasUnknown {
+		t.Fatalf("expected unknown ambient track to be stripped: %+v", loaded.Ambient.Tracks)
+	}
+	if len(loaded.Tags) != 3 || len([]rune(loaded.Tags[2])) != 20 {
+		t.Fatalf("unexpected normalized tags: %v", loaded.Tags)
+	}
+
+	// Tag distribution over 7-day window + CSV mode/tag columns.
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Date(2026, 12, 18, 16, 0, 0, 0, loc)
+	recs := []Record{
+		{ID: "t1", StartedAt: now.Add(-60 * time.Minute), EndedAt: now.Add(-30 * time.Minute), Phase: PhaseFocus, PlannedSeconds: 0, ActualSeconds: 1800, Completed: true, Mode: TimerModeStopwatch, Tag: "编码"},
+		{ID: "t2", StartedAt: now.Add(-25 * time.Minute), EndedAt: now.Add(-15 * time.Minute), Phase: PhaseFocus, PlannedSeconds: 1500, ActualSeconds: 600, Completed: false, Mode: TimerModeCountdown, Tag: "编码"},
+		{ID: "t3", StartedAt: now.AddDate(0, 0, -2), EndedAt: now.AddDate(0, 0, -2).Add(25 * time.Minute), Phase: PhaseFocus, PlannedSeconds: 1500, ActualSeconds: 1500, Completed: true, Tag: ""},
+		{ID: "t4", StartedAt: now.Add(-10 * time.Minute), EndedAt: now.Add(-5 * time.Minute), Phase: PhaseShortBreak, PlannedSeconds: 300, ActualSeconds: 300, Completed: true, Tag: "编码"},
+		{ID: "t5", StartedAt: now.AddDate(0, 0, -9), EndedAt: now.AddDate(0, 0, -9).Add(25 * time.Minute), Phase: PhaseFocus, PlannedSeconds: 1500, ActualSeconds: 1500, Completed: true, Tag: "过期"},
+	}
+	for _, r := range recs {
+		if err := st.AppendRecord(r); err != nil {
+			t.Fatalf("AppendRecord %s: %v", r.ID, err)
+		}
+	}
+
+	stats, err := st.Stats(now, 10)
+	if err != nil {
+		t.Fatalf("Stats: %v", err)
+	}
+	if len(stats.Tags) != 2 {
+		t.Fatalf("expected 2 tag summaries, got %+v", stats.Tags)
+	}
+	if stats.Tags[0].Tag != "编码" || stats.Tags[0].FocusSeconds != 2400 || stats.Tags[0].CompletedRounds != 1 {
+		t.Fatalf("unexpected top tag summary: %+v", stats.Tags[0])
+	}
+	if stats.Tags[1].Tag != "" || stats.Tags[1].FocusSeconds != 1500 || stats.Tags[1].CompletedRounds != 1 {
+		t.Fatalf("unexpected untagged summary: %+v", stats.Tags[1])
+	}
+
+	var buf bytes.Buffer
+	if err := st.ExportCSV(&buf); err != nil {
+		t.Fatalf("ExportCSV: %v", err)
+	}
+	rows, err := csv.NewReader(bytes.NewReader(buf.Bytes()[3:])).ReadAll()
+	if err != nil {
+		t.Fatalf("parse CSV: %v", err)
+	}
+	if len(rows[0]) != 9 || rows[0][7] != "mode" || rows[0][8] != "tag" {
+		t.Fatalf("unexpected CSV header: %v", rows[0])
+	}
+	if rows[1][7] != TimerModeStopwatch || rows[1][8] != "编码" {
+		t.Fatalf("unexpected stopwatch CSV row: %v", rows[1])
+	}
+	if rows[3][7] != TimerModeCountdown || rows[3][8] != "" {
+		t.Fatalf("expected legacy empty mode to export as countdown, got: %v", rows[3])
+	}
+}
+
+func TestSummarizeBondAndStreaks(t *testing.T) {
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Date(2026, 12, 18, 16, 0, 0, 0, loc)
+
+	// Empty records -> Lv.1, 0 points, 0 streak
+	empty := SummarizeBond(nil, now)
+	if empty.Level != 1 || empty.Points != 0 || empty.CurrentStreak != 0 || empty.LongestStreak != 0 || empty.ActiveToday {
+		t.Fatalf("unexpected empty bond summary: %+v", empty)
+	}
+
+	makeFocus := func(daysAgo int, mins int, completed bool) Record {
+		end := now.AddDate(0, 0, -daysAgo)
+		return Record{
+			Phase:          PhaseFocus,
+			StartedAt:      end.Add(-time.Duration(mins) * time.Minute),
+			EndedAt:        end,
+			PlannedSeconds: mins * 60,
+			ActualSeconds:  mins * 60,
+			Completed:      completed,
+		}
+	}
+
+	// Historical 4-day streak (10..7 days ago) + current 2-day streak (yesterday & 2 days ago, forgiving today)
+	recs := []Record{
+		makeFocus(10, 25, true),
+		makeFocus(9, 25, true),
+		makeFocus(8, 25, true),
+		makeFocus(7, 25, true),
+		makeFocus(2, 25, true),
+		makeFocus(1, 25, true),
+	}
+	b := SummarizeBond(recs, now)
+	// 6 * (25 + 5) = 180 points -> Lv.2 (60..240)
+	if b.Level != 2 || b.Points != 180 || b.Title != "默契搭档" {
+		t.Fatalf("unexpected bond level/points: %+v", b)
+	}
+	if b.CurrentStreak != 2 || b.LongestStreak != 4 || b.ActiveToday {
+		t.Fatalf("unexpected streaks (forgiving yesterday): %+v", b)
+	}
+
+	// Add today's focus -> CurrentStreak becomes 3, ActiveToday=true
+	recs = append(recs, makeFocus(0, 30, true))
+	b2 := SummarizeBond(recs, now)
+	if b2.CurrentStreak != 3 || !b2.ActiveToday || b2.LongestStreak != 4 {
+		t.Fatalf("unexpected streaks after today's focus: %+v", b2)
+	}
+}

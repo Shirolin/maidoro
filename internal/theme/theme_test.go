@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"testing/fstest"
 
 	"maidoro/internal/assets"
@@ -410,6 +411,79 @@ func TestV030WebMRangeMotionModeVariantsAndZipImport(t *testing.T) {
 	})
 	if _, err := mgr.ImportThemeZip(zipEvil); err == nil {
 		t.Fatalf("expected Zip Slip archive to be rejected")
+	}
+}
+
+func TestPickDialogueWithContextTimeAndBond(t *testing.T) {
+	loc := time.FixedZone("CST", 8*3600)
+	if TimeSlotKey(time.Date(2026, 12, 18, 8, 0, 0, 0, loc)) != "morning" {
+		t.Fatalf("expected morning at 08:00")
+	}
+	if TimeSlotKey(time.Date(2026, 12, 18, 14, 0, 0, 0, loc)) != "afternoon" {
+		t.Fatalf("expected afternoon at 14:00")
+	}
+	if TimeSlotKey(time.Date(2026, 12, 18, 20, 0, 0, 0, loc)) != "evening" {
+		t.Fatalf("expected evening at 20:00")
+	}
+	if TimeSlotKey(time.Date(2026, 12, 18, 2, 0, 0, 0, loc)) != "lateNight" {
+		t.Fatalf("expected lateNight at 02:00")
+	}
+
+	userDir := t.TempDir()
+	packDir := filepath.Join(userDir, "bond-maid")
+	if err := os.MkdirAll(packDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(packDir, "theme.json"), []byte(`{"name":"Bond Maid"}`), 0o644); err != nil {
+		t.Fatalf("write theme.json: %v", err)
+	}
+	dlgJSON := `{
+		"start": ["BASE_START"],
+		"morning": ["GOOD_MORNING"],
+		"lateNight": ["LATE_NIGHT"],
+		"bondLv2": ["BOND_LV2"],
+		"bondLv3": ["BOND_LV3"]
+	}`
+	if err := os.WriteFile(filepath.Join(packDir, "dialogues.json"), []byte(dlgJSON), 0o644); err != nil {
+		t.Fatalf("write dialogues.json: %v", err)
+	}
+
+	mgr := NewManager(Options{UserThemesDir: userDir})
+
+	// Greeting at 02:00 with Lv.1 -> must return LATE_NIGHT (not bondLv2/bondLv3)
+	g := mgr.PickDialogueWithContext("bond-maid", "greeting", DialogueContext{
+		Now:       time.Date(2026, 12, 18, 2, 0, 0, 0, loc),
+		BondLevel: 1,
+	})
+	if g != "LATE_NIGHT" {
+		t.Fatalf("expected LATE_NIGHT greeting at 02:00 Lv.1, got %q", g)
+	}
+
+	// At Lv.1, focusStart must never return bondLv2 or bondLv3
+	for i := 0; i < 12; i++ {
+		line := mgr.PickDialogueWithContext("bond-maid", "focusStart", DialogueContext{
+			Now:       time.Date(2026, 12, 18, 8, 0, 0, 0, loc),
+			BondLevel: 1,
+		})
+		if line == "BOND_LV2" || line == "BOND_LV3" {
+			t.Fatalf("Lv.1 must not unlock bond lines, got %q", line)
+		}
+	}
+
+	// At Lv.3, greeting/focusStart pool can include BOND_LV3
+	seenBond3 := false
+	for i := 0; i < 40; i++ {
+		line := mgr.PickDialogueWithContext("bond-maid", "greeting", DialogueContext{
+			Now:       time.Date(2026, 12, 18, 8, 0, 0, 0, loc),
+			BondLevel: 3,
+		})
+		if line == "BOND_LV3" {
+			seenBond3 = true
+			break
+		}
+	}
+	if !seenBond3 {
+		t.Fatalf("expected Lv.3 greeting pool to unlock BOND_LV3")
 	}
 }
 

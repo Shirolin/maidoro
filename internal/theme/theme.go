@@ -364,23 +364,103 @@ func readThemeTrayIcon(th *loadedTheme, state string) ([]byte, bool) {
 	return nil, false
 }
 
+// DialogueContext provides local time and companion bond level for contextual dialogue unlocking.
+type DialogueContext struct {
+	Now       time.Time
+	BondLevel int
+}
+
+// TimeSlotKey maps a local time to its dialogue time-of-day key.
+func TimeSlotKey(now time.Time) string {
+	h := now.Hour()
+	switch {
+	case h >= 5 && h <= 10:
+		return "morning"
+	case h >= 11 && h <= 17:
+		return "afternoon"
+	case h >= 18 && h <= 22:
+		return "evening"
+	default:
+		return "lateNight"
+	}
+}
+
 // PickDialogue selects a random dialogue line for (themeID, trigger) without repeating
 // the immediately previous line in the same group (when len >= 2).
 // Supports bidirectional v0.1/v0.2 aliases (start <-> focusStart, halfway <-> focusHalf, break <-> breakStart)
 // and longBreak fallback to breakStart. Falls back to the default theme if missing/empty.
 func (m *Manager) PickDialogue(themeID, trigger string) string {
+	return m.PickDialogueWithContext(themeID, trigger, DialogueContext{})
+}
+
+// PickDialogueWithContext selects a dialogue line enriched with time-of-day and unlocked bond lines
+// for eligible triggers ("greeting", "focusStart", "complete", "poke").
+func (m *Manager) PickDialogueWithContext(themeID, trigger string, ctx DialogueContext) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	canon := canonicalDialogueTrigger(trigger)
 
-	var pool []string
+	var thDialogues Dialogues
 	if th, ok := m.themes[themeID]; ok {
-		pool = lookupDialoguePool(th.dialogues, canon)
+		thDialogues = th.dialogues
 	}
-	if len(pool) == 0 && m.defaultTh != nil {
-		pool = lookupDialoguePool(m.defaultTh.dialogues, canon)
+	var defDialogues Dialogues
+	if m.defaultTh != nil {
+		defDialogues = m.defaultTh.dialogues
 	}
+
+	lookup := func(key string) []string {
+		if pool := lookupDialoguePool(thDialogues, key); len(pool) > 0 {
+			return pool
+		}
+		return lookupDialoguePool(defDialogues, key)
+	}
+
+	appendUnique := func(dst []string, seen map[string]struct{}, src []string) []string {
+		for _, line := range src {
+			if _, ok := seen[line]; ok {
+				continue
+			}
+			seen[line] = struct{}{}
+			dst = append(dst, line)
+		}
+		return dst
+	}
+
+	seen := make(map[string]struct{})
+	var pool []string
+
+	if canon == "greeting" {
+		if !ctx.Now.IsZero() {
+			pool = appendUnique(pool, seen, lookup(TimeSlotKey(ctx.Now)))
+		}
+		if ctx.BondLevel >= 2 {
+			lv := ctx.BondLevel
+			if lv > 5 {
+				lv = 5
+			}
+			pool = appendUnique(pool, seen, lookup(fmt.Sprintf("bondLv%d", lv)))
+		}
+		if len(pool) == 0 {
+			pool = appendUnique(pool, seen, lookup("focusStart"))
+		}
+	} else {
+		pool = appendUnique(pool, seen, lookup(canon))
+		if canon == "focusStart" || canon == "complete" || canon == "poke" {
+			if !ctx.Now.IsZero() {
+				pool = appendUnique(pool, seen, lookup(TimeSlotKey(ctx.Now)))
+			}
+			maxLv := ctx.BondLevel
+			if maxLv > 5 {
+				maxLv = 5
+			}
+			for lv := 2; lv <= maxLv; lv++ {
+				pool = appendUnique(pool, seen, lookup(fmt.Sprintf("bondLv%d", lv)))
+			}
+		}
+	}
+
 	if len(pool) == 0 {
 		return ""
 	}

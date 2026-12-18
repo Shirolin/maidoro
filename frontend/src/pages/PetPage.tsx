@@ -1,19 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   MoveWindowBy,
+  OpenSettings,
   Poke,
   SetInputRegions,
   SetScale,
   ShowContextMenu,
+  TimerFinish,
   TimerReset,
   TimerSkip,
   TimerToggle,
+  UpdateSettings,
   isMyGoRuntime,
 } from "../bridge";
 import { PetMediaCrossfade } from "../components/PetMediaCrossfade";
 import { PetVfxLayer, type VfxBurstEvent, type VfxBurstKind } from "../components/PetVfxLayer";
 import type { AppStatePayload, InputRect, PetVisualState, ThemeVariant } from "../types";
 import { clamp, formatMMSS, phaseLabelZh } from "../utils/format";
+import { DEFAULT_AMBIENT_SETTINGS, ambientMixer } from "../utils/ambient";
 import { playThemeSound } from "../utils/sound";
 import {
   buildAssetUrl,
@@ -140,6 +144,33 @@ function LockIcon() {
   );
 }
 
+function CheckIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.2 8.4l3.1 3.1 6.5-6.8" />
+    </svg>
+  );
+}
+
+function TagIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 8.2V3.5a1 1 0 0 1 1-1h4.7l5.3 5.3a1 1 0 0 1 0 1.4l-4.3 4.3a1 1 0 0 1-1.4 0L2.5 8.2z" />
+      <circle cx="5.6" cy="5.6" r="0.9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function AmbientIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 9.5V8a5 5 0 0 1 10 0v1.5" />
+      <rect x="2.2" y="9" width="2.6" height="4.2" rx="1.2" />
+      <rect x="11.2" y="9" width="2.6" height="4.2" rx="1.2" />
+    </svg>
+  );
+}
+
 export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const { timer, settings, windowState, activeTheme, dialogue, sound, themeVersion } = state;
 
@@ -149,6 +180,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const shadowRef = useRef<HTMLDivElement | null>(null);
 
   const [hovered, setHovered] = useState(false);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isPoked, setIsPoked] = useState(false);
   const [pokePlaybackSeq, setPokePlaybackSeq] = useState(0);
@@ -202,6 +234,59 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const scale = clamp(windowState.scale || activeTheme.defaultScale || 1, 0.6, 1.8);
   const isRunning =
     timer.state === "focus" || timer.state === "shortBreak" || timer.state === "longBreak";
+  const isStopwatch = timer.mode === "stopwatch";
+  const displaySeconds = isStopwatch ? timer.elapsedSeconds : timer.remainingSeconds;
+  const canFinishStopwatch =
+    isStopwatch && timer.phase === "focus" && (timer.state === "focus" || timer.state === "paused");
+  const activeTag = timer.activeTag ?? settings.activeTag ?? "";
+  const availableTags = settings.tags ?? [];
+  const ambient = settings.ambient ?? DEFAULT_AMBIENT_SETTINGS;
+  const shouldPlayAmbient = ambient.enabled && (!ambient.followFocus || timer.state === "focus");
+
+  useEffect(() => {
+    ambientMixer.sync(ambient, shouldPlayAmbient);
+  }, [ambient, shouldPlayAmbient]);
+
+  useEffect(() => {
+    return () => {
+      ambientMixer.stop();
+    };
+  }, []);
+
+  const handleToggleAmbient = useCallback(() => {
+    const cur = settings.ambient ?? DEFAULT_AMBIENT_SETTINGS;
+    const nextEnabled = !cur.enabled;
+    const hasAnyTrack = Object.values(cur.tracks ?? {}).some((v) => v > 0.005);
+    const nextTracks =
+      nextEnabled && !hasAnyTrack
+        ? { ...DEFAULT_AMBIENT_SETTINGS.tracks, rain: 0.65 }
+        : { ...DEFAULT_AMBIENT_SETTINGS.tracks, ...(cur.tracks ?? {}) };
+    const nextMaster = nextEnabled && (cur.master ?? 0) <= 0.005 ? 0.55 : cur.master ?? 0.55;
+    void UpdateSettings({
+      ambient: {
+        ...cur,
+        enabled: nextEnabled,
+        master: nextMaster,
+        tracks: nextTracks,
+      },
+    }).catch(() => {});
+  }, [settings.ambient]);
+
+  useEffect(() => {
+    if (windowState.miniMode || windowState.clickThrough) {
+      setTagPickerOpen(false);
+    }
+  }, [windowState.miniMode, windowState.clickThrough]);
+
+  const handleSelectTag = useCallback((tag: string) => {
+    setTagPickerOpen(false);
+    void UpdateSettings({ activeTag: tag }).catch(() => {});
+  }, []);
+
+  const handleSwitchMode = useCallback((mode: "countdown" | "stopwatch") => {
+    setTagPickerOpen(false);
+    void UpdateSettings({ timerMode: mode }).catch(() => {});
+  }, []);
 
   const visualState: PetVisualState = useMemo(() => {
     if (windowState.miniMode) return "mini";
@@ -210,6 +295,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     if (isCelebrating) return "celebrate";
     if (timer.state === "paused") return "paused";
     if (
+      !isStopwatch &&
       timer.state === "focus" &&
       (timer.nearEnd || (timer.remainingSeconds > 0 && timer.remainingSeconds <= 60))
     ) {
@@ -224,6 +310,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     isDragging,
     isPoked,
     isCelebrating,
+    isStopwatch,
     timer.state,
     timer.nearEnd,
     timer.remainingSeconds,
@@ -671,7 +758,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         window.clearTimeout(syncTimerRef.current);
       }
     };
-  }, [scheduleSyncInputRegions, bubbleText, hovered, scale, windowState.miniMode]);
+  }, [scheduleSyncInputRegions, bubbleText, hovered, tagPickerOpen, scale, windowState.miniMode]);
 
   // Trigger poke visual + rapid-poke easter egg + IPC
   const triggerPoke = useCallback(
@@ -859,7 +946,9 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       ? "pet-phase-tag is-paused"
       : timer.phase !== "focus"
         ? "pet-phase-tag is-break"
-        : "pet-phase-tag";
+        : isStopwatch
+          ? "pet-phase-tag is-stopwatch"
+          : "pet-phase-tag";
 
   const capsuleMoodClass =
     visualState === "celebrate"
@@ -868,9 +957,11 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         ? " is-focus-end"
         : timer.phase !== "focus"
           ? " is-break"
-          : "";
+          : isStopwatch
+            ? " is-stopwatch"
+            : "";
 
-  const phaseText = timer.state === "paused" ? "暂停" : phaseLabelZh(timer.phase);
+  const phaseText = timer.state === "paused" ? "暂停" : phaseLabelZh(timer.phase, timer.mode);
 
   const rootStyle = {
     "--pet-primary": colors.primary,
@@ -961,8 +1052,10 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
             </div>
 
             <div className="pet-mini-info">
-              <span className="pet-mini-time tabular-nums">{formatMMSS(timer.remainingSeconds)}</span>
-              <span className="pet-mini-sub">{phaseText}</span>
+              <span className="pet-mini-time tabular-nums">{formatMMSS(displaySeconds)}</span>
+              <span className="pet-mini-sub">
+                {activeTag && timer.phase === "focus" ? `${phaseText} · #${activeTag}` : phaseText}
+              </span>
             </div>
 
             <button
@@ -1052,6 +1145,17 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 >
                   {isRunning ? <PauseIcon /> : <PlayIcon />}
                 </button>
+                {canFinishStopwatch && (
+                  <button
+                    type="button"
+                    className="pet-ctrl-btn is-finish"
+                    title="完成心流并结算（满 1 分钟记为完成）"
+                    aria-label="完成心流并结算"
+                    onClick={() => void TimerFinish().catch(() => {})}
+                  >
+                    <CheckIcon />
+                  </button>
+                )}
                 <button
                   type="button"
                   className="pet-ctrl-btn"
@@ -1070,41 +1174,141 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 >
                   <ResetIcon />
                 </button>
+                <button
+                  type="button"
+                  className={`pet-ctrl-btn${tagPickerOpen ? " is-active" : ""}`}
+                  title="切换专注标签与模式"
+                  aria-label="切换专注标签与模式"
+                  onClick={() => setTagPickerOpen((v) => !v)}
+                >
+                  <TagIcon />
+                </button>
+                <button
+                  type="button"
+                  className={`pet-ctrl-btn${ambient.enabled ? " is-ambient-on" : ""}`}
+                  title={
+                    ambient.enabled
+                      ? ambient.followFocus && timer.state !== "focus"
+                        ? "环境白噪音已开启（开始专注后自动淡入）"
+                        : "关闭环境白噪音"
+                      : "开启环境白噪音"
+                  }
+                  aria-label={ambient.enabled ? "关闭环境白噪音" : "开启环境白噪音"}
+                  onClick={handleToggleAmbient}
+                >
+                  <AmbientIcon />
+                </button>
               </div>
             </div>
 
-            {/* Layer 5: Footer Timer Capsule */}
-            <div
-              className={`pet-capsule${capsuleMoodClass}`}
-              data-input-region="true"
-              onClick={() => void TimerToggle().catch(() => {})}
-              onContextMenu={handleContextMenu}
-              onWheel={handleWheel}
-              title="点击开始/暂停，右键打开菜单"
-            >
-              <div className="pet-octo-ring">
-                <OctopusProgressBadge progress={progress} ringColor={ringColor} />
-              </div>
-
-              <div className="pet-capsule-body">
-                <div className="pet-capsule-top">
-                  <span className="pet-time-text tabular-nums">
-                    {formatMMSS(timer.remainingSeconds)}
-                  </span>
-                  <span className={phaseTagClass}>{phaseText}</span>
+            {/* Layer 5: Footer Timer Capsule & Quick Tag/Mode Popover */}
+            <div className="pet-capsule-wrap">
+              {tagPickerOpen && (
+                <div
+                  className="pet-tag-popover"
+                  data-input-region="true"
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <div className="pet-popover-mode">
+                    <button
+                      type="button"
+                      className={`pet-popover-mode-btn${settings.timerMode !== "stopwatch" ? " is-active" : ""}`}
+                      onClick={() => handleSwitchMode("countdown")}
+                    >
+                      倒计时
+                    </button>
+                    <button
+                      type="button"
+                      className={`pet-popover-mode-btn${settings.timerMode === "stopwatch" ? " is-active" : ""}`}
+                      onClick={() => handleSwitchMode("stopwatch")}
+                    >
+                      心流正计时
+                    </button>
+                  </div>
+                  <div className="pet-popover-tags">
+                    <button
+                      type="button"
+                      className={`pet-popover-tag${!activeTag ? " is-active" : ""}`}
+                      onClick={() => handleSelectTag("")}
+                    >
+                      无标签
+                    </button>
+                    {availableTags.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        className={`pet-popover-tag${activeTag === tag ? " is-active" : ""}`}
+                        onClick={() => handleSelectTag(tag)}
+                      >
+                        #{tag}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="pet-popover-tag is-manage"
+                      onClick={() => {
+                        setTagPickerOpen(false);
+                        void OpenSettings().catch(() => {});
+                      }}
+                    >
+                      管理…
+                    </button>
+                  </div>
                 </div>
-                <div className="pet-rounds-row" aria-label={`已完成 ${filledDots}/${totalRoundDots} 轮`}>
-                  {Array.from({ length: totalRoundDots }).map((_, i) => (
-                    <span
-                      key={i}
-                      className={`pet-round-dot${i < filledDots ? " is-done" : ""}`}
-                    />
-                  ))}
-                  {windowState.locked && (
-                    <span className="pet-lock-badge" title="位置已锁定">
-                      <LockIcon />
+              )}
+
+              <div
+                className={`pet-capsule${capsuleMoodClass}`}
+                data-input-region="true"
+                onClick={() => {
+                  if (tagPickerOpen) {
+                    setTagPickerOpen(false);
+                    return;
+                  }
+                  void TimerToggle().catch(() => {});
+                }}
+                onContextMenu={handleContextMenu}
+                onWheel={handleWheel}
+                title="点击开始/暂停，右键打开菜单"
+              >
+                <div className="pet-octo-ring">
+                  <OctopusProgressBadge progress={progress} ringColor={ringColor} />
+                </div>
+
+                <div className="pet-capsule-body">
+                  <div className="pet-capsule-top">
+                    <span className="pet-time-text tabular-nums">
+                      {formatMMSS(displaySeconds)}
                     </span>
-                  )}
+                    <span className={phaseTagClass}>{phaseText}</span>
+                  </div>
+                  <div className="pet-rounds-row" aria-label={`已完成 ${filledDots}/${totalRoundDots} 轮`}>
+                    {Array.from({ length: totalRoundDots }).map((_, i) => (
+                      <span
+                        key={i}
+                        className={`pet-round-dot${i < filledDots ? " is-done" : ""}`}
+                      />
+                    ))}
+                    {activeTag && (
+                      <button
+                        type="button"
+                        className="pet-tag-pill"
+                        title="点击切换专注标签"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setTagPickerOpen((v) => !v);
+                        }}
+                      >
+                        #{activeTag}
+                      </button>
+                    )}
+                    {windowState.locked && (
+                      <span className="pet-lock-badge" title="位置已锁定">
+                        <LockIcon />
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

@@ -24,19 +24,24 @@ var stateUpdateEvent = mygo.NewEvent[AppStatePayload]("state:update")
 
 // SettingsPatch mirrors frontend SettingsPatch (all fields optional pointers).
 type SettingsPatch struct {
-	FocusMinutes          *int     `json:"focusMinutes,omitempty"`
-	ShortBreakMinutes     *int     `json:"shortBreakMinutes,omitempty"`
-	LongBreakMinutes      *int     `json:"longBreakMinutes,omitempty"`
-	RoundsBeforeLongBreak *int     `json:"roundsBeforeLongBreak,omitempty"`
-	AutoStartBreak        *bool    `json:"autoStartBreak,omitempty"`
-	AutoStartFocus        *bool    `json:"autoStartFocus,omitempty"`
-	SoundEnabled          *bool    `json:"soundEnabled,omitempty"`
-	SoundVolume           *float64 `json:"soundVolume,omitempty"`
-	ActiveTheme           *string  `json:"activeTheme,omitempty"`
-	OpenAtLogin           *bool    `json:"openAtLogin,omitempty"`
-	HotkeyToggle          *string  `json:"hotkeyToggle,omitempty"`
-	HotkeyVisibility      *string  `json:"hotkeyVisibility,omitempty"`
-	HotkeyClickThrough    *string  `json:"hotkeyClickThrough,omitempty"`
+	FocusMinutes          *int      `json:"focusMinutes,omitempty"`
+	ShortBreakMinutes     *int      `json:"shortBreakMinutes,omitempty"`
+	LongBreakMinutes      *int      `json:"longBreakMinutes,omitempty"`
+	RoundsBeforeLongBreak *int      `json:"roundsBeforeLongBreak,omitempty"`
+	AutoStartBreak        *bool     `json:"autoStartBreak,omitempty"`
+	AutoStartFocus        *bool     `json:"autoStartFocus,omitempty"`
+	SoundEnabled          *bool     `json:"soundEnabled,omitempty"`
+	SoundVolume           *float64  `json:"soundVolume,omitempty"`
+	ActiveTheme           *string   `json:"activeTheme,omitempty"`
+	OpenAtLogin           *bool     `json:"openAtLogin,omitempty"`
+	HotkeyToggle          *string   `json:"hotkeyToggle,omitempty"`
+	HotkeyVisibility      *string   `json:"hotkeyVisibility,omitempty"`
+	HotkeyClickThrough    *string   `json:"hotkeyClickThrough,omitempty"`
+	TimerMode             *string                `json:"timerMode,omitempty"`
+	Tags                  *[]string              `json:"tags,omitempty"`
+	ActiveTag             *string                `json:"activeTag,omitempty"`
+	Appearance            *string                `json:"appearance,omitempty"`
+	Ambient               *store.AmbientSettings `json:"ambient,omitempty"`
 }
 
 // InputRect represents an interactive bounding box in window DIPs.
@@ -87,9 +92,10 @@ type AppStatePayload struct {
 	ActiveTheme  theme.Manifest     `json:"activeTheme"`
 	Themes       []theme.Summary    `json:"themes"`
 	Stats        store.StatsSummary `json:"stats"`
-	Dialogue     *DialogueEvent     `json:"dialogue,omitempty"`
-	Sound        *SoundEvent        `json:"sound,omitempty"`
-	ThemeVersion int64              `json:"themeVersion"`
+	Dialogue      *DialogueEvent     `json:"dialogue,omitempty"`
+	Sound         *SoundEvent        `json:"sound,omitempty"`
+	ThemeVersion  int64              `json:"themeVersion"`
+	EffectiveDark bool               `json:"effectiveDark"`
 }
 
 // Controller orchestrates Maidoro's windows, tray, timer, store, theme manager, and lifecycle.
@@ -99,10 +105,12 @@ type Controller struct {
 	engine        *timer.Engine
 	userThemesDir string
 
-	mu          sync.Mutex
-	settings    store.Settings
-	windowState store.WindowState
-	petVisible  bool
+	mu             sync.Mutex
+	settings       store.Settings
+	windowState    store.WindowState
+	petVisible     bool
+	lastBondLevel  int
+	pendingLevelUp *store.BondSummary
 
 	petWin      *mygo.Window
 	settingsWin *mygo.Window
@@ -117,6 +125,7 @@ type Controller struct {
 	ctx                context.Context
 	cancel             context.CancelFunc
 	releaseKeepRunning func()
+	offThemeUpdated    func()
 
 	savePosMu    sync.Mutex
 	savePosTimer *time.Timer
@@ -155,6 +164,13 @@ func NewController() (*Controller, error) {
 		UserThemesDir:   userThemesDir,
 	})
 
+	mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
+
+	initialBond, _ := st.BondSummary(time.Now())
+	if initialBond.Level < 1 {
+		initialBond.Level = 1
+	}
+
 	c := &Controller{
 		store:         st,
 		themeMgr:      themeMgr,
@@ -162,6 +178,7 @@ func NewController() (*Controller, error) {
 		settings:      cfg,
 		windowState:   ws,
 		petVisible:    true,
+		lastBondLevel: initialBond.Level,
 	}
 
 	c.engine = timer.New(timer.Options{
@@ -199,6 +216,10 @@ func (c *Controller) Start() {
 	c.createTray()
 	c.registerHotkeys()
 
+	c.offThemeUpdated = mygo.Theme.OnUpdated(func() {
+		c.broadcast(nil, nil)
+	})
+
 	// Keep Windows registry Run entry strictly in sync with settings.json.
 	c.mu.Lock()
 	openAtLogin := c.settings.OpenAtLogin
@@ -230,6 +251,10 @@ func (c *Controller) Shutdown() {
 	if c.releaseKeepRunning != nil {
 		c.releaseKeepRunning()
 		c.releaseKeepRunning = nil
+	}
+	if c.offThemeUpdated != nil {
+		c.offThemeUpdated()
+		c.offThemeUpdated = nil
 	}
 	c.mu.Lock()
 	tray := c.tray
@@ -291,9 +316,23 @@ func (c *Controller) createPetWindow() {
 		win.Show()
 		c.mu.Lock()
 		c.petVisible = true
+		activeTheme := c.settings.ActiveTheme
+		bondLevel := c.lastBondLevel
 		c.mu.Unlock()
 		c.refreshTray(c.engine.Snapshot())
-		c.broadcast(nil, nil)
+		var greeting *DialogueEvent
+		if text := c.themeMgr.PickDialogueWithContext(activeTheme, "greeting", theme.DialogueContext{
+			Now:       time.Now(),
+			BondLevel: bondLevel,
+		}); text != "" {
+			greeting = &DialogueEvent{
+				ID:        c.nextID("dlg"),
+				Trigger:   "greeting",
+				Text:      text,
+				Timestamp: time.Now().UnixMilli(),
+			}
+		}
+		c.broadcast(greeting, nil)
 	})
 
 	win.OnClose(func(e *mygo.CloseEvent) {
@@ -405,7 +444,11 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	case timer.StateFocus:
 		iconKey = "focus"
 		iconBytes = assets.TrayFocus
-		statusLabel = "专注中"
+		if snap.Mode == timer.ModeStopwatch {
+			statusLabel = "心流中"
+		} else {
+			statusLabel = "专注中"
+		}
 		toggleLabel = "暂停"
 	case timer.StateShortBreak:
 		iconKey = "break"
@@ -427,13 +470,24 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 		iconBytes = assets.TrayIdle
 		statusLabel = "待机"
 		if snap.NextPhase == timer.PhaseFocus {
-			toggleLabel = "开始专注"
+			if snap.Mode == timer.ModeStopwatch {
+				toggleLabel = "开始心流"
+			} else {
+				toggleLabel = "开始专注"
+			}
 		} else {
 			toggleLabel = "开始休息"
 		}
 	}
 
-	tip := fmt.Sprintf("Maidoro · %s %s", statusLabel, formatMMSS(snap.RemainingSeconds))
+	displaySec := snap.RemainingSeconds
+	if snap.Mode == timer.ModeStopwatch {
+		displaySec = snap.ElapsedSeconds
+	}
+	tip := fmt.Sprintf("Maidoro · %s %s", statusLabel, formatMMSS(displaySec))
+	if snap.ActiveTag != "" && snap.Phase == timer.PhaseFocus {
+		tip += " · #" + snap.ActiveTag
+	}
 	themeVer := c.themeMgr.Version()
 
 	c.mu.Lock()
@@ -518,7 +572,22 @@ func (c *Controller) registerHotkeys() {
 func (c *Controller) onRecord(rec store.Record) {
 	if err := c.store.AppendRecord(rec); err != nil {
 		log.Printf("maidoro: append record failed: %v", err)
+		return
 	}
+	if rec.Phase != store.PhaseFocus {
+		return
+	}
+	bond, err := c.store.BondSummary(time.Now())
+	if err != nil {
+		return
+	}
+	c.mu.Lock()
+	if bond.Level > c.lastBondLevel {
+		c.lastBondLevel = bond.Level
+		up := bond
+		c.pendingLevelUp = &up
+	}
+	c.mu.Unlock()
 }
 
 func (c *Controller) onTimerEvent(ev timer.Event) {
@@ -527,13 +596,22 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	c.mu.Lock()
 	activeTheme := c.settings.ActiveTheme
 	soundEnabled := c.settings.SoundEnabled
+	bondLevel := c.lastBondLevel
+	var levelUp *store.BondSummary
+	if ev.Type == timer.EventComplete && c.pendingLevelUp != nil {
+		levelUp = c.pendingLevelUp
+		c.pendingLevelUp = nil
+	}
 	c.mu.Unlock()
 
 	var dialogue *DialogueEvent
 	var sound *SoundEvent
 
 	makeDialogue := func(trigger string) *DialogueEvent {
-		text := c.themeMgr.PickDialogue(activeTheme, trigger)
+		text := c.themeMgr.PickDialogueWithContext(activeTheme, trigger, theme.DialogueContext{
+			Now:       time.Now(),
+			BondLevel: bondLevel,
+		})
 		if text == "" {
 			return nil
 		}
@@ -572,7 +650,16 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		sound = makeSound("complete")
 		c.sendNotification("Maidoro · 休息结束", dialogueTextOr(dialogue, "休息时间到啦，准备好就可以开始下一轮。"), soundEnabled)
 	case timer.EventComplete:
-		dialogue = makeDialogue("complete")
+		if levelUp != nil {
+			dialogue = &DialogueEvent{
+				ID:        c.nextID("dlg"),
+				Trigger:   "complete",
+				Text:      fmt.Sprintf("羁绊升级 Lv.%d「%s」！解锁了新的专属台词哦~", levelUp.Level, levelUp.Title),
+				Timestamp: time.Now().UnixMilli(),
+			}
+		} else {
+			dialogue = makeDialogue("complete")
+		}
 		sound = makeSound("complete")
 		c.sendNotification("Maidoro · 专注完成", dialogueTextOr(dialogue, "太棒啦！这一轮番茄圆满完成。"), soundEnabled)
 	case timer.EventPaused:
@@ -610,15 +697,16 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 	}
 
 	return AppStatePayload{
-		Timer:        c.engine.Snapshot(),
-		Settings:     cfg,
-		WindowState:  ws,
-		ActiveTheme:  c.themeMgr.Get(cfg.ActiveTheme),
-		Themes:       c.themeMgr.List(),
-		Stats:        stats,
-		Dialogue:     dialogue,
-		Sound:        sound,
-		ThemeVersion: c.themeMgr.Version(),
+		Timer:         c.engine.Snapshot(),
+		Settings:      cfg,
+		WindowState:   ws,
+		ActiveTheme:   c.themeMgr.Get(cfg.ActiveTheme),
+		Themes:        c.themeMgr.List(),
+		Stats:         stats,
+		Dialogue:      dialogue,
+		Sound:         sound,
+		ThemeVersion:  c.themeMgr.Version(),
+		EffectiveDark: mygo.Theme.IsDark(),
 	}
 }
 
@@ -730,13 +818,15 @@ func (c *Controller) openSettings() {
 	}
 
 	win = mygo.NewWindow(mygo.WindowOptions{
-		Title:     "Maidoro 设置与统计",
-		URL:       "/#/settings",
-		Width:     720,
-		Height:    600,
-		MinWidth:  620,
-		MinHeight: 480,
-		Hidden:    true,
+		Title:             "Maidoro 设置与统计",
+		URL:               "/#/settings",
+		Width:             740,
+		Height:            620,
+		MinWidth:          640,
+		MinHeight:         480,
+		Hidden:            true,
+		TitleBarStyle:     mygo.TitleBarHidden,
+		HideWindowButtons: true,
 	})
 	_ = win.SetIcon(assets.AppIcon)
 
@@ -797,9 +887,26 @@ func dialogueTextOr(d *DialogueEvent, fallback string) string {
 	return fallback
 }
 
+func themeSourceForAppearance(mode string) mygo.ThemeSource {
+	switch mode {
+	case store.AppearanceLight:
+		return mygo.ThemeLight
+	case store.AppearanceDark:
+		return mygo.ThemeDark
+	default:
+		return mygo.ThemeSystem
+	}
+}
+
 func formatMMSS(sec int) string {
 	if sec < 0 {
 		sec = 0
+	}
+	if sec >= 3600 {
+		h := sec / 3600
+		m := (sec % 3600) / 60
+		s := sec % 60
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
 	}
 	return fmt.Sprintf("%02d:%02d", sec/60, sec%60)
 }
@@ -831,6 +938,10 @@ func (a *AppRPC) TimerToggle() {
 
 func (a *AppRPC) TimerSkip() {
 	a.c.engine.Skip()
+}
+
+func (a *AppRPC) TimerFinish() {
+	a.c.engine.Finish()
 }
 
 func (a *AppRPC) TimerReset() {
@@ -880,6 +991,29 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if patch.HotkeyClickThrough != nil {
 		cfg.HotkeyClickThrough = *patch.HotkeyClickThrough
 	}
+	if patch.TimerMode != nil {
+		cfg.TimerMode = *patch.TimerMode
+	}
+	if patch.Tags != nil {
+		cfg.Tags = append([]string(nil), (*patch.Tags)...)
+	}
+	if patch.ActiveTag != nil {
+		cfg.ActiveTag = *patch.ActiveTag
+	}
+	if patch.Appearance != nil {
+		cfg.Appearance = *patch.Appearance
+	}
+	if patch.Ambient != nil {
+		amb := *patch.Ambient
+		if amb.Tracks != nil {
+			cloned := make(map[string]float64, len(amb.Tracks))
+			for k, v := range amb.Tracks {
+				cloned[k] = v
+			}
+			amb.Tracks = cloned
+		}
+		cfg.Ambient = amb
+	}
 	a.c.mu.Unlock()
 
 	if err := a.c.store.SaveSettings(cfg); err != nil {
@@ -915,7 +1049,13 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 		a.c.registerHotkeys()
 	}
 
-	if cfg.ActiveTheme != prev.ActiveTheme {
+	if cfg.Appearance != prev.Appearance {
+		mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
+	}
+
+	if cfg.ActiveTheme != prev.ActiveTheme ||
+		cfg.TimerMode != prev.TimerMode ||
+		cfg.ActiveTag != prev.ActiveTag {
 		a.c.refreshTray(a.c.engine.Snapshot())
 	}
 
@@ -1036,6 +1176,33 @@ func (a *AppRPC) OpenSettings() {
 	a.c.openSettings()
 }
 
+func (a *AppRPC) SettingsMinimize() {
+	a.c.mu.Lock()
+	win := a.c.settingsWin
+	a.c.mu.Unlock()
+	if win != nil && !win.IsDestroyed() {
+		win.Minimize()
+	}
+}
+
+func (a *AppRPC) SettingsToggleMaximize() {
+	a.c.mu.Lock()
+	win := a.c.settingsWin
+	a.c.mu.Unlock()
+	if win != nil && !win.IsDestroyed() {
+		win.ToggleMaximize()
+	}
+}
+
+func (a *AppRPC) SettingsClose() {
+	a.c.mu.Lock()
+	win := a.c.settingsWin
+	a.c.mu.Unlock()
+	if win != nil && !win.IsDestroyed() {
+		win.Close()
+	}
+}
+
 func (a *AppRPC) OpenThemesDir() error {
 	if err := os.MkdirAll(a.c.userThemesDir, 0o755); err != nil {
 		return err
@@ -1116,9 +1283,13 @@ func (a *AppRPC) ExportCSV() ExportCSVResult {
 func (a *AppRPC) Poke() {
 	a.c.mu.Lock()
 	activeTheme := a.c.settings.ActiveTheme
+	bondLevel := a.c.lastBondLevel
 	a.c.mu.Unlock()
 
-	text := a.c.themeMgr.PickDialogue(activeTheme, "poke")
+	text := a.c.themeMgr.PickDialogueWithContext(activeTheme, "poke", theme.DialogueContext{
+		Now:       time.Now(),
+		BondLevel: bondLevel,
+	})
 	if text == "" {
 		text = "欸？！专心啦。"
 	}
@@ -1135,6 +1306,8 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	a.c.mu.Lock()
 	win := a.c.petWin
 	ws := a.c.windowState
+	isStopwatchSetting := a.c.settings.TimerMode == store.TimerModeStopwatch
+	ambientCfg := a.c.settings.Ambient
 	a.c.mu.Unlock()
 	if win == nil || win.IsDestroyed() {
 		return
@@ -1150,60 +1323,99 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	default:
 		if snap.NextPhase != timer.PhaseFocus {
 			toggleLabel = "开始休息"
+		} else if snap.Mode == timer.ModeStopwatch {
+			toggleLabel = "开始心流"
 		}
 	}
 
-	menu := mygo.NewMenu([]*mygo.MenuItem{
+	canFinishStopwatch := snap.Mode == timer.ModeStopwatch &&
+		snap.Phase == timer.PhaseFocus &&
+		(snap.State == timer.StateFocus || snap.State == timer.StatePaused)
+
+	items := []*mygo.MenuItem{
 		{
 			Label: toggleLabel,
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Toggle() },
 		},
-		{
+	}
+	if canFinishStopwatch {
+		items = append(items, &mygo.MenuItem{
+			Label: "完成并结算",
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Finish() },
+		})
+	}
+	items = append(items,
+		&mygo.MenuItem{
 			Label: "跳过本轮",
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Skip() },
 		},
-		{
+		&mygo.MenuItem{
 			Label: "重置本轮",
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Reset() },
 		},
 		mygo.Separator(),
-		{
+		&mygo.MenuItem{
+			Label:   "心流正计时",
+			Type:    mygo.MenuItemCheckbox,
+			Checked: isStopwatchSetting,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				nextMode := store.TimerModeStopwatch
+				if isStopwatchSetting {
+					nextMode = store.TimerModeCountdown
+				}
+				_ = a.UpdateSettings(SettingsPatch{TimerMode: &nextMode})
+			},
+		},
+		&mygo.MenuItem{
+			Label:   "环境白噪音",
+			Type:    mygo.MenuItemCheckbox,
+			Checked: ambientCfg.Enabled,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				next := ambientCfg
+				next.Enabled = !ambientCfg.Enabled
+				_ = a.UpdateSettings(SettingsPatch{Ambient: &next})
+			},
+		},
+		mygo.Separator(),
+		&mygo.MenuItem{
 			Label:   "锁定位置",
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ws.Locked,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.c.toggleLock() },
 		},
-		{
+		&mygo.MenuItem{
 			Label:   "迷你模式",
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ws.MiniMode,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.c.toggleMiniMode() },
 		},
-		{
+		&mygo.MenuItem{
 			Label:   "点击穿透",
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ws.ClickThrough,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.c.toggleClickThrough() },
 		},
 		mygo.Separator(),
-		{
+		&mygo.MenuItem{
 			Label: "设置与统计...",
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.openSettings() },
 		},
-		{
+		&mygo.MenuItem{
 			Label: "打开主题文件夹",
 			Click: func(*mygo.MenuItem, *mygo.Window) { _ = a.OpenThemesDir() },
 		},
-		{
+		&mygo.MenuItem{
 			Label: "隐藏桌宠",
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.togglePetVisibility() },
 		},
 		mygo.Separator(),
-		{
+		&mygo.MenuItem{
 			Label: "退出 Maidoro",
 			Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() },
 		},
-	})
+	)
+
+	menu := mygo.NewMenu(items)
 
 	menu.PopupAt(win, int(math.Round(x)), int(math.Round(y)))
 }

@@ -1,6 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ExportCSV, ImportThemeZip, OpenThemesDir, UpdateSettings, isMyGoRuntime } from "../bridge";
-import type { AppStatePayload, Settings, SettingsPatch } from "../types";
+import {
+  ExportCSV,
+  ImportThemeZip,
+  OpenThemesDir,
+  SettingsClose,
+  SettingsMinimize,
+  SettingsToggleMaximize,
+  UpdateSettings,
+  isMyGoRuntime,
+} from "../bridge";
+import type {
+  AmbientSettings,
+  AmbientTrackId,
+  AppearanceMode,
+  AppStatePayload,
+  Settings,
+  SettingsPatch,
+} from "../types";
+import {
+  AMBIENT_PRESETS,
+  AMBIENT_TRACK_META,
+  DEFAULT_AMBIENT_SETTINGS,
+  ambientMixer,
+} from "../utils/ambient";
 import {
   clamp,
   formatDateTimeShort,
@@ -18,6 +40,42 @@ interface SettingsPageProps {
 
 type ActiveTab = "settings" | "stats";
 type HotkeyField = "hotkeyToggle" | "hotkeyVisibility" | "hotkeyClickThrough";
+
+interface RhythmPreset {
+  id: string;
+  label: string;
+  sub: string;
+  focusMinutes: number;
+  shortBreakMinutes: number;
+  longBreakMinutes: number;
+}
+
+const RHYTHM_PRESETS: RhythmPreset[] = [
+  {
+    id: "classic",
+    label: "经典 25 / 5",
+    sub: "长休 15m",
+    focusMinutes: 25,
+    shortBreakMinutes: 5,
+    longBreakMinutes: 15,
+  },
+  {
+    id: "deep",
+    label: "深度 50 / 10",
+    sub: "长休 20m",
+    focusMinutes: 50,
+    shortBreakMinutes: 10,
+    longBreakMinutes: 20,
+  },
+  {
+    id: "flow",
+    label: "长流 90 / 20",
+    sub: "长休 30m",
+    focusMinutes: 90,
+    shortBreakMinutes: 20,
+    longBreakMinutes: 30,
+  },
+];
 
 function formatKeyCombo(e: KeyboardEvent): string | null {
   const ignoreOnlyModifiers = new Set(["Control", "Shift", "Alt", "Meta"]);
@@ -127,10 +185,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
   const [tab, setTab] = useState<ActiveTab>("settings");
   const [recordingField, setRecordingField] = useState<HotkeyField | null>(null);
+  const [newTagInput, setNewTagInput] = useState("");
   const [exporting, setExporting] = useState(false);
   const [importingTheme, setImportingTheme] = useState(false);
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : false,
+  );
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    setSystemDark(mql.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
 
   const showToast = useCallback((text: string, isError = false) => {
     setToast({ text, isError });
@@ -157,6 +230,137 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       });
     },
     [showToast],
+  );
+
+  const tags = settings.tags ?? [];
+  const activeTag = settings.activeTag ?? "";
+  const isStopwatchMode = settings.timerMode === "stopwatch";
+  const appearance: AppearanceMode = settings.appearance ?? "system";
+  const effectiveDark =
+    appearance === "dark"
+      ? true
+      : appearance === "light"
+        ? false
+        : isMyGoRuntime() && typeof state.effectiveDark === "boolean"
+          ? state.effectiveDark
+          : systemDark;
+
+  const handleToggleDarkQuick = useCallback(() => {
+    patchSettings({ appearance: effectiveDark ? "light" : "dark" });
+  }, [effectiveDark, patchSettings]);
+
+  const ambient: AmbientSettings = useMemo(
+    () => ({
+      ...DEFAULT_AMBIENT_SETTINGS,
+      ...(settings.ambient ?? {}),
+      tracks: {
+        ...DEFAULT_AMBIENT_SETTINGS.tracks,
+        ...(settings.ambient?.tracks ?? {}),
+      },
+    }),
+    [settings.ambient],
+  );
+
+  // In browser standalone preview (without PetPage mounted), preview ambient audio directly.
+  // In MyGo desktop runtime, PetPage is the single persistent audio host to avoid double playback.
+  useEffect(() => {
+    if (isMyGoRuntime()) return;
+    ambientMixer.sync(ambient, ambient.enabled);
+  }, [ambient]);
+
+  useEffect(() => {
+    if (isMyGoRuntime()) return;
+    return () => ambientMixer.stop();
+  }, []);
+
+  const patchAmbient = useCallback(
+    (partial: Partial<AmbientSettings>) => {
+      patchSettings({
+        ambient: {
+          ...ambient,
+          ...partial,
+          tracks: partial.tracks ? { ...ambient.tracks, ...partial.tracks } : { ...ambient.tracks },
+        },
+      });
+    },
+    [ambient, patchSettings],
+  );
+
+  const handleTrackVolumeChange = useCallback(
+    (trackId: AmbientTrackId, value: number) => {
+      const clamped = clamp(Number(value.toFixed(2)), 0, 1);
+      patchAmbient({
+        tracks: {
+          ...ambient.tracks,
+          [trackId]: clamped,
+        },
+      });
+    },
+    [ambient.tracks, patchAmbient],
+  );
+
+  const handleToggleTrackQuick = useCallback(
+    (trackId: AmbientTrackId) => {
+      const cur = ambient.tracks[trackId] ?? 0;
+      handleTrackVolumeChange(trackId, cur > 0.01 ? 0 : 0.6);
+    },
+    [ambient.tracks, handleTrackVolumeChange],
+  );
+
+  const handleApplyAmbientPreset = useCallback(
+    (preset: (typeof AMBIENT_PRESETS)[number]) => {
+      patchAmbient({
+        enabled: true,
+        master: ambient.master <= 0.01 ? 0.55 : ambient.master,
+        tracks: { ...preset.tracks },
+      });
+      showToast(`已应用白噪音配方「${preset.label}」`);
+    },
+    [ambient.master, patchAmbient, showToast],
+  );
+
+  const handleApplyPreset = useCallback(
+    (preset: RhythmPreset) => {
+      patchSettings({
+        timerMode: "countdown",
+        focusMinutes: preset.focusMinutes,
+        shortBreakMinutes: preset.shortBreakMinutes,
+        longBreakMinutes: preset.longBreakMinutes,
+      });
+      showToast(`已切换为「${preset.label}」`);
+    },
+    [patchSettings, showToast],
+  );
+
+  const handleAddTag = useCallback(() => {
+    const cleaned = newTagInput.trim().slice(0, 20);
+    if (!cleaned) return;
+    if (tags.includes(cleaned)) {
+      patchSettings({ activeTag: cleaned });
+      setNewTagInput("");
+      return;
+    }
+    if (tags.length >= 16) {
+      showToast("最多可保存 16 个常用标签", true);
+      return;
+    }
+    patchSettings({
+      tags: [...tags, cleaned],
+      activeTag: cleaned,
+    });
+    setNewTagInput("");
+  }, [newTagInput, tags, patchSettings, showToast]);
+
+  const handleRemoveTag = useCallback(
+    (tag: string) => {
+      const nextTags = tags.filter((item) => item !== tag);
+      const patch: SettingsPatch = { tags: nextTags };
+      if (activeTag === tag) {
+        patch.activeTag = "";
+      }
+      patchSettings(patch);
+    },
+    [tags, activeTag, patchSettings],
   );
 
   // Hotkey recording listener
@@ -254,7 +458,36 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
   // Weekly stats aggregation
   const weekly = stats.week ?? [];
+  const tagStats = stats.tags ?? [];
+  const bond = stats.bond ?? {
+    level: 1,
+    title: "初次见面",
+    points: 0,
+    currentLevelPts: 0,
+    nextLevelPts: 60,
+    totalFocusSec: 0,
+    totalRounds: 0,
+    currentStreak: 0,
+    longestStreak: 0,
+    activeToday: false,
+  };
+  const isMaxBond = bond.level >= 5 || bond.nextLevelPts <= bond.currentLevelPts;
+  const bondProgressPct = isMaxBond
+    ? 100
+    : clamp(
+        Math.round(
+          ((bond.points - bond.currentLevelPts) /
+            Math.max(1, bond.nextLevelPts - bond.currentLevelPts)) *
+            100,
+        ),
+        0,
+        100,
+      );
   const recentRecords = stats.recent ?? [];
+  const tagTotalSeconds = useMemo(
+    () => tagStats.reduce((acc, item) => acc + (item.focusSeconds || 0), 0),
+    [tagStats],
+  );
   const todayRounds = stats.today?.completedRounds ?? 0;
   const todayFocusSeconds = stats.today?.focusSeconds ?? 0;
   const weeklyTotalSeconds = useMemo(
@@ -308,11 +541,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   };
 
   return (
-    <div className="settings-shell">
-      <header className="settings-header">
+    <div className="settings-shell" data-appearance={effectiveDark ? "dark" : "light"}>
+      <header
+        className="settings-header"
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest("button, [role='tablist']")) return;
+          void SettingsToggleMaximize().catch(() => {});
+        }}
+      >
         <div className="settings-brand">
           <div className="settings-logo" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
               <circle cx="12" cy="11" r="6.2" />
               <circle cx="7.4" cy="17.2" r="1.7" />
               <circle cx="10.4" cy="18.3" r="1.7" />
@@ -322,9 +561,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <circle cx="14.2" cy="10.8" r="1.15" fill="#263056" />
             </svg>
           </div>
-          <div>
+          <div className="settings-brand-text">
             <h1 className="settings-title">Maidoro</h1>
-            <p className="settings-subtitle">温柔陪伴型桌面番茄钟</p>
+            <span className="settings-subtitle">温柔陪伴型桌面番茄钟</span>
           </div>
         </div>
 
@@ -348,12 +587,68 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             统计
           </button>
         </nav>
+
+        <div className="window-controls" aria-label="窗口控制">
+          <button
+            type="button"
+            className="win-ctrl-btn"
+            title={effectiveDark ? "切换为浅色模式" : "切换为深色模式"}
+            aria-label={effectiveDark ? "切换为浅色模式" : "切换为深色模式"}
+            onClick={handleToggleDarkQuick}
+          >
+            {effectiveDark ? (
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="3" />
+                <path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" />
+              </svg>
+            ) : (
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z" />
+              </svg>
+            )}
+          </button>
+          <span className="win-ctrl-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="win-ctrl-btn"
+            title="最小化"
+            aria-label="最小化"
+            onClick={() => void SettingsMinimize().catch(() => {})}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M2.2 6h7.6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="win-ctrl-btn"
+            title="最大化 / 还原"
+            aria-label="最大化或还原"
+            onClick={() => void SettingsToggleMaximize().catch(() => {})}
+          >
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true">
+              <rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="win-ctrl-btn is-close"
+            title="关闭窗口"
+            aria-label="关闭窗口"
+            onClick={() => void SettingsClose().catch(() => {})}
+          >
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" aria-hidden="true">
+              <path d="M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8" />
+            </svg>
+          </button>
+        </div>
       </header>
 
-      <main className="settings-content">
+      <div className="settings-scroll">
+        <main className="settings-content">
         {tab === "settings" ? (
           <>
-            {/* Timer Durations */}
+            {/* Timer Durations & Mode Presets */}
             <section className="settings-card">
               <div className="card-header">
                 <h2 className="card-title">
@@ -362,10 +657,58 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </h2>
                 <span className="card-hint">修改即时保存生效</span>
               </div>
+
+              {/* Mode Switcher */}
+              <div className="mode-bar">
+                <div className="mode-segment" role="group" aria-label="计时模式">
+                  <button
+                    type="button"
+                    className={`mode-seg-btn${!isStopwatchMode ? " is-active" : ""}`}
+                    onClick={() => patchSettings({ timerMode: "countdown" })}
+                  >
+                    经典倒计时
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-seg-btn${isStopwatchMode ? " is-active" : ""}`}
+                    onClick={() => patchSettings({ timerMode: "stopwatch" })}
+                  >
+                    心流正计时
+                  </button>
+                </div>
+                <span className="mode-hint">
+                  {isStopwatchMode
+                    ? "从 00:00 向上计时，随时点「完成」结算并进入休息倒计时"
+                    : "按下方预设或自定义时长倒数，自动串联短休与长休"}
+                </span>
+              </div>
+
+              {/* Quick Rhythm Presets */}
+              <div className="preset-row">
+                {RHYTHM_PRESETS.map((preset) => {
+                  const isMatched =
+                    !isStopwatchMode &&
+                    settings.focusMinutes === preset.focusMinutes &&
+                    settings.shortBreakMinutes === preset.shortBreakMinutes &&
+                    settings.longBreakMinutes === preset.longBreakMinutes;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={`preset-btn${isMatched ? " is-active" : ""}`}
+                      onClick={() => handleApplyPreset(preset)}
+                    >
+                      <span className="preset-label">{preset.label}</span>
+                      <span className="preset-sub">{preset.sub}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="duration-grid">
                 <NumberStepper
                   label="专注时长"
-                  unit="分钟 / 轮"
+                  unit={isStopwatchMode ? "分钟 / 进度环周期" : "分钟 / 轮"}
                   value={settings.focusMinutes}
                   min={1}
                   max={180}
@@ -395,6 +738,212 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   max={12}
                   onChange={(v) => patchSettings({ roundsBeforeLongBreak: v })}
                 />
+              </div>
+            </section>
+
+            {/* Focus Tags */}
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot is-cyan" />
+                  专注标签
+                </h2>
+                <span className="card-hint">
+                  {activeTag ? `当前：#${activeTag}` : "当前未选择标签"}
+                </span>
+              </div>
+
+              <div className="tag-chip-list">
+                <button
+                  type="button"
+                  className={`tag-chip${!activeTag ? " is-active" : ""}`}
+                  onClick={() => patchSettings({ activeTag: "" })}
+                >
+                  无标签
+                </button>
+                {tags.map((tag) => (
+                  <div
+                    key={tag}
+                    className={`tag-chip-group${activeTag === tag ? " is-active" : ""}`}
+                  >
+                    <button
+                      type="button"
+                      className="tag-chip-select"
+                      onClick={() => patchSettings({ activeTag: tag })}
+                    >
+                      #{tag}
+                    </button>
+                    <button
+                      type="button"
+                      className="tag-chip-remove"
+                      aria-label={`删除标签 ${tag}`}
+                      title="删除标签"
+                      onClick={() => handleRemoveTag(tag)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <form
+                className="tag-add-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleAddTag();
+                }}
+              >
+                <input
+                  type="text"
+                  className="tag-add-input"
+                  maxLength={20}
+                  placeholder="输入新标签（如：写论文、复习、画画）…"
+                  value={newTagInput}
+                  onChange={(e) => setNewTagInput(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!newTagInput.trim()}
+                >
+                  添加并选中
+                </button>
+              </form>
+            </section>
+
+            {/* Ambient White-Noise Mixer */}
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot" />
+                  环境白噪音混音器
+                </h2>
+                <span className="card-hint">
+                  {!ambient.enabled
+                    ? "已关闭"
+                    : ambient.followFocus && state.timer.state !== "focus"
+                      ? "专注时自动淡入"
+                      : "实时混音播放中"}
+                </span>
+              </div>
+
+              <div className="setting-list">
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">启用环境白噪音</span>
+                    <span className="setting-desc">零依赖无缝合成，多轨自由叠加营造沉浸氛围</span>
+                  </div>
+                  <Switch
+                    label="启用环境白噪音"
+                    checked={ambient.enabled}
+                    onChange={(v) => {
+                      const hasAny = Object.values(ambient.tracks).some((val) => val > 0.005);
+                      patchAmbient({
+                        enabled: v,
+                        master: v && ambient.master <= 0.01 ? 0.55 : ambient.master,
+                        tracks: v && !hasAny ? { ...ambient.tracks, rain: 0.65 } : ambient.tracks,
+                      });
+                    }}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">仅专注时自动播放</span>
+                    <span className="setting-desc">开始专注自动平滑淡入，进入休息或暂停自动淡出</span>
+                  </div>
+                  <Switch
+                    label="仅专注时自动播放"
+                    checked={ambient.followFocus}
+                    onChange={(v) => patchAmbient({ followFocus: v })}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">主音量</span>
+                    <span className="setting-desc">统一控制全部环境音轨道的输出响度</span>
+                  </div>
+                  <div className="inline-controls">
+                    <input
+                      type="range"
+                      className="volume-slider"
+                      aria-label="白噪音主音量"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(clamp(ambient.master, 0, 1) * 100)}
+                      onChange={(e) => patchAmbient({ master: Number(e.target.value) / 100 })}
+                    />
+                    <span className="volume-value tabular-nums">
+                      {Math.round(clamp(ambient.master, 0, 1) * 100)}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Scene Presets */}
+              <div className="preset-row ambient-preset-row">
+                {AMBIENT_PRESETS.map((preset) => {
+                  const matched =
+                    ambient.enabled &&
+                    AMBIENT_TRACK_META.every(
+                      (m) => Math.abs((ambient.tracks[m.id] ?? 0) - (preset.tracks[m.id] ?? 0)) < 0.03,
+                    );
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={`preset-btn${matched ? " is-active" : ""}`}
+                      onClick={() => handleApplyAmbientPreset(preset)}
+                    >
+                      <span className="preset-label">{preset.label}</span>
+                      <span className="preset-sub">{preset.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 5 Independent Tracks */}
+              <div className="ambient-tracks">
+                {AMBIENT_TRACK_META.map((track) => {
+                  const vol = clamp(ambient.tracks[track.id] ?? 0, 0, 1);
+                  const pct = Math.round(vol * 100);
+                  const isActive = pct > 0;
+                  return (
+                    <div
+                      key={track.id}
+                      className={`ambient-track-row${isActive ? " is-active" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        className={`ambient-track-toggle${isActive ? " is-on" : ""}`}
+                        title={isActive ? `静音 ${track.label}` : `开启 ${track.label}`}
+                        aria-label={isActive ? `静音 ${track.label}` : `开启 ${track.label}`}
+                        onClick={() => handleToggleTrackQuick(track.id)}
+                      >
+                        <span className="ambient-track-dot" />
+                      </button>
+                      <div className="ambient-track-info">
+                        <span className="ambient-track-name">{track.label}</span>
+                        <span className="ambient-track-desc">{track.desc}</span>
+                      </div>
+                      <input
+                        type="range"
+                        className="ambient-track-slider"
+                        aria-label={`${track.label}音量`}
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={pct}
+                        onChange={(e) =>
+                          handleTrackVolumeChange(track.id, Number(e.target.value) / 100)
+                        }
+                      />
+                      <span className="ambient-track-val tabular-nums">{pct}%</span>
+                    </div>
+                  );
+                })}
               </div>
             </section>
 
@@ -452,6 +1001,31 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </h2>
               </div>
               <div className="setting-list">
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">界面外观</span>
+                    <span className="setting-desc">切换设置与统计窗口的深浅色主题</span>
+                  </div>
+                  <div className="mode-segment" role="group" aria-label="界面外观">
+                    {(
+                      [
+                        { value: "system", label: "跟随系统" },
+                        { value: "light", label: "浅色" },
+                        { value: "dark", label: "深色" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`mode-seg-btn${appearance === opt.value ? " is-active" : ""}`}
+                        onClick={() => patchSettings({ appearance: opt.value })}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">启用提示音</span>
@@ -540,6 +1114,68 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
           </>
         ) : (
           <>
+            {/* Companion Bond & Streak Hero Card */}
+            <section className="settings-card bond-card">
+              <div className="bond-grid">
+                <div className="bond-main">
+                  <div className="bond-title-row">
+                    <span className="bond-level-badge tabular-nums">Lv.{bond.level}</span>
+                    <div className="bond-title-text">
+                      <span className="bond-name">{bond.title}</span>
+                      <span className="bond-sub">
+                        累计专注 {formatDurationZh(bond.totalFocusSec)} · 共 {bond.totalRounds} 轮
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="bond-progress-block">
+                    <div className="bond-progress-meta tabular-nums">
+                      <span>羁绊值 {bond.points}</span>
+                      <span>
+                        {isMaxBond
+                          ? "已达满级 · 全部专属台词已解锁"
+                          : `距离 Lv.${bond.level + 1} 还差 ${Math.max(0, bond.nextLevelPts - bond.points)} 点`}
+                      </span>
+                    </div>
+                    <div className="bond-progress-track">
+                      <div className="bond-progress-fill" style={{ width: `${bondProgressPct}%` }} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bond-streak-box">
+                  <div className="bond-streak-top">
+                    <span className="bond-streak-label">连续专注</span>
+                    <span className={`badge ${bond.activeToday ? "badge-done" : "badge-incomplete"}`}>
+                      {bond.activeToday ? "今日已打卡" : "今日待打卡"}
+                    </span>
+                  </div>
+                  <div className="bond-streak-val tabular-nums">
+                    {bond.currentStreak}
+                    <span className="bond-streak-unit">天</span>
+                  </div>
+                  <span className="bond-streak-best tabular-nums">
+                    历史最长 {bond.longestStreak} 天
+                  </span>
+                </div>
+              </div>
+
+              <div className="bond-unlocks">
+                <span className="bond-unlock-pill is-unlocked">全时段问候（早/午/晚/深夜）</span>
+                {[2, 3, 4, 5].map((lv) => {
+                  const unlocked = bond.level >= lv;
+                  return (
+                    <span
+                      key={lv}
+                      className={`bond-unlock-pill${unlocked ? " is-unlocked" : ""}`}
+                    >
+                      {unlocked ? `Lv.${lv} 彩蛋台词` : `Lv.${lv} 未解锁`}
+                    </span>
+                  );
+                })}
+              </div>
+            </section>
+
             {/* Summary Metric Cards */}
             <section className="stats-cards">
               <div className="metric-card">
@@ -603,6 +1239,48 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               )}
             </section>
 
+            {/* Weekly Tag Distribution */}
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot is-cyan" />
+                  近 7 天标签分布
+                </h2>
+                <span className="card-hint">按有效专注时长排序</span>
+              </div>
+              {tagStats.length === 0 ? (
+                <div className="empty-state">近 7 天暂无专注标签数据</div>
+              ) : (
+                <div className="tag-stats-list">
+                  {tagStats.map((item) => {
+                    const ratio =
+                      tagTotalSeconds > 0
+                        ? clamp(Math.round((item.focusSeconds / tagTotalSeconds) * 100), 2, 100)
+                        : 0;
+                    const label = item.tag ? `#${item.tag}` : "未分类";
+                    return (
+                      <div className="tag-stat-row" key={item.tag || "__untagged__"}>
+                        <div className="tag-stat-head">
+                          <span className={`tag-stat-name${!item.tag ? " is-muted" : ""}`}>
+                            {label}
+                          </span>
+                          <span className="tag-stat-meta tabular-nums">
+                            {formatDurationZh(item.focusSeconds)} · {item.completedRounds} 轮（{ratio}%）
+                          </span>
+                        </div>
+                        <div className="tag-stat-track">
+                          <div
+                            className={`tag-stat-fill${!item.tag ? " is-muted" : ""}`}
+                            style={{ width: `${ratio}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
             {/* Recent Records Table */}
             <section className="settings-card">
               <div className="card-header">
@@ -628,34 +1306,53 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <thead>
                       <tr>
                         <th>阶段</th>
+                        <th>标签</th>
                         <th>开始时间</th>
                         <th>实际 / 计划</th>
                         <th>状态</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {recentRecords.map((rec) => (
-                        <tr key={rec.id}>
-                          <td>
-                            <span
-                              className={`badge ${rec.phase === "focus" ? "badge-focus" : "badge-break"}`}
-                            >
-                              {phaseLabelZh(rec.phase)}
-                            </span>
-                          </td>
-                          <td className="tabular-nums">{formatDateTimeShort(rec.startedAt)}</td>
-                          <td className="tabular-nums">
-                            {formatDurationZh(rec.actualSeconds)} / {formatDurationZh(rec.plannedSeconds)}
-                          </td>
-                          <td>
-                            <span
-                              className={`badge ${rec.completed ? "badge-done" : "badge-incomplete"}`}
-                            >
-                              {rec.completed ? "已完成" : "未完成"}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
+                      {recentRecords.map((rec) => {
+                        const isFlow = rec.mode === "stopwatch";
+                        return (
+                          <tr key={rec.id}>
+                            <td>
+                              <span
+                                className={`badge ${
+                                  rec.phase !== "focus"
+                                    ? "badge-break"
+                                    : isFlow
+                                      ? "badge-flow"
+                                      : "badge-focus"
+                                }`}
+                              >
+                                {phaseLabelZh(rec.phase, rec.mode)}
+                              </span>
+                            </td>
+                            <td>
+                              {rec.tag ? (
+                                <span className="badge badge-tag">#{rec.tag}</span>
+                              ) : (
+                                <span className="table-muted">-</span>
+                              )}
+                            </td>
+                            <td className="tabular-nums">{formatDateTimeShort(rec.startedAt)}</td>
+                            <td className="tabular-nums">
+                              {isFlow
+                                ? `${formatDurationZh(rec.actualSeconds)}（心流）`
+                                : `${formatDurationZh(rec.actualSeconds)} / ${formatDurationZh(rec.plannedSeconds)}`}
+                            </td>
+                            <td>
+                              <span
+                                className={`badge ${rec.completed ? "badge-done" : "badge-incomplete"}`}
+                              >
+                                {rec.completed ? "已完成" : "未完成"}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -663,7 +1360,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             </section>
           </>
         )}
-      </main>
+        </main>
+      </div>
 
       {toast && (
         <div className={`toast-banner${toast.isError ? " is-error" : ""}`} role="status">

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -20,26 +21,89 @@ const (
 	PhaseShortBreak = "shortBreak"
 	PhaseLongBreak  = "longBreak"
 
+	TimerModeCountdown = "countdown"
+	TimerModeStopwatch = "stopwatch"
+
+	AppearanceSystem = "system"
+	AppearanceLight  = "light"
+	AppearanceDark   = "dark"
+
+	maxTagLength = 20
+	maxTagCount  = 16
+
 	settingsFileName    = "settings.json"
 	recordsFileName     = "records.json"
 	windowStateFileName = "window_state.json"
 )
 
+var allowedAmbientTracks = []string{"rain", "fireplace", "wind", "cafe", "pink"}
+
+// AmbientSettings holds multi-track ambient white-noise mixer preferences.
+type AmbientSettings struct {
+	Enabled     bool               `json:"enabled"`
+	FollowFocus bool               `json:"followFocus"`
+	Master      float64            `json:"master"`
+	Tracks      map[string]float64 `json:"tracks"`
+}
+
+// DefaultAmbientSettings returns default mixer settings (gentle rain ready to toggle on).
+func DefaultAmbientSettings() AmbientSettings {
+	return AmbientSettings{
+		Enabled:     false,
+		FollowFocus: true,
+		Master:      0.55,
+		Tracks: map[string]float64{
+			"rain":      0.65,
+			"fireplace": 0,
+			"wind":      0,
+			"cafe":      0,
+			"pink":      0,
+		},
+	}
+}
+
+func normalizeAmbientSettings(a AmbientSettings) AmbientSettings {
+	if a.Master < 0 {
+		a.Master = 0
+	}
+	if a.Master > 1 {
+		a.Master = 1
+	}
+	tracks := make(map[string]float64, len(allowedAmbientTracks))
+	for _, key := range allowedAmbientTracks {
+		v := a.Tracks[key]
+		if v < 0 {
+			v = 0
+		}
+		if v > 1 {
+			v = 1
+		}
+		tracks[key] = v
+	}
+	a.Tracks = tracks
+	return a
+}
+
 // Settings holds persisted user preferences.
 type Settings struct {
-	FocusMinutes          int     `json:"focusMinutes"`
-	ShortBreakMinutes     int     `json:"shortBreakMinutes"`
-	LongBreakMinutes      int     `json:"longBreakMinutes"`
-	RoundsBeforeLongBreak int     `json:"roundsBeforeLongBreak"`
-	AutoStartBreak        bool    `json:"autoStartBreak"`
-	AutoStartFocus        bool    `json:"autoStartFocus"`
-	SoundEnabled          bool    `json:"soundEnabled"`
-	SoundVolume           float64 `json:"soundVolume"`
-	ActiveTheme           string  `json:"activeTheme"`
-	OpenAtLogin           bool    `json:"openAtLogin"`
-	HotkeyToggle          string  `json:"hotkeyToggle"`
-	HotkeyVisibility      string  `json:"hotkeyVisibility"`
-	HotkeyClickThrough    string  `json:"hotkeyClickThrough"`
+	FocusMinutes          int             `json:"focusMinutes"`
+	ShortBreakMinutes     int             `json:"shortBreakMinutes"`
+	LongBreakMinutes      int             `json:"longBreakMinutes"`
+	RoundsBeforeLongBreak int             `json:"roundsBeforeLongBreak"`
+	AutoStartBreak        bool            `json:"autoStartBreak"`
+	AutoStartFocus        bool            `json:"autoStartFocus"`
+	SoundEnabled          bool            `json:"soundEnabled"`
+	SoundVolume           float64         `json:"soundVolume"`
+	ActiveTheme           string          `json:"activeTheme"`
+	OpenAtLogin           bool            `json:"openAtLogin"`
+	HotkeyToggle          string          `json:"hotkeyToggle"`
+	HotkeyVisibility      string          `json:"hotkeyVisibility"`
+	HotkeyClickThrough    string          `json:"hotkeyClickThrough"`
+	TimerMode             string          `json:"timerMode"`
+	Tags                  []string        `json:"tags"`
+	ActiveTag             string          `json:"activeTag"`
+	Appearance            string          `json:"appearance"`
+	Ambient               AmbientSettings `json:"ambient"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -58,6 +122,63 @@ func DefaultSettings() Settings {
 		HotkeyToggle:          "Ctrl+Alt+P",
 		HotkeyVisibility:      "Ctrl+Alt+H",
 		HotkeyClickThrough:    "Ctrl+Alt+T",
+		TimerMode:             TimerModeCountdown,
+		Tags:                  []string{"工作", "学习", "编码", "阅读"},
+		ActiveTag:             "",
+		Appearance:            AppearanceSystem,
+		Ambient:               DefaultAmbientSettings(),
+	}
+}
+
+// NormalizeTag trims whitespace and clamps a tag to maxTagLength runes.
+func NormalizeTag(raw string) string {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return ""
+	}
+	runes := []rune(t)
+	if len(runes) > maxTagLength {
+		t = strings.TrimSpace(string(runes[:maxTagLength]))
+	}
+	return t
+}
+
+func normalizeTags(tags []string) []string {
+	if len(tags) == 0 {
+		return []string{}
+	}
+	seen := make(map[string]struct{}, len(tags))
+	out := make([]string, 0, len(tags))
+	for _, raw := range tags {
+		t := NormalizeTag(raw)
+		if t == "" {
+			continue
+		}
+		if _, dup := seen[t]; dup {
+			continue
+		}
+		seen[t] = struct{}{}
+		out = append(out, t)
+		if len(out) >= maxTagCount {
+			break
+		}
+	}
+	return out
+}
+
+func normalizeTimerMode(mode string) string {
+	if mode == TimerModeStopwatch {
+		return TimerModeStopwatch
+	}
+	return TimerModeCountdown
+}
+
+func normalizeAppearance(mode string) string {
+	switch mode {
+	case AppearanceLight, AppearanceDark:
+		return mode
+	default:
+		return AppearanceSystem
 	}
 }
 
@@ -96,6 +217,11 @@ func normalizeSettings(s Settings) Settings {
 	if s.ActiveTheme == "" {
 		s.ActiveTheme = def.ActiveTheme
 	}
+	s.TimerMode = normalizeTimerMode(s.TimerMode)
+	s.Tags = normalizeTags(s.Tags)
+	s.ActiveTag = NormalizeTag(s.ActiveTag)
+	s.Appearance = normalizeAppearance(s.Appearance)
+	s.Ambient = normalizeAmbientSettings(s.Ambient)
 	return s
 }
 
@@ -108,6 +234,8 @@ type Record struct {
 	PlannedSeconds int       `json:"plannedSeconds"`
 	ActualSeconds  int       `json:"actualSeconds"`
 	Completed      bool      `json:"completed"`
+	Mode           string    `json:"mode,omitempty"`
+	Tag            string    `json:"tag,omitempty"`
 }
 
 // DaySummary aggregates focus statistics for a single local calendar day.
@@ -118,10 +246,33 @@ type DaySummary struct {
 	TotalRecords    int    `json:"totalRecords"`
 }
 
-// StatsSummary bundles today's summary, the last 7 days, and recent records.
+// TagSummary aggregates focus statistics for a single tag.
+type TagSummary struct {
+	Tag             string `json:"tag"`
+	CompletedRounds int    `json:"completedRounds"`
+	FocusSeconds    int    `json:"focusSeconds"`
+}
+
+// BondSummary captures companion bond progression and consecutive focus streaks derived from records.
+type BondSummary struct {
+	Level           int    `json:"level"`
+	Title           string `json:"title"`
+	Points          int    `json:"points"`
+	CurrentLevelPts int    `json:"currentLevelPts"`
+	NextLevelPts    int    `json:"nextLevelPts"`
+	TotalFocusSec   int    `json:"totalFocusSec"`
+	TotalRounds     int    `json:"totalRounds"`
+	CurrentStreak   int    `json:"currentStreak"`
+	LongestStreak   int    `json:"longestStreak"`
+	ActiveToday     bool   `json:"activeToday"`
+}
+
+// StatsSummary bundles today's summary, the last 7 days, tag breakdown, bond progression, and recent records.
 type StatsSummary struct {
 	Today  DaySummary   `json:"today"`
 	Week   []DaySummary `json:"week"`
+	Tags   []TagSummary `json:"tags"`
+	Bond   BondSummary  `json:"bond"`
 	Recent []Record     `json:"recent"`
 }
 
@@ -329,6 +480,8 @@ func (s *Store) Stats(now time.Time, recentLimit int) (StatsSummary, error) {
 	}
 	week := SummarizeWeek(records, now)
 	today := week[len(week)-1]
+	tags := SummarizeWeekTags(records, now)
+	bond := SummarizeBond(records, now)
 
 	sorted := make([]Record, len(records))
 	copy(sorted, records)
@@ -342,8 +495,19 @@ func (s *Store) Stats(now time.Time, recentLimit int) (StatsSummary, error) {
 	return StatsSummary{
 		Today:  today,
 		Week:   week,
+		Tags:   tags,
+		Bond:   bond,
 		Recent: sorted,
 	}, nil
+}
+
+// BondSummary computes companion bond progression and focus streaks from all persisted records.
+func (s *Store) BondSummary(now time.Time) (BondSummary, error) {
+	records, err := s.LoadRecords()
+	if err != nil {
+		return SummarizeBond(nil, now), err
+	}
+	return SummarizeBond(records, now), nil
 }
 
 // SummarizeDay computes a DaySummary for the local calendar date of day.
@@ -405,6 +569,186 @@ func SummarizeWeek(records []Record, now time.Time) []DaySummary {
 	return out
 }
 
+// SummarizeWeekTags aggregates focus records over the last 7 calendar days by tag (descending by FocusSeconds).
+func SummarizeWeekTags(records []Record, now time.Time) []TagSummary {
+	loc := now.Location()
+	endDate := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
+	validDates := make(map[string]struct{}, 7)
+	for i := 0; i < 7; i++ {
+		d := endDate.AddDate(0, 0, i-6)
+		validDates[d.Format("2006-01-02")] = struct{}{}
+	}
+
+	byTag := make(map[string]*TagSummary)
+	for _, r := range records {
+		if r.Phase != PhaseFocus || r.ActualSeconds <= 0 {
+			continue
+		}
+		t := r.EndedAt
+		if t.IsZero() {
+			t = r.StartedAt
+		}
+		key := t.In(loc).Format("2006-01-02")
+		if _, ok := validDates[key]; !ok {
+			continue
+		}
+		tag := NormalizeTag(r.Tag)
+		entry, exists := byTag[tag]
+		if !exists {
+			entry = &TagSummary{Tag: tag}
+			byTag[tag] = entry
+		}
+		entry.FocusSeconds += r.ActualSeconds
+		if r.Completed {
+			entry.CompletedRounds++
+		}
+	}
+
+	if len(byTag) == 0 {
+		return []TagSummary{}
+	}
+	out := make([]TagSummary, 0, len(byTag))
+	for _, entry := range byTag {
+		out = append(out, *entry)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].FocusSeconds != out[j].FocusSeconds {
+			return out[i].FocusSeconds > out[j].FocusSeconds
+		}
+		if out[i].CompletedRounds != out[j].CompletedRounds {
+			return out[i].CompletedRounds > out[j].CompletedRounds
+		}
+		if out[i].Tag == "" {
+			return false
+		}
+		if out[j].Tag == "" {
+			return true
+		}
+		return out[i].Tag < out[j].Tag
+	})
+	return out
+}
+
+type bondTier struct {
+	level  int
+	minPts int
+	title  string
+}
+
+var bondTiers = []bondTier{
+	{level: 1, minPts: 0, title: "初次见面"},
+	{level: 2, minPts: 60, title: "默契搭档"},
+	{level: 3, minPts: 240, title: "贴心女仆"},
+	{level: 4, minPts: 720, title: "灵魂拍档"},
+	{level: 5, minPts: 1800, title: "心有灵犀"},
+}
+
+// SummarizeBond derives bond level, points, and consecutive focus-day streaks from all focus records.
+func SummarizeBond(records []Record, now time.Time) BondSummary {
+	loc := now.Location()
+	todayDate := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
+	todayKey := todayDate.Format("2006-01-02")
+	yesterdayKey := todayDate.AddDate(0, 0, -1).Format("2006-01-02")
+
+	var totalFocusSec int
+	var totalRounds int
+	activeDays := make(map[string]struct{})
+
+	for _, r := range records {
+		if r.Phase != PhaseFocus || r.ActualSeconds <= 0 {
+			continue
+		}
+		totalFocusSec += r.ActualSeconds
+		if r.Completed {
+			totalRounds++
+		}
+		if r.ActualSeconds >= 60 {
+			t := r.EndedAt
+			if t.IsZero() {
+				t = r.StartedAt
+			}
+			activeDays[t.In(loc).Format("2006-01-02")] = struct{}{}
+		}
+	}
+
+	points := totalFocusSec/60 + totalRounds*5
+
+	tierIdx := 0
+	for i := range bondTiers {
+		if points >= bondTiers[i].minPts {
+			tierIdx = i
+		}
+	}
+	curTier := bondTiers[tierIdx]
+	nextPts := points
+	if tierIdx+1 < len(bondTiers) {
+		nextPts = bondTiers[tierIdx+1].minPts
+	}
+
+	_, activeToday := activeDays[todayKey]
+	_, activeYesterday := activeDays[yesterdayKey]
+
+	// Compute current streak (forgiving: keeps streak alive through today if yesterday was active).
+	currentStreak := 0
+	if activeToday || activeYesterday {
+		cursor := todayDate
+		if !activeToday {
+			cursor = todayDate.AddDate(0, 0, -1)
+		}
+		for {
+			if _, ok := activeDays[cursor.Format("2006-01-02")]; !ok {
+				break
+			}
+			currentStreak++
+			cursor = cursor.AddDate(0, 0, -1)
+		}
+	}
+
+	// Compute longest historical streak across sorted unique active dates.
+	longestStreak := 0
+	if len(activeDays) > 0 {
+		dates := make([]time.Time, 0, len(activeDays))
+		for key := range activeDays {
+			if parsed, err := time.ParseInLocation("2006-01-02", key, loc); err == nil {
+				dates = append(dates, parsed)
+			}
+		}
+		sort.Slice(dates, func(i, j int) bool { return dates[i].Before(dates[j]) })
+		run := 0
+		for i, d := range dates {
+			if i == 0 {
+				run = 1
+			} else {
+				prevNext := dates[i-1].AddDate(0, 0, 1)
+				if prevNext.Year() == d.Year() && prevNext.Month() == d.Month() && prevNext.Day() == d.Day() {
+					run++
+				} else {
+					run = 1
+				}
+			}
+			if run > longestStreak {
+				longestStreak = run
+			}
+		}
+	}
+	if currentStreak > longestStreak {
+		longestStreak = currentStreak
+	}
+
+	return BondSummary{
+		Level:           curTier.level,
+		Title:           curTier.title,
+		Points:          points,
+		CurrentLevelPts: curTier.minPts,
+		NextLevelPts:    nextPts,
+		TotalFocusSec:   totalFocusSec,
+		TotalRounds:     totalRounds,
+		CurrentStreak:   currentStreak,
+		LongestStreak:   longestStreak,
+		ActiveToday:     activeToday,
+	}
+}
+
 // ExportCSV writes all records in UTF-8 (with BOM for Excel compatibility) to w.
 func (s *Store) ExportCSV(w io.Writer) error {
 	records, err := s.LoadRecords()
@@ -445,10 +789,16 @@ func WriteRecordsCSV(w io.Writer, records []Record) error {
 		"planned_seconds",
 		"actual_seconds",
 		"completed",
+		"mode",
+		"tag",
 	}); err != nil {
 		return err
 	}
 	for _, r := range records {
+		mode := r.Mode
+		if mode == "" {
+			mode = TimerModeCountdown
+		}
 		if err := cw.Write([]string{
 			r.ID,
 			r.StartedAt.Format(time.RFC3339),
@@ -457,6 +807,8 @@ func WriteRecordsCSV(w io.Writer, records []Record) error {
 			strconv.Itoa(r.PlannedSeconds),
 			strconv.Itoa(r.ActualSeconds),
 			strconv.FormatBool(r.Completed),
+			mode,
+			r.Tag,
 		}); err != nil {
 			return err
 		}

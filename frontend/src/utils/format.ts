@@ -1,7 +1,13 @@
-import type { Phase } from "../types";
+import type { Phase, TimerMode } from "../types";
 
 export function formatMMSS(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
+  if (safe >= 3600) {
+    const h = Math.floor(safe / 3600);
+    const m = Math.floor((safe % 3600) / 60);
+    const s = safe % 60;
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
   const m = Math.floor(safe / 60);
   const s = safe % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
@@ -44,10 +50,10 @@ export function formatWeekdayZh(dateStr: string): string {
   return map[d.getDay()] ?? dateStr;
 }
 
-export function phaseLabelZh(phase: Phase): string {
+export function phaseLabelZh(phase: Phase, mode?: TimerMode): string {
   switch (phase) {
     case "focus":
-      return "专注";
+      return mode === "stopwatch" ? "心流" : "专注";
     case "shortBreak":
       return "短休";
     case "longBreak":

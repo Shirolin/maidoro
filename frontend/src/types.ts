@@ -1,5 +1,18 @@
 export type Phase = "focus" | "shortBreak" | "longBreak";
 
+export type TimerMode = "countdown" | "stopwatch";
+
+export type AppearanceMode = "system" | "light" | "dark";
+
+export type AmbientTrackId = "rain" | "fireplace" | "wind" | "cafe" | "pink";
+
+export interface AmbientSettings {
+  enabled: boolean;
+  followFocus: boolean;
+  master: number;
+  tracks: Record<AmbientTrackId, number>;
+}
+
 export type TimerStatus = "idle" | "focus" | "shortBreak" | "longBreak" | "paused";
 
 export type PetVisualState =
@@ -18,6 +31,8 @@ export interface TimerState {
   state: TimerStatus;
   phase: Phase;
   nextPhase: Phase;
+  mode: TimerMode;
+  activeTag?: string;
   remainingSeconds: number;
   totalSeconds: number;
   elapsedSeconds: number;
@@ -41,6 +56,11 @@ export interface Settings {
   hotkeyToggle: string;
   hotkeyVisibility: string;
   hotkeyClickThrough: string;
+  timerMode: TimerMode;
+  tags: string[];
+  activeTag: string;
+  appearance: AppearanceMode;
+  ambient: AmbientSettings;
 }
 
 export type SettingsPatch = Partial<Settings>;
@@ -149,11 +169,34 @@ export interface RecordItem {
   plannedSeconds: number;
   actualSeconds: number;
   completed: boolean;
+  mode?: TimerMode;
+  tag?: string;
+}
+
+export interface TagStat {
+  tag: string;
+  completedRounds: number;
+  focusSeconds: number;
+}
+
+export interface BondSummary {
+  level: number;
+  title: string;
+  points: number;
+  currentLevelPts: number;
+  nextLevelPts: number;
+  totalFocusSec: number;
+  totalRounds: number;
+  currentStreak: number;
+  longestStreak: number;
+  activeToday: boolean;
 }
 
 export interface StatsSummary {
   today: DailyStat;
   week: DailyStat[];
+  tags?: TagStat[];
+  bond?: BondSummary;
   recent: RecordItem[];
 }
 
@@ -202,6 +245,7 @@ export interface AppStatePayload {
   dialogue?: DialogueEvent | null;
   sound?: SoundEvent | null;
   themeVersion: number;
+  effectiveDark?: boolean;
 }
 
 export interface MyGoRuntime {

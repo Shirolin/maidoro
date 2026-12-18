@@ -9,8 +9,10 @@ import type {
   RecordItem,
   Settings,
   SettingsPatch,
+  TagStat,
   ThemeManifest,
   ThemeSummary,
+  TimerMode,
 } from "./types";
 import { clamp } from "./utils/format";
 
@@ -197,6 +199,8 @@ function createMockRecords(): RecordItem[] {
       plannedSeconds: 1500,
       actualSeconds: 1500,
       completed: true,
+      mode: "countdown",
+      tag: "编码",
     },
     {
       id: "mock-2",
@@ -206,6 +210,7 @@ function createMockRecords(): RecordItem[] {
       plannedSeconds: 300,
       actualSeconds: 300,
       completed: true,
+      mode: "countdown",
     },
     {
       id: "mock-3",
@@ -215,17 +220,34 @@ function createMockRecords(): RecordItem[] {
       plannedSeconds: 1500,
       actualSeconds: 780,
       completed: false,
+      mode: "countdown",
+      tag: "阅读",
     },
     {
       id: "mock-4",
-      startedAt: new Date(now - 30 * 60_000).toISOString(),
+      startedAt: new Date(now - 38 * 60_000).toISOString(),
       endedAt: new Date(now - 5 * 60_000).toISOString(),
       phase: "focus",
-      plannedSeconds: 1500,
-      actualSeconds: 1500,
+      plannedSeconds: 0,
+      actualSeconds: 1980,
       completed: true,
+      mode: "stopwatch",
+      tag: "编码",
     },
   ];
+}
+
+function computeMockTagStats(records: RecordItem[]): TagStat[] {
+  const map = new Map<string, TagStat>();
+  for (const r of records) {
+    if (r.phase !== "focus" || r.actualSeconds <= 0) continue;
+    const tag = (r.tag || "").trim();
+    const cur = map.get(tag) ?? { tag, completedRounds: 0, focusSeconds: 0 };
+    cur.focusSeconds += r.actualSeconds;
+    if (r.completed) cur.completedRounds += 1;
+    map.set(tag, cur);
+  }
+  return Array.from(map.values()).sort((a, b) => b.focusSeconds - a.focusSeconds);
 }
 
 const MOCK_DIALOGUES: Record<string, string[]> = {
@@ -263,16 +285,35 @@ class MockBackend {
       hotkeyToggle: "Ctrl+Alt+P",
       hotkeyVisibility: "Ctrl+Alt+H",
       hotkeyClickThrough: "Ctrl+Alt+T",
+      timerMode: "countdown",
+      tags: ["工作", "学习", "编码", "阅读"],
+      activeTag: "编码",
+      appearance: "system",
+      ambient: {
+        enabled: false,
+        followFocus: true,
+        master: 0.55,
+        tracks: {
+          rain: 0.65,
+          fireplace: 0,
+          wind: 0,
+          cafe: 0,
+          pink: 0,
+        },
+      },
     };
 
     const weekly = createMockWeekly();
     const today = weekly[weekly.length - 1];
+    const mockRecords = createMockRecords();
 
     this.state = {
       timer: {
         state: "idle",
         phase: "focus",
         nextPhase: "focus",
+        mode: settings.timerMode,
+        activeTag: settings.activeTag,
         remainingSeconds: settings.focusMinutes * 60,
         totalSeconds: settings.focusMinutes * 60,
         elapsedSeconds: 0,
@@ -296,7 +337,20 @@ class MockBackend {
       stats: {
         today: { ...today },
         week: weekly,
-        recent: createMockRecords(),
+        tags: computeMockTagStats(mockRecords),
+        bond: {
+          level: 2,
+          title: "默契搭档",
+          points: 145,
+          currentLevelPts: 60,
+          nextLevelPts: 240,
+          totalFocusSec: 7200,
+          totalRounds: 5,
+          currentStreak: 4,
+          longestStreak: 7,
+          activeToday: true,
+        },
+        recent: mockRecords,
       },
       dialogue: {
         id: "init-1",
@@ -307,6 +361,12 @@ class MockBackend {
       sound: null,
       themeVersion: 1,
     };
+  }
+
+  private modeForPhase(phase: Phase): TimerMode {
+    return phase === "focus" && this.state.settings.timerMode === "stopwatch"
+      ? "stopwatch"
+      : "countdown";
   }
 
   private phaseSeconds(phase: Phase): number {
@@ -336,6 +396,8 @@ class MockBackend {
       stats: {
         today: { ...this.state.stats.today },
         week: this.state.stats.week.map((w) => ({ ...w })),
+        tags: computeMockTagStats(this.state.stats.recent),
+        bond: this.state.stats.bond ? { ...this.state.stats.bond } : undefined,
         recent: [...this.state.stats.recent],
       },
       dialogue: dialogueTrigger
@@ -370,6 +432,15 @@ class MockBackend {
         this.stopLoop();
         return;
       }
+      if (t.mode === "stopwatch") {
+        t.elapsedSeconds += 1;
+        const cycle = Math.max(60, this.state.settings.focusMinutes * 60);
+        t.progress = (t.elapsedSeconds % cycle) / cycle;
+        t.nearEnd = false;
+        this.emit();
+        return;
+      }
+
       t.remainingSeconds = Math.max(0, t.remainingSeconds - 1);
       t.elapsedSeconds += 1;
       t.progress = t.totalSeconds > 0 ? clamp(t.elapsedSeconds / t.totalSeconds, 0, 1) : 0;
@@ -395,19 +466,24 @@ class MockBackend {
     }
   }
 
-  private completeCurrentRound(): void {
+  private completeCurrentRound(actualOverride?: number): void {
     this.stopLoop();
     const t = this.state.timer;
     const finishedPhase = t.phase;
+    const finishedMode = t.mode;
+    const actualSeconds = actualOverride ?? t.totalSeconds;
+    const plannedSeconds = finishedMode === "stopwatch" ? 0 : t.totalSeconds;
     const now = new Date();
     const rec: RecordItem = {
       id: this.nextId("rec"),
-      startedAt: new Date(now.getTime() - t.totalSeconds * 1000).toISOString(),
+      startedAt: new Date(now.getTime() - actualSeconds * 1000).toISOString(),
       endedAt: now.toISOString(),
       phase: finishedPhase,
-      plannedSeconds: t.totalSeconds,
-      actualSeconds: t.totalSeconds,
+      plannedSeconds,
+      actualSeconds,
       completed: true,
+      mode: finishedMode,
+      tag: finishedPhase === "focus" ? this.state.settings.activeTag || undefined : undefined,
     };
     this.state.stats.recent.unshift(rec);
 
@@ -415,11 +491,11 @@ class MockBackend {
     if (finishedPhase === "focus") {
       t.completedFocusRounds += 1;
       this.state.stats.today.completedRounds += 1;
-      this.state.stats.today.focusSeconds += t.totalSeconds;
+      this.state.stats.today.focusSeconds += actualSeconds;
       const today = this.state.stats.week[this.state.stats.week.length - 1];
       if (today) {
         today.completedRounds += 1;
-        today.focusSeconds += t.totalSeconds;
+        today.focusSeconds += actualSeconds;
       }
       nextPhase =
         t.completedFocusRounds % Math.max(1, this.state.settings.roundsBeforeLongBreak) === 0
@@ -429,8 +505,9 @@ class MockBackend {
 
     t.phase = nextPhase;
     t.nextPhase = nextPhase;
+    t.mode = this.modeForPhase(nextPhase);
     t.state = "idle";
-    t.totalSeconds = this.phaseSeconds(nextPhase);
+    t.totalSeconds = t.mode === "stopwatch" ? 0 : this.phaseSeconds(nextPhase);
     t.remainingSeconds = t.totalSeconds;
     t.elapsedSeconds = 0;
     t.progress = 0;
@@ -466,7 +543,8 @@ class MockBackend {
     t.phase = phase;
     t.state = phase;
     if (isFresh) {
-      t.totalSeconds = this.phaseSeconds(phase);
+      t.mode = this.modeForPhase(phase);
+      t.totalSeconds = t.mode === "stopwatch" ? 0 : this.phaseSeconds(phase);
       t.remainingSeconds = t.totalSeconds;
       t.elapsedSeconds = 0;
       t.progress = 0;
@@ -505,16 +583,19 @@ class MockBackend {
         startedAt: new Date(now.getTime() - t.elapsedSeconds * 1000).toISOString(),
         endedAt: now.toISOString(),
         phase: t.phase,
-        plannedSeconds: t.totalSeconds,
+        plannedSeconds: t.mode === "stopwatch" ? 0 : t.totalSeconds,
         actualSeconds: t.elapsedSeconds,
         completed: false,
+        mode: t.mode,
+        tag: t.phase === "focus" ? this.state.settings.activeTag || undefined : undefined,
       });
     }
     const nextPhase: Phase = t.phase === "focus" ? "shortBreak" : "focus";
     t.phase = nextPhase;
     t.nextPhase = nextPhase;
+    t.mode = this.modeForPhase(nextPhase);
     t.state = "idle";
-    t.totalSeconds = this.phaseSeconds(nextPhase);
+    t.totalSeconds = t.mode === "stopwatch" ? 0 : this.phaseSeconds(nextPhase);
     t.remainingSeconds = t.totalSeconds;
     t.elapsedSeconds = 0;
     t.progress = 0;
@@ -522,11 +603,28 @@ class MockBackend {
     this.emit();
   }
 
+  async timerFinish(): Promise<void> {
+    const t = this.state.timer;
+    if (
+      t.mode !== "stopwatch" ||
+      t.phase !== "focus" ||
+      (t.state !== "focus" && t.state !== "paused")
+    ) {
+      return;
+    }
+    if (t.elapsedSeconds < 60) {
+      await this.timerReset();
+      return;
+    }
+    this.completeCurrentRound(t.elapsedSeconds);
+  }
+
   async timerReset(): Promise<void> {
     this.stopLoop();
     const t = this.state.timer;
     t.state = "idle";
-    t.totalSeconds = this.phaseSeconds(t.phase);
+    t.mode = this.modeForPhase(t.phase);
+    t.totalSeconds = t.mode === "stopwatch" ? 0 : this.phaseSeconds(t.phase);
     t.remainingSeconds = t.totalSeconds;
     t.elapsedSeconds = 0;
     t.progress = 0;
@@ -541,8 +639,11 @@ class MockBackend {
       this.state.themeVersion += 1;
     }
     this.state.timer.roundsBeforeLongBreak = this.state.settings.roundsBeforeLongBreak;
+    this.state.timer.activeTag = this.state.settings.activeTag;
     if (this.state.timer.state === "idle") {
-      const secs = this.phaseSeconds(this.state.timer.phase);
+      this.state.timer.mode = this.modeForPhase(this.state.timer.phase);
+      const secs =
+        this.state.timer.mode === "stopwatch" ? 0 : this.phaseSeconds(this.state.timer.phase);
       this.state.timer.totalSeconds = secs;
       this.state.timer.remainingSeconds = secs;
     }
@@ -648,6 +749,10 @@ export function TimerSkip(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("TimerSkip") : mockBackend.timerSkip();
 }
 
+export function TimerFinish(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("TimerFinish") : mockBackend.timerFinish();
+}
+
 export function TimerReset(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("TimerReset") : mockBackend.timerReset();
 }
@@ -688,6 +793,18 @@ export function OpenSettings(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("OpenSettings") : mockBackend.openSettings();
 }
 
+export function SettingsMinimize(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("SettingsMinimize") : Promise.resolve();
+}
+
+export function SettingsToggleMaximize(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("SettingsToggleMaximize") : Promise.resolve();
+}
+
+export function SettingsClose(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("SettingsClose") : Promise.resolve();
+}
+
 export function OpenThemesDir(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("OpenThemesDir") : mockBackend.openThemesDir();
 }
@@ -725,6 +842,7 @@ export const bridge = {
   TimerPause,
   TimerToggle,
   TimerSkip,
+  TimerFinish,
   TimerReset,
   UpdateSettings,
   MoveWindowBy,
@@ -735,6 +853,9 @@ export const bridge = {
   ToggleMiniMode,
   ToggleClickThrough,
   OpenSettings,
+  SettingsMinimize,
+  SettingsToggleMaximize,
+  SettingsClose,
   OpenThemesDir,
   ImportThemeZip,
   ExportCSV,
