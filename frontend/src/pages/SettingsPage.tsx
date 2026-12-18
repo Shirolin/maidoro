@@ -1253,9 +1253,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               </form>
 
               <div className="active-note-box">
-                <label className="active-note-label" htmlFor="active-focus-note">
-                  当前专注小记（可选，本轮专注结算时自动归档）
-                </label>
+                <div className="active-note-head">
+                  <label className="active-note-label" htmlFor="active-focus-note">
+                    当前专注小记（可选，本轮专注结算时自动归档）
+                  </label>
+                  <span className="active-note-count tabular-nums">
+                    {activeNoteDraft.length}/120
+                  </span>
+                </div>
                 <div className="tag-add-form">
                   <input
                     id="active-focus-note"
@@ -1276,7 +1281,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   {activeNoteDraft.trim() && (
                     <button
                       type="button"
-                      className="btn btn-ghost"
+                      className="btn"
                       onClick={() => {
                         setActiveNoteDraft("");
                         patchSettings({ activeNote: "" });
@@ -1609,11 +1614,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         <button
                           key={item.value}
                           type="button"
-                          className="guard-quick-btn"
+                          className={`guard-quick-btn${exists ? " is-added" : ""}`}
                           disabled={exists}
                           onClick={() => handleAddGuardProcess(item.value)}
                         >
-                          + {item.label}
+                          {exists ? "✓" : "+"} {item.label}
                         </button>
                       );
                     })}
@@ -1622,7 +1627,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="tag-chip-list">
                   {focusGuard.processes.map((proc) => (
                     <div key={proc} className="tag-chip-group">
-                      <span className="tag-chip-static">{proc}</span>
+                      <span className="tag-chip-static is-mono">{proc}</span>
                       <button
                         type="button"
                         className="tag-chip-remove"
@@ -1668,11 +1673,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         <button
                           key={kw}
                           type="button"
-                          className="guard-quick-btn"
+                          className={`guard-quick-btn${exists ? " is-added" : ""}`}
                           disabled={exists}
                           onClick={() => handleAddGuardKeyword(kw)}
                         >
-                          + {kw}
+                          {exists ? "✓" : "+"} {kw}
                         </button>
                       );
                     })}
@@ -1924,9 +1929,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">提示音量</span>
-                    <span className="setting-desc">调节提示音播放音量，可随时试听</span>
+                    <span className="setting-desc">调节提示音音量，可随时试听</span>
                   </div>
-                  <div className="inline-controls">
+                  <div className="inline-controls is-nowrap">
                     <input
                       type="range"
                       className="volume-slider"

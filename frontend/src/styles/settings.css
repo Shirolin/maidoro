@@ -862,6 +862,7 @@
 }
 
 .guard-window-proc {
+  font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 700;
   color: var(--brand-pink);
@@ -945,6 +946,12 @@
   padding: 0 4px 0 11px;
 }
 
+.tag-chip-static.is-mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: -0.01em;
+}
+
 @media (max-width: 520px) {
   .ambient-track-row {
     grid-template-columns: auto 1fr 96px 34px;
@@ -957,8 +964,7 @@
   gap: 12px;
 }
 
-@media (max-width: 520px) {
-  /* Mode Switcher & Rhythm Presets */
+/* Mode Switcher & Rhythm Presets */
 .mode-bar {
   display: flex;
   align-items: center;
@@ -1350,6 +1356,7 @@
 }
 
 .guard-window-proc {
+  font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 700;
   color: var(--brand-pink);
@@ -1404,25 +1411,35 @@
 }
 
 .guard-quick-btn {
-  height: 22px;
-  padding: 0 8px;
+  height: 23px;
+  padding: 0 9px;
   border-radius: 999px;
-  border: 1px dashed var(--border-color);
-  background: transparent;
-  color: var(--text-secondary);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: inherit;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 140ms ease, color 140ms ease;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
 .guard-quick-btn:hover:not(:disabled) {
   border-color: var(--brand-pink);
+  background: var(--brand-pink-soft);
   color: var(--brand-pink);
 }
 
-.guard-quick-btn:disabled {
-  opacity: 0.4;
+.guard-quick-btn:disabled,
+.guard-quick-btn.is-added {
+  border-style: solid;
+  border-color: var(--border-color);
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.62;
   cursor: default;
 }
 
@@ -1433,13 +1450,17 @@
   padding: 0 4px 0 11px;
 }
 
+.tag-chip-static.is-mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: -0.01em;
+}
+
 @media (max-width: 520px) {
   .ambient-track-row {
     grid-template-columns: auto 1fr 96px 34px;
   }
-}
-
-.duration-grid {
+  .duration-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -1917,6 +1938,12 @@
   transform: scale(0.97);
 }
 
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .btn-primary {
   background: var(--brand-pink);
   border-color: transparent;
@@ -1957,8 +1984,10 @@
   border: 1px solid var(--border-color);
   background: var(--bg-subtle);
   color: var(--text-primary);
+  font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   cursor: pointer;
   transition:
     border-color 150ms ease,
@@ -2024,7 +2053,8 @@
   border-radius: 12px;
   background: linear-gradient(135deg, var(--brand-pink), #9c7cf4);
   color: #ffffff;
-  font-size: 14px;
+  font-family: var(--font-display);
+  font-size: 14.5px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -2106,6 +2136,7 @@
 }
 
 .bond-streak-val {
+  font-family: var(--font-display);
   font-size: 28px;
   font-weight: 800;
   line-height: 1.05;
@@ -2170,6 +2201,7 @@
   box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 6px;
 }
 
@@ -2180,6 +2212,7 @@
 }
 
 .metric-value {
+  font-family: var(--font-display);
   font-size: 21px;
   font-weight: 800;
   color: var(--text-primary);
@@ -2236,8 +2269,9 @@
 
 .goal-ring-pct {
   position: absolute;
-  font-size: 10.5px;
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
   color: var(--text-primary);
 }
 
@@ -2726,4 +2760,43 @@
 
 .mode-segment.is-nowrap .mode-seg-btn {
   white-space: nowrap;
+}
+
+.inline-controls.is-nowrap {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 740px) {
+  .inline-controls.is-nowrap .volume-slider {
+    width: 96px;
+  }
+}
+
+.active-note-box {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.active-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.active-note-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.brand-title {
+  font-family: var(--font-display);
+  letter-spacing: 0.01em;
 }
