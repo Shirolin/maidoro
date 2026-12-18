@@ -43,7 +43,10 @@ interface SettingsPageProps {
 }
 
 type ActiveTab = "settings" | "stats";
+type SettingsSection = "focus" | "ambient" | "guard" | "appearance" | "system";
 type HotkeyField = "hotkeyToggle" | "hotkeyVisibility" | "hotkeyClickThrough";
+
+const DAILY_GOAL_PRESETS = [60, 100, 150, 240];
 
 interface RhythmPreset {
   id: string;
@@ -209,6 +212,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const { settings, themes, activeTheme, stats, themeVersion } = state;
 
   const [tab, setTab] = useState<ActiveTab>("settings");
+  const [section, setSection] = useState<SettingsSection>("focus");
+  const [hoveredHeatDay, setHoveredHeatDay] = useState<{
+    date: string;
+    focusSeconds: number;
+    completedRounds: number;
+  } | null>(null);
   const [recordingField, setRecordingField] = useState<HotkeyField | null>(null);
   const [newTagInput, setNewTagInput] = useState("");
   const [newProcInput, setNewProcInput] = useState("");
@@ -664,6 +673,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     }
     return cols;
   }, [heatmapDays]);
+  const heatmapMonthLabels = useMemo(() => {
+    let lastMonth = -1;
+    return heatmapWeeks.map((col) => {
+      const firstReal = col.find((d) => d !== null);
+      if (!firstReal) return "";
+      const m = Number(firstReal.date.split("-")[1]);
+      if (!Number.isNaN(m) && m !== lastMonth) {
+        lastMonth = m;
+        return `${m}月`;
+      }
+      return "";
+    });
+  }, [heatmapWeeks]);
   const weeklyTotalSeconds = useMemo(
     () => weekly.reduce((acc, item) => acc + (item.focusSeconds || 0), 0),
     [weekly],
@@ -818,10 +840,87 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         </div>
       </header>
 
-      <div className="settings-scroll">
-        <main className="settings-content">
-        {tab === "settings" ? (
-          <>
+      {tab === "settings" ? (
+        <div className="settings-workspace">
+          <aside className="settings-sidebar" aria-label="设置分类">
+            {(
+              [
+                {
+                  id: "focus",
+                  label: "专注与标签",
+                  dot: "",
+                  icon: (
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="8" cy="8.5" r="5.5" />
+                      <path d="M8 5.6v3l2 1.2M6.2 1.8h3.6" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "ambient",
+                  label: "专注白噪音",
+                  dot: ambient.enabled ? "is-cyan" : "",
+                  icon: (
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 9.5V8a5 5 0 0 1 10 0v1.5" />
+                      <rect x="2.2" y="9" width="2.6" height="4.2" rx="1.2" />
+                      <rect x="11.2" y="9" width="2.6" height="4.2" rx="1.2" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "guard",
+                  label: "温和防分心",
+                  dot: focusGuard.enabled ? "is-amber" : "",
+                  icon: (
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M8 1.8l5 2v4c0 3.2-2.1 5.3-5 6.4-2.9-1.1-5-3.2-5-6.4v-4l5-2z" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "appearance",
+                  label: "外观与主题",
+                  dot: "",
+                  icon: (
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="8" cy="8" r="5.8" />
+                      <circle cx="6.2" cy="6.2" r="0.9" fill="currentColor" stroke="none" />
+                      <circle cx="9.8" cy="6.2" r="0.9" fill="currentColor" stroke="none" />
+                      <circle cx="6" cy="9.6" r="0.9" fill="currentColor" stroke="none" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: "system",
+                  label: "系统与热键",
+                  dot: "",
+                  icon: (
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="2" y="3.2" width="12" height="9.6" rx="2.2" />
+                      <path d="M5 7h2M9 7h2M5 9.8h6" />
+                    </svg>
+                  ),
+                },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`sidebar-nav-btn${section === item.id ? " is-active" : ""}`}
+                onClick={() => setSection(item.id)}
+              >
+                <span className="sidebar-nav-icon">{item.icon}</span>
+                <span className="sidebar-nav-label">{item.label}</span>
+                {item.dot && <span className={`sidebar-status-dot ${item.dot}`} />}
+              </button>
+            ))}
+          </aside>
+
+          <div className="settings-scroll">
+            <main className="settings-content is-sectioned">
+              {section === "focus" && (
+                <>
             {/* Timer Durations & Mode Presets */}
             <section className="settings-card">
               <div className="card-header">
@@ -912,15 +1011,61 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   max={12}
                   onChange={(v) => patchSettings({ roundsBeforeLongBreak: v })}
                 />
-                <NumberStepper
-                  label="每日目标"
-                  unit="分钟 / 天（用于进度环与热力图）"
-                  value={dailyGoalMinutes}
-                  min={15}
-                  max={720}
-                  step={5}
-                  onChange={(v) => patchSettings({ dailyGoalMinutes: v })}
-                />
+                <div className="duration-item duration-item-wide">
+                  <div>
+                    <div className="duration-label">每日专注目标</div>
+                    <div className="duration-unit">分钟 / 天</div>
+                  </div>
+                  <div className="goal-wide-controls">
+                    <div className="goal-quick-pills">
+                      {DAILY_GOAL_PRESETS.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          className={`goal-quick-pill${dailyGoalMinutes === m ? " is-active" : ""}`}
+                          onClick={() => patchSettings({ dailyGoalMinutes: m })}
+                        >
+                          {m}m
+                        </button>
+                      ))}
+                    </div>
+                    <div className="stepper">
+                      <button
+                        type="button"
+                        className="stepper-btn"
+                        aria-label="减少每日专注目标"
+                        onClick={() =>
+                          patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes - 5, 15, 720) })
+                        }
+                      >
+                        -
+                      </button>
+                      <input
+                        type="number"
+                        className="stepper-input tabular-nums"
+                        min={15}
+                        max={720}
+                        value={dailyGoalMinutes}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (!Number.isNaN(v)) {
+                            patchSettings({ dailyGoalMinutes: clamp(Math.round(v), 15, 720) });
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="stepper-btn"
+                        aria-label="增加每日专注目标"
+                        onClick={() =>
+                          patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes + 5, 15, 720) })
+                        }
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -993,7 +1138,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </button>
               </form>
             </section>
+                </>
+              )}
 
+              {section === "ambient" && (
+                <>
             {/* Ambient White-Noise Mixer */}
             <section className="settings-card">
               <div className="card-header">
@@ -1056,6 +1205,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       max={100}
                       step={5}
                       value={Math.round(clamp(ambient.master, 0, 1) * 100)}
+                      style={{
+                        "--slider-pct": `${Math.round(clamp(ambient.master, 0, 1) * 100)}%`,
+                      } as React.CSSProperties}
                       onChange={(e) => patchAmbient({ master: Number(e.target.value) / 100 })}
                     />
                     <span className="volume-value tabular-nums">
@@ -1119,6 +1271,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         max={100}
                         step={5}
                         value={pct}
+                        style={{ "--slider-pct": `${pct}%` } as React.CSSProperties}
                         onChange={(e) =>
                           handleTrackVolumeChange(track.id, Number(e.target.value) / 100)
                         }
@@ -1129,7 +1282,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 })}
               </div>
             </section>
+                </>
+              )}
 
+              {section === "guard" && (
+                <>
             {/* Gentle Focus Guard (Window Awareness) */}
             <section className="settings-card">
               <div className="card-header">
@@ -1407,7 +1564,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </form>
               </div>
             </section>
+                </>
+              )}
 
+              {section === "system" && (
+                <>
             {/* Automation & Startup */}
             <section className="settings-card">
               <div className="card-header">
@@ -1464,6 +1625,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               </div>
             </section>
 
+            {/* Global Hotkeys */}
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot is-cyan" />
+                  全局快捷键
+                </h2>
+                <span className="card-hint">点击输入框录制，Esc 取消</span>
+              </div>
+              <div className="setting-list">{hotkeyRows.map(renderHotkeyRow)}</div>
+            </section>
+                </>
+              )}
+
+              {section === "appearance" && (
+                <>
             {/* Audio & Theme */}
             <section className="settings-card">
               <div className="card-header">
@@ -1523,6 +1700,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       max={100}
                       step={5}
                       value={Math.round(clamp(settings.soundVolume, 0, 1) * 100)}
+                      style={{
+                        "--slider-pct": `${Math.round(clamp(settings.soundVolume, 0, 1) * 100)}%`,
+                      } as React.CSSProperties}
                       onChange={(e) =>
                         patchSettings({ soundVolume: Number(e.target.value) / 100 })
                       }
@@ -1540,9 +1720,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <div className="theme-picker-head">
                     <div className="setting-info">
                       <span className="setting-name">角色主题包</span>
-                      <span className="setting-desc">
-                        点击卡片即时切换主题，支持外部目录热加载与 .zip 一键导入
-                      </span>
+                      <span className="setting-desc">点击卡片切换，支持 .zip 导入与热加载</span>
                     </div>
                     <div className="inline-controls">
                       <button
@@ -1551,10 +1729,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         disabled={importingTheme}
                         onClick={() => void handleImportThemeZip()}
                       >
-                        {importingTheme ? "导入中…" : "导入主题包 (.zip)"}
+                        {importingTheme ? "导入中…" : "导入 .zip"}
                       </button>
                       <button type="button" className="btn" onClick={handleOpenThemesDir}>
-                        打开主题文件夹
+                        主题目录
                       </button>
                     </div>
                   </div>
@@ -1642,20 +1820,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </div>
               </div>
             </section>
-
-            {/* Global Hotkeys */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-cyan" />
-                  全局快捷键
-                </h2>
-                <span className="card-hint">点击输入框录制，Esc 取消</span>
-              </div>
-              <div className="setting-list">{hotkeyRows.map(renderHotkeyRow)}</div>
-            </section>
-          </>
-        ) : (
+                </>
+              )}
+            </main>
+          </div>
+        </div>
+      ) : (
+        <div className="settings-scroll">
+          <main className="settings-content">
           <>
             {/* Companion Bond & Streak Hero Card */}
             <section className="settings-card bond-card">
@@ -1733,9 +1905,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     {formatDurationZh(todayFocusSeconds)}
                   </span>
                   <span className={`metric-sub${dailyGoalReached ? " is-reached" : ""}`}>
-                    {dailyGoalReached
-                      ? `已达成每日 ${dailyGoalMinutes} 分钟目标 ✓`
-                      : `目标 ${dailyGoalMinutes} 分钟 · 已完成 ${dailyGoalPct}%`}
+                    {dailyGoalReached ? "今日目标已达成 ✓" : `目标 ${dailyGoalMinutes} 分钟`}
                   </span>
                 </div>
                 <div className="goal-ring-wrap" aria-label={`今日目标进度 ${dailyGoalPct}%`}>
@@ -1824,7 +1994,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   近 90 天专注热力图
                 </h2>
                 <div className="heatmap-legend">
-                  <span className="card-hint tabular-nums">活跃 {heatmapActiveDays} 天</span>
+                  <span className="card-hint tabular-nums">
+                    {hoveredHeatDay
+                      ? `${hoveredHeatDay.date} · ${formatDurationZh(hoveredHeatDay.focusSeconds)}（${hoveredHeatDay.completedRounds} 轮）`
+                      : `活跃 ${heatmapActiveDays} 天`}
+                  </span>
                   <span className="heatmap-legend-text">少</span>
                   {[0, 1, 2, 3, 4].map((lv) => (
                     <span key={lv} className={`heatmap-cell is-lv-${lv}`} aria-hidden="true" />
@@ -1835,8 +2009,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               {heatmapWeeks.length === 0 ? (
                 <div className="empty-state">暂无历史专注数据</div>
               ) : (
-                <div className="heatmap-wrap">
+                <div
+                  className="heatmap-wrap"
+                  onMouseLeave={() => setHoveredHeatDay(null)}
+                >
                   <div className="heatmap-weekdays" aria-hidden="true">
+                    <span className="heatmap-month-spacer" />
                     <span>一</span>
                     <span />
                     <span>三</span>
@@ -1848,6 +2026,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <div className="heatmap-grid" role="grid" aria-label="近 90 天专注热力图">
                     {heatmapWeeks.map((col, colIdx) => (
                       <div className="heatmap-col" key={colIdx}>
+                        <span className="heatmap-month-label" aria-hidden="true">
+                          {heatmapMonthLabels[colIdx] || ""}
+                        </span>
                         {col.map((day, rowIdx) => {
                           if (!day) {
                             return <span key={rowIdx} className="heatmap-cell is-empty" />;
@@ -1869,6 +2050,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                               key={day.date}
                               className={`heatmap-cell is-lv-${lv}${isToday ? " is-today" : ""}`}
                               title={`${day.date} · ${formatDurationZh(day.focusSeconds)}（${day.completedRounds} 轮）`}
+                              onMouseEnter={() =>
+                                setHoveredHeatDay({
+                                  date: day.date,
+                                  focusSeconds: day.focusSeconds,
+                                  completedRounds: day.completedRounds,
+                                })
+                              }
                             />
                           );
                         })}
@@ -1999,9 +2187,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               )}
             </section>
           </>
-        )}
-        </main>
-      </div>
+          </main>
+        </div>
+      )}
 
       {(toast || saveStatus !== "idle") && (
         <div

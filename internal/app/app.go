@@ -939,10 +939,10 @@ func (c *Controller) openSettings() {
 	win = mygo.NewWindow(mygo.WindowOptions{
 		Title:             "Maidoro 设置与统计",
 		URL:               "/#/settings",
-		Width:             740,
+		Width:             780,
 		Height:            620,
-		MinWidth:          640,
-		MinHeight:         480,
+		MinWidth:          680,
+		MinHeight:         500,
 		Hidden:            true,
 		TitleBarStyle:     mygo.TitleBarHidden,
 		HideWindowButtons: true,
