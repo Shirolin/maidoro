@@ -234,8 +234,8 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	if cfg.FocusGuard.Enabled || cfg.FocusGuard.GraceSeconds != 10 || cfg.FocusGuard.CooldownSeconds != 90 || len(cfg.FocusGuard.Processes) == 0 {
 		t.Fatalf("expected default focusGuard preserved on legacy load, got %+v", cfg.FocusGuard)
 	}
-	if cfg.DailyGoalMinutes != 100 || !cfg.WellnessReminders {
-		t.Fatalf("expected default dailyGoalMinutes=100 & wellnessReminders=true on legacy load, got %+v", cfg)
+	if cfg.DailyGoalMinutes != 100 || !cfg.WellnessReminders || cfg.WheelScaleMode != WheelScaleCtrl {
+		t.Fatalf("expected default dailyGoalMinutes=100, wellnessReminders=true & wheelScaleMode=ctrl on legacy load, got %+v", cfg)
 	}
 
 	// Normalization: trim, dedupe, clamp length, invalid timerMode fallback, ambient & focusGuard clamp.
@@ -257,6 +257,7 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	}
 	cfg.DailyGoalMinutes = 5 // clamps to 15
 	cfg.WellnessReminders = false
+	cfg.WheelScaleMode = "invalid-mode" // falls back to ctrl
 	cfg.Tags = []string{"  编码 ", "", "编码", "阅读", "超长标签名称测试超过二十个字符的时候会被自动截断掉的哦"}
 	cfg.ActiveTag = " 编码 "
 	if err := st.SaveSettings(cfg); err != nil {
@@ -278,8 +279,16 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	if !loaded.FocusGuard.Enabled || !loaded.FocusGuard.SoundAlert || loaded.FocusGuard.GraceSeconds != 5 || loaded.FocusGuard.CooldownSeconds != 300 || len(loaded.FocusGuard.Processes) != 1 || loaded.FocusGuard.Processes[0] != "steam.exe" || len(loaded.FocusGuard.TitleKeywords) != 2 {
 		t.Fatalf("unexpected normalized focusGuard: %+v", loaded.FocusGuard)
 	}
-	if loaded.DailyGoalMinutes != 15 || loaded.WellnessReminders {
-		t.Fatalf("unexpected normalized dailyGoal/wellness: %+v", loaded)
+	if loaded.DailyGoalMinutes != 15 || loaded.WellnessReminders || loaded.WheelScaleMode != WheelScaleCtrl {
+		t.Fatalf("unexpected normalized dailyGoal/wellness/wheelScaleMode: %+v", loaded)
+	}
+	loaded.WheelScaleMode = WheelScaleOff
+	if err := st.SaveSettings(loaded); err != nil {
+		t.Fatalf("SaveSettings wheelScaleMode=off: %v", err)
+	}
+	loadedOff, err := st.LoadSettings()
+	if err != nil || loadedOff.WheelScaleMode != WheelScaleOff {
+		t.Fatalf("expected wheelScaleMode=off persisted, got %+v err=%v", loadedOff, err)
 	}
 	if len(loaded.Tags) != 3 || len([]rune(loaded.Tags[2])) != 20 {
 		t.Fatalf("unexpected normalized tags: %v", loaded.Tags)

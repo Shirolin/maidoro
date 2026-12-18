@@ -4,6 +4,8 @@ export type TimerMode = "countdown" | "stopwatch";
 
 export type AppearanceMode = "system" | "light" | "dark";
 
+export type WheelScaleMode = "direct" | "ctrl" | "off";
+
 export type AmbientTrackId = "rain" | "fireplace" | "wind" | "cafe" | "pink";
 
 export interface AmbientSettings {
@@ -79,6 +81,7 @@ export interface Settings {
   focusGuard: FocusGuardSettings;
   dailyGoalMinutes: number;
   wellnessReminders: boolean;
+  wheelScaleMode?: WheelScaleMode;
 }
 
 export type SettingsPatch = Partial<Settings>;

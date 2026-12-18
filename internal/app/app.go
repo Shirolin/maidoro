@@ -47,6 +47,7 @@ type SettingsPatch struct {
 	FocusGuard            *store.FocusGuardSettings `json:"focusGuard,omitempty"`
 	DailyGoalMinutes      *int                      `json:"dailyGoalMinutes,omitempty"`
 	WellnessReminders     *bool                     `json:"wellnessReminders,omitempty"`
+	WheelScaleMode        *string                   `json:"wheelScaleMode,omitempty"`
 }
 
 // InputRect represents an interactive bounding box in window DIPs.
@@ -1176,6 +1177,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if patch.WellnessReminders != nil {
 		cfg.WellnessReminders = *patch.WellnessReminders
 	}
+	if patch.WheelScaleMode != nil {
+		cfg.WheelScaleMode = *patch.WheelScaleMode
+	}
 	a.c.mu.Unlock()
 
 	if err := a.c.store.SaveSettings(cfg); err != nil {
@@ -1293,10 +1297,7 @@ func (a *AppRPC) SetScale(scale float64) {
 	if win != nil && !win.IsDestroyed() {
 		a.c.resizePetWindowLocked(win, ws)
 	}
-	a.c.mu.Lock()
-	ws = a.c.windowState
-	a.c.mu.Unlock()
-	_ = a.c.store.SaveWindowState(ws)
+	a.c.scheduleWindowStateSave()
 	a.c.broadcast(nil, nil)
 }
 
@@ -1473,6 +1474,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	a.c.mu.Lock()
 	win := a.c.petWin
 	ws := a.c.windowState
+	activeThemeID := a.c.settings.ActiveTheme
 	isStopwatchSetting := a.c.settings.TimerMode == store.TimerModeStopwatch
 	ambientCfg := a.c.settings.Ambient
 	focusGuardCfg := a.c.settings.FocusGuard
@@ -1480,6 +1482,40 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	if win == nil || win.IsDestroyed() {
 		return
 	}
+	defaultScale := a.c.themeMgr.Get(activeThemeID).DefaultScale
+	if defaultScale < 0.6 || defaultScale > 1.8 {
+		defaultScale = 1.0
+	}
+	curScale := ws.Scale
+	if curScale < 0.6 || curScale > 1.8 {
+		curScale = defaultScale
+	}
+	scalePresets := []struct {
+		label string
+		value float64
+	}{
+		{"小 (75%)", 0.75},
+		{"标准 (100%)", 1.0},
+		{"大 (125%)", 1.25},
+		{"特大 (150%)", 1.5},
+	}
+	scaleSubmenu := make([]*mygo.MenuItem, 0, len(scalePresets)+2)
+	for _, p := range scalePresets {
+		val := p.value
+		scaleSubmenu = append(scaleSubmenu, &mygo.MenuItem{
+			Label:   p.label,
+			Type:    mygo.MenuItemRadio,
+			Checked: math.Abs(curScale-val) < 0.025,
+			Click:   func(*mygo.MenuItem, *mygo.Window) { a.SetScale(val) },
+		})
+	}
+	scaleSubmenu = append(scaleSubmenu,
+		mygo.Separator(),
+		&mygo.MenuItem{
+			Label: fmt.Sprintf("恢复默认大小 (%d%%)", int(math.Round(defaultScale*100))),
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.SetScale(defaultScale) },
+		},
+	)
 
 	snap := a.c.engine.Snapshot()
 	toggleLabel := "开始专注"
@@ -1574,7 +1610,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	items = append(items,
 		mygo.Separator(),
 		&mygo.MenuItem{
-			Label:   "锁定位置",
+			Label:   "锁定位置与大小",
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ws.Locked,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.c.toggleLock() },
@@ -1584,6 +1620,10 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ws.MiniMode,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.c.toggleMiniMode() },
+		},
+		&mygo.MenuItem{
+			Label:   fmt.Sprintf("人物大小 (%d%%)", int(math.Round(curScale*100))),
+			Submenu: scaleSubmenu,
 		},
 		&mygo.MenuItem{
 			Label:   "点击穿透",

@@ -4,6 +4,7 @@ import {
   ImportThemeZip,
   ListOpenWindows,
   OpenThemesDir,
+  SetScale,
   SettingsClose,
   SettingsMinimize,
   SettingsToggleMaximize,
@@ -20,6 +21,7 @@ import type {
   OpenWindowInfo,
   Settings,
   SettingsPatch,
+  WheelScaleMode,
 } from "../types";
 import {
   AMBIENT_PRESETS,
@@ -210,7 +212,7 @@ function NumberStepper({
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
-  const { settings, themes, activeTheme, stats, themeVersion } = state;
+  const { settings, windowState, themes, activeTheme, stats, themeVersion } = state;
 
   const [tab, setTab] = useState<ActiveTab>("settings");
   const [section, setSection] = useState<SettingsSection>("focus");
@@ -724,6 +726,27 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     [weekly],
   );
   const todayDateStr = stats.today?.date || (weekly.length > 0 ? weekly[weekly.length - 1].date : "");
+
+  const defaultPetScale = clamp(activeTheme?.defaultScale || 1, 0.6, 1.8);
+  const petScale = clamp(windowState?.scale || defaultPetScale, 0.6, 1.8);
+  const petScalePct = Math.round(petScale * 100);
+  const defaultPetScalePct = Math.round(defaultPetScale * 100);
+  const wheelScaleMode: WheelScaleMode = settings.wheelScaleMode || "ctrl";
+
+  const handleSetPetScale = useCallback(
+    async (nextScale: number, notify = false) => {
+      const clamped = clamp(Number(nextScale.toFixed(2)), 0.6, 1.8);
+      try {
+        await SetScale(clamped);
+        if (notify) {
+          showToast(`桌宠大小已调整为 ${Math.round(clamped * 100)}%`);
+        }
+      } catch (err) {
+        showToast(`调整桌宠大小失败：${err instanceof Error ? err.message : String(err)}`, true);
+      }
+    },
+    [showToast],
+  );
 
   const handleCopyDailyMarkdown = useCallback(async () => {
     const dateLabel = todayDateStr || new Date().toISOString().slice(0, 10);
@@ -1795,6 +1818,90 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         type="button"
                         className={`mode-seg-btn${appearance === opt.value ? " is-active" : ""}`}
                         onClick={() => patchSettings({ appearance: opt.value })}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="setting-row pet-size-row">
+                  <div className="pet-size-head">
+                    <div className="setting-info">
+                      <span className="setting-name">人物大小</span>
+                      <span className="setting-desc">
+                        {windowState?.miniMode
+                          ? "当前处于迷你模式，退出迷你模式后按此比例显示"
+                          : "调节桌面女仆缩放比例（60%–180%），实时生效"}
+                      </span>
+                    </div>
+                    <div className="pet-size-presets" role="group" aria-label="人物大小预设">
+                      {(
+                        [
+                          { label: "小 75%", value: 0.75 },
+                          { label: "标准 100%", value: 1.0 },
+                          { label: "大 125%", value: 1.25 },
+                          { label: "特大 150%", value: 1.5 },
+                        ] as const
+                      ).map((preset) => {
+                        const isMatch = Math.abs(petScale - preset.value) < 0.015;
+                        return (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            className={`pet-size-pill${isMatch ? " is-active" : ""}`}
+                            onClick={() => void handleSetPetScale(preset.value, true)}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="pet-size-slider-bar">
+                    <input
+                      type="range"
+                      aria-label="人物大小滑块"
+                      className="volume-slider pet-size-slider"
+                      min={60}
+                      max={180}
+                      step={5}
+                      value={petScalePct}
+                      style={{
+                        "--slider-pct": `${Math.round(((petScalePct - 60) / 120) * 100)}%`,
+                      } as React.CSSProperties}
+                      onChange={(e) => void handleSetPetScale(Number(e.target.value) / 100, false)}
+                    />
+                    <span className="volume-value tabular-nums">{petScalePct}%</span>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={Math.abs(petScale - defaultPetScale) < 0.015}
+                      onClick={() => void handleSetPetScale(defaultPetScale, true)}
+                    >
+                      重置 ({defaultPetScalePct}%)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">滚轮缩放桌宠</span>
+                    <span className="setting-desc">防误触缩放；锁定位置时自动暂停</span>
+                  </div>
+                  <div className="mode-segment is-nowrap" role="group" aria-label="滚轮缩放桌宠">
+                    {(
+                      [
+                        { value: "direct", label: "直接滚轮" },
+                        { value: "ctrl", label: "Ctrl + 滚轮" },
+                        { value: "off", label: "关闭" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`mode-seg-btn${wheelScaleMode === opt.value ? " is-active" : ""}`}
+                        onClick={() => patchSettings({ wheelScaleMode: opt.value })}
                       >
                         {opt.label}
                       </button>

@@ -28,6 +28,10 @@ const (
 	AppearanceLight  = "light"
 	AppearanceDark   = "dark"
 
+	WheelScaleDirect = "direct"
+	WheelScaleCtrl   = "ctrl"
+	WheelScaleOff    = "off"
+
 	maxTagLength = 20
 	maxTagCount  = 16
 
@@ -195,6 +199,7 @@ type Settings struct {
 	FocusGuard            FocusGuardSettings `json:"focusGuard"`
 	DailyGoalMinutes      int                `json:"dailyGoalMinutes"`
 	WellnessReminders     bool               `json:"wellnessReminders"`
+	WheelScaleMode        string             `json:"wheelScaleMode,omitempty"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -221,6 +226,7 @@ func DefaultSettings() Settings {
 		FocusGuard:            DefaultFocusGuardSettings(),
 		DailyGoalMinutes:      100,
 		WellnessReminders:     true,
+		WheelScaleMode:        WheelScaleCtrl,
 	}
 }
 
@@ -289,6 +295,15 @@ func normalizeAppearance(mode string) string {
 	}
 }
 
+func normalizeWheelScaleMode(mode string) string {
+	switch mode {
+	case WheelScaleDirect, WheelScaleCtrl, WheelScaleOff:
+		return mode
+	default:
+		return WheelScaleCtrl
+	}
+}
+
 func normalizeSettings(s Settings) Settings {
 	def := DefaultSettings()
 	if s.FocusMinutes <= 0 {
@@ -329,6 +344,7 @@ func normalizeSettings(s Settings) Settings {
 	s.ActiveTag = NormalizeTag(s.ActiveTag)
 	s.ActiveNote = NormalizeNote(s.ActiveNote)
 	s.Appearance = normalizeAppearance(s.Appearance)
+	s.WheelScaleMode = normalizeWheelScaleMode(s.WheelScaleMode)
 	s.Ambient = normalizeAmbientSettings(s.Ambient)
 	s.FocusGuard = normalizeFocusGuardSettings(s.FocusGuard)
 	if s.DailyGoalMinutes == 0 {

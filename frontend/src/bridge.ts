@@ -350,6 +350,7 @@ class MockBackend {
       },
       dailyGoalMinutes: 100,
       wellnessReminders: true,
+      wheelScaleMode: "ctrl",
     };
 
     const weekly = createMockWeekly();

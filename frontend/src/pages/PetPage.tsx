@@ -214,6 +214,8 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const pokeTimerRef = useRef<number | null>(null);
   const pokeTimestampsRef = useRef<number[]>([]);
   const celebrateTimerRef = useRef<number | null>(null);
+  const [scaleHud, setScaleHud] = useState<string | null>(null);
+  const scaleHudTimerRef = useRef<number | null>(null);
 
   // Physical drag pendulum state (read inside rAF loop without re-rendering)
   const dragTiltCurrentRef = useRef(0);
@@ -254,6 +256,9 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   useEffect(() => {
     return () => {
       ambientMixer.stop();
+      if (scaleHudTimerRef.current !== null) {
+        window.clearTimeout(scaleHudTimerRef.current);
+      }
     };
   }, []);
 
@@ -919,18 +924,49 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     [windowState.miniMode, triggerActionAnim, triggerPoke],
   );
 
-  // Wheel scale (0.6x - 1.8x)
-  const handleWheel = useCallback(
-    (e: React.WheelEvent<HTMLElement>) => {
+  // Wheel scale (0.6x - 1.8x, step 5%, respects wheelScaleMode & lock/mini state)
+  // Bound via native non-passive listener so Ctrl+Wheel prevents WebView2 page zoom cleanly.
+  const wheelStateRef = useRef({
+    scale,
+    wheelMode: settings.wheelScaleMode || "ctrl",
+    locked: windowState.locked,
+    miniMode: windowState.miniMode,
+  });
+  wheelStateRef.current = {
+    scale,
+    wheelMode: settings.wheelScaleMode || "ctrl",
+    locked: windowState.locked,
+    miniMode: windowState.miniMode,
+  };
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      const { scale: curScale, wheelMode, locked, miniMode } = wheelStateRef.current;
+      if (locked || miniMode) return;
+      if (wheelMode === "off") return;
+      if (wheelMode === "ctrl" && !e.ctrlKey) return;
+
       e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.08 : -0.08;
-      const next = clamp(Number((scale + delta).toFixed(2)), 0.6, 1.8);
-      if (next !== scale) {
+      const delta = e.deltaY < 0 ? 0.05 : -0.05;
+      const next = clamp(Math.round((curScale + delta) * 20) / 20, 0.6, 1.8);
+      setScaleHud(`${Math.round(next * 100)}%`);
+      if (scaleHudTimerRef.current !== null) {
+        window.clearTimeout(scaleHudTimerRef.current);
+      }
+      scaleHudTimerRef.current = window.setTimeout(() => {
+        setScaleHud(null);
+      }, 900);
+      if (next !== curScale) {
         void SetScale(next).catch(() => {});
       }
-    },
-    [scale],
-  );
+    };
+    el.addEventListener("wheel", onNativeWheel, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", onNativeWheel);
+    };
+  }, []);
 
   // Context menu
   const handleContextMenu = useCallback((e: React.MouseEvent<HTMLElement>) => {
@@ -1043,7 +1079,6 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
             onPointerMove={handlePointerMove}
             onPointerUp={(e) => finishPointer(e, false)}
             onPointerCancel={(e) => finishPointer(e, true)}
-            onWheel={handleWheel}
             onContextMenu={handleContextMenu}
           >
             <PetVfxLayer
@@ -1119,7 +1154,6 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
               onPointerMove={handlePointerMove}
               onPointerUp={(e) => finishPointer(e, false)}
               onPointerCancel={(e) => finishPointer(e, true)}
-              onWheel={handleWheel}
               onContextMenu={handleContextMenu}
             >
               <div
@@ -1163,6 +1197,11 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
               </div>
 
               {/* Layer 1: Ground Elliptical Shadow */}
+              {scaleHud && (
+                <div className="pet-scale-hud tabular-nums" aria-live="polite">
+                  {scaleHud}
+                </div>
+              )}
               <div className="pet-shadow" ref={shadowRef} />
 
               {/* Hover Quick Action Bar */}
@@ -1304,7 +1343,6 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                   void TimerToggle().catch(() => {});
                 }}
                 onContextMenu={handleContextMenu}
-                onWheel={handleWheel}
                 title="点击开始/暂停，右键打开菜单"
               >
                 <div className="pet-octo-ring">
