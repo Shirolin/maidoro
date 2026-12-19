@@ -166,6 +166,8 @@
 }
 
 .pet-sprite-wrap {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   display: flex;
@@ -272,9 +274,14 @@
 }
 
 .pet-shadow {
-  width: 62%;
-  height: 12px;
-  margin-top: -5px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  bottom: calc((1 - var(--pet-anchor-y, 0.92)) * 100% - 5px);
+  z-index: 0;
+  width: 54%;
+  height: 11px;
   border-radius: 50%;
   background: radial-gradient(
     ellipse at center,

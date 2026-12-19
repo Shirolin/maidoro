@@ -1314,6 +1314,19 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
 
   const phaseText = timer.state === "paused" ? "暂停" : phaseLabelZh(timer.phase, timer.mode);
 
+  const anchorY = useMemo(() => {
+    const parts = anchorOrigin.trim().split(/\s+/);
+    const yToken = parts[1] ?? "";
+    if (yToken.endsWith("%")) {
+      const pct = Number.parseFloat(yToken);
+      if (Number.isFinite(pct)) return clamp(pct / 100, 0.5, 1);
+    }
+    if (typeof activeTheme.anchor?.y === "number" && Number.isFinite(activeTheme.anchor.y)) {
+      return clamp(activeTheme.anchor.y, 0.5, 1);
+    }
+    return 0.92;
+  }, [anchorOrigin, activeTheme.anchor?.y]);
+
   const rootStyle = {
     "--pet-primary": colors.primary,
     "--pet-secondary": colors.secondary,
@@ -1322,6 +1335,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     "--pet-bubble-border": colors.bubbleBorder,
     "--pet-bubble-text": colors.bubbleText,
     "--pet-anchor": anchorOrigin,
+    "--pet-anchor-y": String(anchorY),
     "--pet-opacity": String(effectiveOpacity),
   } as React.CSSProperties;
 
@@ -1473,6 +1487,9 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                   burst={burstEvent}
                 />
 
+                {/* Layer 1: Ground Elliptical Shadow */}
+                <div className="pet-shadow" ref={shadowRef} />
+
                 {/* Layer 2: Character Sprite (rAF loop + action keyframes + 180ms dual-layer crossfade) */}
                 <div className="pet-sprite-wrap" ref={spriteWrapRef}>
                   <div
@@ -1518,13 +1535,11 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 </div>
               </div>
 
-              {/* Layer 1: Ground Elliptical Shadow */}
               {scaleHud && (
                 <div className="pet-scale-hud tabular-nums" aria-live="polite">
                   {scaleHud}
                 </div>
               )}
-              <div className="pet-shadow" ref={shadowRef} />
 
               {/* Hover Quick Action Bar */}
               <div
