@@ -139,6 +139,13 @@ export interface ThemeVariant {
   weight?: number;
 }
 
+export interface ThemeStateTransitions {
+  enter?: string;
+  exit?: string;
+  enterMs?: number;
+  exitMs?: number;
+}
+
 export interface ThemeStateConfig {
   image: string;
   static?: string;
@@ -152,6 +159,7 @@ export interface ThemeStateConfig {
   loop?: boolean;
   variantIntervalSec?: number[];
   variants?: ThemeVariant[];
+  transitions?: ThemeStateTransitions;
 }
 
 export interface ThemeManifest {

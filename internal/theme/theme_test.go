@@ -499,6 +499,148 @@ func TestPickDialogueWithContextTimeAndBond(t *testing.T) {
 	}
 }
 
+func TestBuiltinTransitionsAndCasualIsolation(t *testing.T) {
+	mgr := NewManager(Options{
+		BuiltinThemesFS: assets.BuiltinThemesFS,
+	})
+
+	pm := mgr.Get("pink-maid")
+	expected := map[string]TransitionsConfig{
+		"focus":      {Enter: "assets/focus-enter.webm", Exit: "assets/focus-exit.webm", EnterMs: 1000, ExitMs: 1000},
+		"focus-end":  {Enter: "assets/focus-end-enter.webm", Exit: "assets/focus-end-exit.webm", EnterMs: 1000, ExitMs: 1000},
+		"break":      {Enter: "assets/break-enter.webm", Exit: "assets/break-exit.webm", EnterMs: 1000, ExitMs: 1000},
+		"long-break": {Enter: "assets/long-break-enter.webm", Exit: "assets/long-break-exit.webm", EnterMs: 1000, ExitMs: 1000},
+		"celebrate":  {Enter: "assets/celebrate-enter.webm", Exit: "assets/celebrate-exit.webm", EnterMs: 2042, ExitMs: 1042},
+	}
+
+	stripHandler := http.StripPrefix("/theme", mgr.Handler())
+	for state, want := range expected {
+		got := pm.States[state].Transitions
+		if got == nil {
+			t.Fatalf("pink-maid state %q: expected transitions %+v, got nil", state, want)
+		}
+		if *got != want {
+			t.Fatalf("pink-maid state %q: got transitions %+v, want %+v", state, *got, want)
+		}
+		for _, clip := range []string{got.Enter, got.Exit} {
+			urlPath := "/theme/pink-maid/" + clip + "?v=2"
+			rec := httptest.NewRecorder()
+			stripHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, urlPath, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s: expected 200, got %d", urlPath, rec.Code)
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != "video/webm" {
+				t.Fatalf("GET %s: expected video/webm, got %q", urlPath, ct)
+			}
+			if rec.Body.Len() < 1000 {
+				t.Fatalf("GET %s: unexpectedly small body %d bytes", urlPath, rec.Body.Len())
+			}
+		}
+	}
+
+	for _, state := range []string{"idle", "paused", "drag", "poke", "mini"} {
+		if pm.States[state].Transitions != nil {
+			t.Fatalf("pink-maid state %q: expected nil transitions, got %+v", state, pm.States[state].Transitions)
+		}
+	}
+
+	// Verify cloneManifest deep-copies Transitions.
+	pm.States["focus"].Transitions.Enter = "mutated"
+	if mgr.Get("pink-maid").States["focus"].Transitions.Enter != "assets/focus-enter.webm" {
+		t.Fatalf("mutating returned manifest transitions leaked into manager")
+	}
+
+	// Verify pink-casual has nil Transitions on all states (no inheritance from pink-maid).
+	pc := mgr.Get("pink-casual")
+	for _, state := range CanonicalStates {
+		if pc.States[state].Transitions != nil {
+			t.Fatalf("pink-casual state %q: expected nil transitions (no leakage), got %+v", state, pc.States[state].Transitions)
+		}
+	}
+}
+
+func TestTransitionsValidationFilteringAndReload(t *testing.T) {
+	userDir := t.TempDir()
+
+	// Custom theme testing partial/missing transitions and no .webm -> .png fallback.
+	mustWriteFile(t, filepath.Join(userDir, "custom-tr", "theme.json"), `{
+		"id": "custom-tr",
+		"name": "Custom Transitions",
+		"states": {
+			"focus": {
+				"image": "assets/focus.png",
+				"transitions": {
+					"enter": "focus-enter.webm",
+					"exit": "assets/missing-exit.webm",
+					"enterMs": 1000,
+					"exitMs": 900
+				}
+			},
+			"break": {
+				"image": "assets/break.png",
+				"transitions": {
+					"enter": "assets/break-enter.webm",
+					"exit": "assets/break-exit.webm",
+					"enterMs": 1000,
+					"exitMs": 1000
+				}
+			}
+		}
+	}`)
+	mustWriteFile(t, filepath.Join(userDir, "custom-tr", "assets", "focus.png"), "PNG-FOCUS")
+	mustWriteFile(t, filepath.Join(userDir, "custom-tr", "assets", "break.png"), "PNG-BREAK")
+	mustWriteFile(t, filepath.Join(userDir, "custom-tr", "assets", "focus-enter.webm"), "WEBM-FOCUS-ENTER")
+	// Only a .png exists for break-enter — must NOT satisfy .webm transition.
+	mustWriteFile(t, filepath.Join(userDir, "custom-tr", "assets", "break-enter.png"), "PNG-NOT-WEBM")
+
+	mgr := NewManager(Options{
+		BuiltinThemesFS: assets.BuiltinThemesFS,
+		UserThemesDir:   userDir,
+	})
+
+	ct := mgr.Get("custom-tr")
+	focusTr := ct.States["focus"].Transitions
+	if focusTr == nil || focusTr.Enter != "assets/focus-enter.webm" || focusTr.Exit != "" || focusTr.EnterMs != 1000 || focusTr.ExitMs != 900 {
+		t.Fatalf("expected only existing enter transition preserved, got %+v", focusTr)
+	}
+	if ct.States["break"].Transitions != nil {
+		t.Fatalf("expected missing transition clips (and .png non-fallback) to yield nil, got %+v", ct.States["break"].Transitions)
+	}
+	if ct.States["celebrate"].Transitions != nil {
+		t.Fatalf("expected unmentioned canonical state not to inherit pink-maid transitions, got %+v", ct.States["celebrate"].Transitions)
+	}
+
+	// Reload picks up newly added transition clip and bumps Version().
+	v1 := mgr.Version()
+	mustWriteFile(t, filepath.Join(userDir, "custom-tr", "assets", "break-enter.webm"), "WEBM-BREAK-ENTER")
+	mustWriteFile(t, filepath.Join(userDir, "custom-tr", "assets", "break-exit.webm"), "WEBM-BREAK-EXIT")
+	v2 := mgr.Reload()
+	if v2 <= v1 {
+		t.Fatalf("expected Reload() to bump version: v1=%d v2=%d", v1, v2)
+	}
+	ctReloaded := mgr.Get("custom-tr")
+	breakTr := ctReloaded.States["break"].Transitions
+	if breakTr == nil || breakTr.Enter != "assets/break-enter.webm" || breakTr.Exit != "assets/break-exit.webm" {
+		t.Fatalf("expected Reload() to pick up new transition clips, got %+v", breakTr)
+	}
+
+	// Overriding a state in pink-maid without transitions clears inherited base transitions on that state.
+	mustWriteFile(t, filepath.Join(userDir, "pink-maid", "theme.json"), `{
+		"id": "pink-maid",
+		"states": {
+			"focus": {
+				"image": "assets/focus.png"
+			}
+		}
+	}`)
+	mustWriteFile(t, filepath.Join(userDir, "pink-maid", "assets", "focus.png"), "OVERRIDE-FOCUS")
+	mgr.Reload()
+	pmOverride := mgr.Get("pink-maid")
+	if pmOverride.States["focus"].Transitions != nil {
+		t.Fatalf("expected overridden pink-maid focus without transitions to clear base transitions, got %+v", pmOverride.States["focus"].Transitions)
+	}
+}
+
 func createTestZip(t *testing.T, zipPath string, files map[string]string) {
 	t.Helper()
 	f, err := os.Create(zipPath)

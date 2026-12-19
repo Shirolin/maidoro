@@ -104,20 +104,29 @@ type VariantConfig struct {
 	Weight     int    `json:"weight,omitempty"`
 }
 
-// StateConfig maps a visual state to its image/video path(s), animation mode, variants, and VFX parameters.
+// TransitionsConfig defines enter/exit transition clips and fallback durations for a state (v0.3.5).
+type TransitionsConfig struct {
+	Enter   string `json:"enter,omitempty"`
+	Exit    string `json:"exit,omitempty"`
+	EnterMs int    `json:"enterMs,omitempty"`
+	ExitMs  int    `json:"exitMs,omitempty"`
+}
+
+// StateConfig maps a visual state to its image/video path(s), animation mode, variants, transitions, and VFX parameters.
 type StateConfig struct {
-	Image              string          `json:"image"`
-	Static             string          `json:"static,omitempty"`
-	MotionMode         string          `json:"motionMode,omitempty"`
-	Loop               *bool           `json:"loop,omitempty"`
-	VariantIntervalSec []int           `json:"variantIntervalSec,omitempty"`
-	Variants           []VariantConfig `json:"variants,omitempty"`
-	FloatAmp           float64         `json:"floatAmp"`
-	FloatSpeed         float64         `json:"floatSpeed"`
-	TiltDeg            float64         `json:"tiltDeg"`
-	Breathe            float64         `json:"breathe"`
-	Badge              string          `json:"badge,omitempty"`
-	Filter             string          `json:"filter,omitempty"`
+	Image              string             `json:"image"`
+	Static             string             `json:"static,omitempty"`
+	MotionMode         string             `json:"motionMode,omitempty"`
+	Loop               *bool              `json:"loop,omitempty"`
+	VariantIntervalSec []int              `json:"variantIntervalSec,omitempty"`
+	Variants           []VariantConfig    `json:"variants,omitempty"`
+	Transitions        *TransitionsConfig `json:"transitions,omitempty"`
+	FloatAmp           float64            `json:"floatAmp"`
+	FloatSpeed         float64            `json:"floatSpeed"`
+	TiltDeg            float64            `json:"tiltDeg"`
+	Breathe            float64            `json:"breathe"`
+	Badge              string             `json:"badge,omitempty"`
+	Filter             string             `json:"filter,omitempty"`
 }
 
 // Manifest is the parsed and normalized theme.json metadata.
@@ -139,18 +148,19 @@ type Manifest struct {
 
 // rawStateConfig uses pointers for numeric fields so explicit 0 overrides base values.
 type rawStateConfig struct {
-	Image              string          `json:"image"`
-	Static             string          `json:"static"`
-	MotionMode         string          `json:"motionMode"`
-	Loop               *bool           `json:"loop"`
-	VariantIntervalSec []int           `json:"variantIntervalSec"`
-	Variants           []VariantConfig `json:"variants"`
-	FloatAmp           *float64        `json:"floatAmp"`
-	FloatSpeed         *float64        `json:"floatSpeed"`
-	TiltDeg            *float64        `json:"tiltDeg"`
-	Breathe            *float64        `json:"breathe"`
-	Badge              *string         `json:"badge"`
-	Filter             *string         `json:"filter"`
+	Image              string             `json:"image"`
+	Static             string             `json:"static"`
+	MotionMode         string             `json:"motionMode"`
+	Loop               *bool              `json:"loop"`
+	VariantIntervalSec []int              `json:"variantIntervalSec"`
+	Variants           []VariantConfig    `json:"variants"`
+	Transitions        *TransitionsConfig `json:"transitions"`
+	FloatAmp           *float64           `json:"floatAmp"`
+	FloatSpeed         *float64           `json:"floatSpeed"`
+	TiltDeg            *float64           `json:"tiltDeg"`
+	Breathe            *float64           `json:"breathe"`
+	Badge              *string            `json:"badge"`
+	Filter             *string            `json:"filter"`
 }
 
 type rawManifest struct {
@@ -946,6 +956,10 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 		res.ID = dirID
 		if dirID != base.manifest.ID {
 			res.Name = dirID
+			for k, st := range res.States {
+				st.Transitions = nil
+				res.States[k] = st
+			}
 		}
 		return res
 	}
@@ -954,6 +968,13 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 		res.ID = strings.TrimSpace(raw.ID)
 	} else {
 		res.ID = dirID
+	}
+	// Do not inherit transition clips from the base theme when loading a different theme.
+	if res.ID != base.manifest.ID {
+		for k, st := range res.States {
+			st.Transitions = nil
+			res.States[k] = st
+		}
 	}
 	if strings.TrimSpace(raw.Name) != "" {
 		res.Name = strings.TrimSpace(raw.Name)
@@ -1082,6 +1103,31 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 			}
 			merged.Variants = valid
 		}
+		if sc.Transitions != nil {
+			tc := TransitionsConfig{
+				EnterMs: sc.Transitions.EnterMs,
+				ExitMs:  sc.Transitions.ExitMs,
+			}
+			if sc.Transitions.Enter != "" {
+				enterPath := normalizeAssetPath(sc.Transitions.Enter)
+				if fsFileExists(fsys, enterPath) {
+					tc.Enter = enterPath
+				}
+			}
+			if sc.Transitions.Exit != "" {
+				exitPath := normalizeAssetPath(sc.Transitions.Exit)
+				if fsFileExists(fsys, exitPath) {
+					tc.Exit = exitPath
+				}
+			}
+			if tc.Enter != "" || tc.Exit != "" {
+				merged.Transitions = &tc
+			} else {
+				merged.Transitions = nil
+			}
+		} else {
+			merged.Transitions = nil
+		}
 		if sc.FloatAmp != nil {
 			merged.FloatAmp = *sc.FloatAmp
 		}
@@ -1107,6 +1153,12 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 	for _, st := range CanonicalStates {
 		if _, ok := res.States[st]; !ok {
 			if baseSC, ok := base.manifest.States[st]; ok {
+				if res.ID != base.manifest.ID {
+					baseSC.Transitions = nil
+				} else if baseSC.Transitions != nil {
+					tc := *baseSC.Transitions
+					baseSC.Transitions = &tc
+				}
 				res.States[st] = baseSC
 			}
 		}
@@ -1231,6 +1283,10 @@ func cloneManifest(m Manifest) Manifest {
 		}
 		if len(v.Variants) > 0 {
 			v.Variants = append([]VariantConfig(nil), v.Variants...)
+		}
+		if v.Transitions != nil {
+			tc := *v.Transitions
+			v.Transitions = &tc
 		}
 		cp.States[k] = v
 	}

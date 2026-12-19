@@ -1,7 +1,7 @@
 {
   "name": "Pink Maid（章鱼女仆）",
   "author": "希落凛",
-  "version": "0.3.1",
+  "version": "0.3.5",
   "description": "Maidoro 默认主题：二次元形象的章鱼女仆变体（非原服装）",
   "vfxEnabled": true,
   "colors": {
@@ -40,7 +40,13 @@
       "breathe": 0.015,
       "badge": "sparkle",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/focus-enter.webm",
+        "exit": "assets/focus-exit.webm",
+        "enterMs": 1000,
+        "exitMs": 1000
+      }
     },
     "focus-end": {
       "image": "assets/focus-end.webm",
@@ -51,7 +57,13 @@
       "breathe": 0.025,
       "badge": "sweat",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/focus-end-enter.webm",
+        "exit": "assets/focus-end-exit.webm",
+        "enterMs": 1000,
+        "exitMs": 1000
+      }
     },
     "break": {
       "image": "assets/break.webm",
@@ -62,7 +74,13 @@
       "breathe": 0.03,
       "badge": "tea",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/break-enter.webm",
+        "exit": "assets/break-exit.webm",
+        "enterMs": 1000,
+        "exitMs": 1000
+      }
     },
     "long-break": {
       "image": "assets/long-break.webm",
@@ -73,7 +91,13 @@
       "breathe": 0.03,
       "badge": "zzz",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/long-break-enter.webm",
+        "exit": "assets/long-break-exit.webm",
+        "enterMs": 1000,
+        "exitMs": 1000
+      }
     },
     "paused": {
       "image": "assets/paused.webm",
@@ -95,7 +119,13 @@
       "breathe": 0.02,
       "badge": "sparkle",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/celebrate-enter.webm",
+        "exit": "assets/celebrate-exit.webm",
+        "enterMs": 2042,
+        "exitMs": 1042
+      }
     },
     "drag": {
       "image": "assets/drag.webm",

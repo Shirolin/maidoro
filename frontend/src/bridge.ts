@@ -20,6 +20,10 @@ import type {
   WeeklyReport,
 } from "./types";
 import { clamp } from "./utils/format";
+import type {
+  MotionDebugCommandPayload,
+  MotionDebugReportPayload,
+} from "./utils/transitionAudit";
 
 /**
  * MyGo Go service name bound via `mygo.Bind(&App{})` or `mygo.BindAs("App", svc)`.
@@ -27,6 +31,8 @@ import { clamp } from "./utils/format";
  */
 export const MYGO_SERVICE_NAME = "App";
 export const STATE_UPDATE_EVENT = "state:update";
+export const MOTION_COMMAND_EVENT = "motion:command";
+export const MOTION_REPORT_EVENT = "motion:report";
 
 export function isMyGoRuntime(): boolean {
   return typeof window !== "undefined" && typeof window.mygo?.call === "function";
@@ -1161,6 +1167,101 @@ export function Quit(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("Quit") : mockBackend.quit();
 }
 
+/* -------------------------------------------------------------------------- */
+/*  Motion Debug Passthrough (MyGo RPC/Events + Browser BroadcastChannel)     */
+/* -------------------------------------------------------------------------- */
+
+const MOTION_DEBUG_CHANNEL_NAME = "maidoro-motion-debug";
+
+type MotionChannelEnvelope =
+  | { kind: "command"; payload: MotionDebugCommandPayload }
+  | { kind: "report"; payload: MotionDebugReportPayload };
+
+const localMotionCommandListeners = new Set<(cmd: MotionDebugCommandPayload) => void>();
+const localMotionReportListeners = new Set<(report: MotionDebugReportPayload) => void>();
+let motionBroadcastChannel: BroadcastChannel | null = null;
+
+function ensureMotionBroadcastChannel(): BroadcastChannel | null {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
+    return null;
+  }
+  if (!motionBroadcastChannel) {
+    try {
+      motionBroadcastChannel = new BroadcastChannel(MOTION_DEBUG_CHANNEL_NAME);
+      motionBroadcastChannel.onmessage = (ev: MessageEvent<MotionChannelEnvelope>) => {
+        const msg = ev.data;
+        if (!msg || typeof msg !== "object") return;
+        if (msg.kind === "command") {
+          localMotionCommandListeners.forEach((fn) => fn(msg.payload));
+        } else if (msg.kind === "report") {
+          localMotionReportListeners.forEach((fn) => fn(msg.payload));
+        }
+      };
+    } catch {
+      return null;
+    }
+  }
+  return motionBroadcastChannel;
+}
+
+export function MotionDebugCommand(cmd: MotionDebugCommandPayload): Promise<void> {
+  if (isMyGoRuntime()) {
+    return invoke<void>("MotionDebugCommand", cmd);
+  }
+  const ch = ensureMotionBroadcastChannel();
+  try {
+    ch?.postMessage({ kind: "command", payload: cmd } satisfies MotionChannelEnvelope);
+  } catch {
+    // ignore BroadcastChannel failures
+  }
+  queueMicrotask(() => {
+    localMotionCommandListeners.forEach((fn) => fn(cmd));
+  });
+  return Promise.resolve();
+}
+
+export function MotionDebugReport(report: MotionDebugReportPayload): Promise<void> {
+  if (isMyGoRuntime()) {
+    return invoke<void>("MotionDebugReport", report);
+  }
+  const ch = ensureMotionBroadcastChannel();
+  try {
+    ch?.postMessage({ kind: "report", payload: report } satisfies MotionChannelEnvelope);
+  } catch {
+    // ignore BroadcastChannel failures
+  }
+  queueMicrotask(() => {
+    localMotionReportListeners.forEach((fn) => fn(report));
+  });
+  return Promise.resolve();
+}
+
+export function onMotionCommand(
+  listener: (cmd: MotionDebugCommandPayload) => void,
+): () => void {
+  if (isMyGoRuntime() && window.mygo) {
+    return window.mygo.on<MotionDebugCommandPayload>(MOTION_COMMAND_EVENT, listener);
+  }
+  ensureMotionBroadcastChannel();
+  localMotionCommandListeners.add(listener);
+  return () => {
+    localMotionCommandListeners.delete(listener);
+  };
+}
+
+export function onMotionReport(
+  listener: (report: MotionDebugReportPayload) => void,
+): () => void {
+  if (isMyGoRuntime() && window.mygo) {
+    return window.mygo.on<MotionDebugReportPayload>(MOTION_REPORT_EVENT, listener);
+  }
+  ensureMotionBroadcastChannel();
+  localMotionReportListeners.add(listener);
+  return () => {
+    localMotionReportListeners.delete(listener);
+  };
+}
+
 export function onStateUpdate(listener: (payload: AppStatePayload) => void): () => void {
   if (isMyGoRuntime() && window.mygo) {
     return window.mygo.on<AppStatePayload>(STATE_UPDATE_EVENT, listener);
@@ -1203,6 +1304,10 @@ export const bridge = {
   GetWeeklyReport,
   ShowContextMenu,
   Quit,
+  MotionDebugCommand,
+  MotionDebugReport,
+  onMotionCommand,
+  onMotionReport,
   onStateUpdate,
   isMyGoRuntime,
 };

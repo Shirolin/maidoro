@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math"
@@ -22,6 +23,10 @@ import (
 
 // stateUpdateEvent is the typed MyGo event pushed to all windows as "state:update".
 var stateUpdateEvent = mygo.NewEvent[AppStatePayload]("state:update")
+
+// motionCommandEvent and motionReportEvent bridge Settings motion debug panel and the live Pet window.
+var motionCommandEvent = mygo.NewEvent[json.RawMessage]("motion:command")
+var motionReportEvent = mygo.NewEvent[json.RawMessage]("motion:report")
 
 // SettingsPatch mirrors frontend SettingsPatch (all fields optional pointers).
 type SettingsPatch struct {
@@ -1874,6 +1879,35 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	menu := mygo.NewMenu(items)
 
 	menu.PopupAt(win, int(math.Round(x)), int(math.Round(y)))
+}
+
+func (a *AppRPC) MotionDebugCommand(cmd json.RawMessage) {
+	var parsed struct {
+		Action string `json:"action"`
+		RunID  string `json:"runId"`
+	}
+	_ = json.Unmarshal(cmd, &parsed)
+	if parsed.Action == "run-scenario" {
+		a.c.mu.Lock()
+		visible := a.c.petVisible
+		a.c.mu.Unlock()
+		if !visible {
+			payload, err := json.Marshal(map[string]any{
+				"ok":     false,
+				"runId":  parsed.RunID,
+				"reason": "桌宠当前已隐藏，请先显示桌宠后再演练",
+			})
+			if err == nil {
+				_ = motionReportEvent.Broadcast(json.RawMessage(payload))
+			}
+			return
+		}
+	}
+	_ = motionCommandEvent.Broadcast(cmd)
+}
+
+func (a *AppRPC) MotionDebugReport(report json.RawMessage) {
+	_ = motionReportEvent.Broadcast(report)
 }
 
 func (a *AppRPC) Quit() {

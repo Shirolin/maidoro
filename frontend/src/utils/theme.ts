@@ -26,6 +26,17 @@ export interface ResolvedStateMedia {
   loop: boolean;
 }
 
+export interface ResolvedTransitionClip {
+  url: string;
+  durationMs: number;
+  isVideo: boolean;
+}
+
+export interface ResolvedStateTransitions {
+  enter: ResolvedTransitionClip | null;
+  exit: ResolvedTransitionClip | null;
+}
+
 export const DEFAULT_THEME_COLORS: ResolvedThemeColors = {
   primary: "#F27B9B",
   primaryLight: "#F6A6BC",
@@ -128,7 +139,49 @@ export function resolveStateConfig(
     loop: found.loop,
     variantIntervalSec: found.variantIntervalSec,
     variants: found.variants,
+    transitions: found.transitions,
   };
+}
+
+const DEFAULT_TRANSITION_DURATION_MS = 1000;
+
+export function resolveStateTransitions(
+  theme: ThemeManifest | null | undefined,
+  state: PetVisualState,
+  version: number,
+): ResolvedStateTransitions {
+  const tr = theme?.states?.[state]?.transitions;
+  if (!tr) {
+    return { enter: null, exit: null };
+  }
+  const themeId = theme?.id || "pink-maid";
+
+  const enterFile = typeof tr.enter === "string" ? tr.enter.trim() : "";
+  const exitFile = typeof tr.exit === "string" ? tr.exit.trim() : "";
+
+  const enter: ResolvedTransitionClip | null = enterFile
+    ? {
+        url: buildAssetUrl(themeId, enterFile, version),
+        durationMs:
+          typeof tr.enterMs === "number" && Number.isFinite(tr.enterMs) && tr.enterMs > 0
+            ? tr.enterMs
+            : DEFAULT_TRANSITION_DURATION_MS,
+        isVideo: isVideoMedia(enterFile),
+      }
+    : null;
+
+  const exit: ResolvedTransitionClip | null = exitFile
+    ? {
+        url: buildAssetUrl(themeId, exitFile, version),
+        durationMs:
+          typeof tr.exitMs === "number" && Number.isFinite(tr.exitMs) && tr.exitMs > 0
+            ? tr.exitMs
+            : DEFAULT_TRANSITION_DURATION_MS,
+        isVideo: isVideoMedia(exitFile),
+      }
+    : null;
+
+  return { enter, exit };
 }
 
 export function resolveMotionMode(cfg: ThemeStateConfig): MotionMode {

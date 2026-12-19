@@ -45,6 +45,7 @@ import {
   phaseLabelZh,
 } from "../utils/format";
 import { playThemeSound } from "../utils/sound";
+import { MotionDebugPanel } from "../components/MotionDebugPanel";
 import { buildAssetUrl, isVideoMedia } from "../utils/theme";
 import "../styles/settings.css";
 
@@ -53,7 +54,7 @@ interface SettingsPageProps {
 }
 
 type ActiveTab = "settings" | "stats";
-type SettingsSection = "focus" | "ambient" | "guard" | "appearance" | "system";
+type SettingsSection = "focus" | "ambient" | "guard" | "appearance" | "motion" | "system";
 type HotkeyField = "hotkeyToggle" | "hotkeyVisibility" | "hotkeyClickThrough";
 
 const DAILY_GOAL_PRESETS = [60, 100, 150, 240];
@@ -1298,6 +1299,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   ),
                 },
                 {
+                  id: "motion",
+                  label: "动作与动画",
+                  dot: "",
+                  icon: (
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="2" y="3" width="12" height="10" rx="2" />
+                      <path d="M6.6 5.8v4.4L10.4 8z" />
+                    </svg>
+                  ),
+                },
+                {
                   id: "system",
                   label: "系统与热键",
                   dot: "",
@@ -1324,7 +1336,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
           </aside>
 
           <div className="settings-scroll">
-            <main className="settings-content is-sectioned">
+            <main className={`settings-content is-sectioned${section === "motion" ? " is-wide" : ""}`}>
               {section === "focus" && (
                 <>
             {/* Timer Durations & Mode Presets */}
@@ -2450,6 +2462,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               </div>
             </section>
                 </>
+              )}
+              {section === "motion" && (
+                <MotionDebugPanel
+                  activeTheme={activeTheme}
+                  themeVersion={themeVersion}
+                  onToast={showToast}
+                />
               )}
             </main>
           </div>

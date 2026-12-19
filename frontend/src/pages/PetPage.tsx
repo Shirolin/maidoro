@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  MotionDebugReport,
   MoveWindowBy,
   OpenSettings,
   Poke,
@@ -13,13 +14,20 @@ import {
   TimerToggle,
   UpdateSettings,
   isMyGoRuntime,
+  onMotionCommand,
 } from "../bridge";
-import { PetMediaCrossfade } from "../components/PetMediaCrossfade";
+import { PetMediaCrossfade, type MediaDebugOptions } from "../components/PetMediaCrossfade";
 import { PetVfxLayer, type VfxBurstEvent, type VfxBurstKind } from "../components/PetVfxLayer";
 import type { AppStatePayload, InputRect, PetVisualState, ThemeVariant } from "../types";
 import { clamp, formatMMSS, phaseLabelZh } from "../utils/format";
 import { DEFAULT_AMBIENT_SETTINGS, ambientMixer } from "../utils/ambient";
 import { playThemeSound } from "../utils/sound";
+import {
+  MOTION_SCENARIOS,
+  createRuntimeProbe,
+  type MotionScenarioId,
+  type RuntimeProbeHandle,
+} from "../utils/transitionAudit";
 import {
   buildAssetUrl,
   isVfxEnabled,
@@ -30,9 +38,11 @@ import {
   resolveStateConfig,
   resolveStateFilter,
   resolveStateMedia,
+  resolveStateTransitions,
   resolveThemeColors,
   resolveVariantIntervalMs,
 } from "../utils/theme";
+import { usePetTransition } from "../utils/usePetTransition";
 import "../styles/pet.css";
 
 interface PetPageProps {
@@ -51,6 +61,7 @@ const BUBBLE_FADE_MS = 320;
 type ActionAnimClass =
   | ""
   | "pet-action-swap"
+  | "pet-action-fallback-squash"
   | "pet-action-shake"
   | "pet-action-pause-pop"
   | "pet-action-land"
@@ -178,7 +189,27 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const spriteWrapRef = useRef<HTMLDivElement | null>(null);
+  const actionWrapRef = useRef<HTMLDivElement | null>(null);
+  const mediaStackRef = useRef<HTMLDivElement | null>(null);
   const shadowRef = useRef<HTMLDivElement | null>(null);
+
+  // Live rehearsal session driven by Settings -> Motion Debug panel (zero overhead when null)
+  const [rehearsal, setRehearsal] = useState<{
+    runId: string;
+    scenario: MotionScenarioId;
+    state: PetVisualState;
+    dissolve: "staggered" | "linear";
+    blendMs: number;
+  } | null>(null);
+  const rehearsalActiveRef = useRef<{
+    runId: string;
+    scenario: MotionScenarioId;
+    timers: number[];
+    probe: RuntimeProbeHandle | null;
+  } | null>(null);
+  const miniModeRef = useRef(windowState.miniMode);
+  miniModeRef.current = windowState.miniMode;
+  const visualStateRef = useRef<PetVisualState>("idle");
 
   const [hovered, setHovered] = useState(false);
   const [capsuleHovered, setCapsuleHovered] = useState(false);
@@ -353,11 +384,157 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     [activeTheme, visualState],
   );
 
-  // Target state media (supports v0.3.0 native WebM/WebP + v0.2.0 procedural static PNG)
-  const baseMedia = useMemo(
-    () => resolveStateMedia(activeTheme, visualState, themeVersion),
-    [activeTheme, visualState, themeVersion],
+  // Transition routing layer downstream of visualState (enter/exit clips, interrupts, fallback)
+  visualStateRef.current = visualState;
+  const effectiveVisualState: PetVisualState = rehearsal ? rehearsal.state : visualState;
+  const transition = usePetTransition(effectiveVisualState, activeTheme, themeVersion);
+
+  const finishRehearsal = useCallback(
+    (opts?: { aborted?: boolean; reason?: string; silent?: boolean }) => {
+      const active = rehearsalActiveRef.current;
+      if (!active) return;
+      rehearsalActiveRef.current = null;
+      for (const id of active.timers) {
+        window.clearTimeout(id);
+      }
+      const summary = active.probe?.stop(
+        opts?.aborted ? { aborted: true, reason: opts.reason } : undefined,
+      );
+      setRehearsal(null);
+      if (!opts?.silent) {
+        void MotionDebugReport({
+          ok: true,
+          runId: active.runId,
+          scenario: active.scenario,
+          aborted: opts?.aborted,
+          reason: opts?.reason,
+          summary,
+        }).catch(() => {});
+      }
+    },
+    [],
   );
+
+  // Subscribe to motion:command from Settings panel / CLI audit harness
+  useEffect(() => {
+    const off = onMotionCommand((cmd) => {
+      if (!cmd || !cmd.action) return;
+      if (cmd.action === "abort") {
+        const cur = rehearsalActiveRef.current;
+        if (cur && (!cmd.runId || cur.runId === cmd.runId)) {
+          finishRehearsal({ aborted: true, reason: "aborted-by-command" });
+        }
+        return;
+      }
+      if (cmd.action !== "run-scenario") return;
+
+      if (miniModeRef.current) {
+        void MotionDebugReport({
+          ok: false,
+          runId: cmd.runId,
+          scenario: cmd.scenario,
+          reason: "桌宠处于迷你模式，请先切回普通视图后再演练",
+        }).catch(() => {});
+        return;
+      }
+      if (document.hidden) {
+        void MotionDebugReport({
+          ok: false,
+          runId: cmd.runId,
+          scenario: cmd.scenario,
+          reason: "桌宠窗口当前隐藏，请先显示桌宠后再演练",
+        }).catch(() => {});
+        return;
+      }
+
+      const scenarioId = cmd.scenario;
+      const scenarioDef = scenarioId ? MOTION_SCENARIOS[scenarioId] : undefined;
+      if (!scenarioId || !scenarioDef || scenarioDef.steps.length === 0) {
+        void MotionDebugReport({
+          ok: false,
+          runId: cmd.runId,
+          scenario: scenarioId,
+          reason: "未知的演练场景",
+        }).catch(() => {});
+        return;
+      }
+
+      if (rehearsalActiveRef.current) {
+        finishRehearsal({ aborted: true, reason: "superseded" });
+      }
+
+      const dissolve: "staggered" | "linear" =
+        cmd.dissolve === "linear" ? "linear" : "staggered";
+      const blendMs =
+        typeof cmd.blendMs === "number" && Number.isFinite(cmd.blendMs) && cmd.blendMs >= 0
+          ? Math.round(cmd.blendMs)
+          : 75;
+
+      const stackEl = mediaStackRef.current;
+      const probe = stackEl
+        ? createRuntimeProbe(stackEl, {
+            scenarioId,
+            dissolve,
+            blendMs,
+          })
+        : null;
+
+      const timers: number[] = [];
+      rehearsalActiveRef.current = {
+        runId: cmd.runId,
+        scenario: scenarioId,
+        timers,
+        probe,
+      };
+
+      const firstStep = scenarioDef.steps[0];
+      const initialState: PetVisualState =
+        firstStep.delayMs <= 0 ? firstStep.state : visualStateRef.current;
+
+      setRehearsal({
+        runId: cmd.runId,
+        scenario: scenarioId,
+        state: initialState,
+        dissolve,
+        blendMs,
+      });
+
+      let elapsed = 0;
+      scenarioDef.steps.forEach((step, idx) => {
+        elapsed += Math.max(0, step.delayMs);
+        if (idx === 0 && step.delayMs <= 0) return;
+        const tid = window.setTimeout(() => {
+          if (rehearsalActiveRef.current?.runId !== cmd.runId) return;
+          setRehearsal((prev) =>
+            prev && prev.runId === cmd.runId ? { ...prev, state: step.state } : prev,
+          );
+        }, elapsed);
+        timers.push(tid);
+      });
+
+      const doneTid = window.setTimeout(() => {
+        if (rehearsalActiveRef.current?.runId !== cmd.runId) return;
+        finishRehearsal();
+      }, elapsed + 120);
+      timers.push(doneTid);
+    });
+
+    return () => {
+      off();
+      finishRehearsal({ aborted: true, reason: "unmounted", silent: true });
+    };
+  }, [finishRehearsal]);
+
+  const rehearsalDebugOptions = useMemo<MediaDebugOptions | undefined>(() => {
+    if (!rehearsal) return undefined;
+    return {
+      blendMs: rehearsal.blendMs,
+      dissolve: rehearsal.dissolve,
+      onSwap: (e) => {
+        rehearsalActiveRef.current?.probe?.recordSwap(e);
+      },
+    };
+  }, [rehearsal]);
 
   const miniMedia = useMemo(
     () => resolveStateMedia(activeTheme, "mini", themeVersion),
@@ -374,9 +551,16 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     [activeTheme, themeVersion],
   );
 
-  // Occasional variant scheduler (paused during drag / poke / celebrate / paused / mini)
+  const celebrateTransitions = useMemo(
+    () => resolveStateTransitions(activeTheme, "celebrate", themeVersion),
+    [activeTheme, themeVersion],
+  );
+
+  // Occasional variant scheduler (paused during rehearsal / transitions / drag / poke / celebrate / paused / mini)
   const variantBlocked =
     windowState.miniMode ||
+    Boolean(rehearsal) ||
+    transition.isTransitioning ||
     visualState === "drag" ||
     visualState === "poke" ||
     visualState === "celebrate" ||
@@ -437,53 +621,72 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   }, [variantBlocked, activeVariant, stateConfig.variants, stateConfig.variantIntervalSec]);
 
   const effectiveMedia = useMemo(() => {
+    if (transition.isTransitioning) {
+      return transition.displayMedia;
+    }
     if (activeVariant && !variantBlocked) {
       const variantUrl = buildAssetUrl(activeTheme.id, activeVariant.image, themeVersion);
       const isVid = isVideoMedia(activeVariant.image);
       return {
         url: variantUrl,
-        fallbackStaticUrl: baseMedia.fallbackStaticUrl,
+        fallbackStaticUrl: transition.displayMedia.fallbackStaticUrl,
         isVideo: isVid,
-        motionMode: isVid ? ("native" as const) : baseMedia.motionMode,
+        motionMode: isVid ? ("native" as const) : transition.displayMedia.motionMode,
         loop: false,
       };
     }
-    return baseMedia;
-  }, [activeVariant, variantBlocked, activeTheme.id, themeVersion, baseMedia]);
-
-  const handleMediaEnded = useCallback(() => {
-    if (activeVariant) {
-      setActiveVariant(null);
-      return;
-    }
-    if (isPoked && pokeMedia.isVideo && !pokeMedia.loop) {
-      if (pokeTimerRef.current !== null) {
-        window.clearTimeout(pokeTimerRef.current);
-        pokeTimerRef.current = null;
-      }
-      setIsPoked(false);
-      return;
-    }
-    if (isCelebrating && celebrateMedia.isVideo && !celebrateMedia.loop) {
-      if (celebrateTimerRef.current !== null) {
-        window.clearTimeout(celebrateTimerRef.current);
-        celebrateTimerRef.current = null;
-      }
-      setIsCelebrating(false);
-    }
+    return transition.displayMedia;
   }, [
+    transition.isTransitioning,
+    transition.displayMedia,
     activeVariant,
-    isPoked,
-    pokeMedia.isVideo,
-    pokeMedia.loop,
-    isCelebrating,
-    celebrateMedia.isVideo,
-    celebrateMedia.loop,
+    variantBlocked,
+    activeTheme.id,
+    themeVersion,
   ]);
+
+  const handleMediaEnded = useCallback(
+    (endedClipSeq?: number) => {
+      if (transition.isTransitioning) {
+        transition.handleClipEnded(endedClipSeq);
+        return;
+      }
+      if (activeVariant) {
+        setActiveVariant(null);
+        return;
+      }
+      if (isPoked && pokeMedia.isVideo && !pokeMedia.loop) {
+        if (pokeTimerRef.current !== null) {
+          window.clearTimeout(pokeTimerRef.current);
+          pokeTimerRef.current = null;
+        }
+        setIsPoked(false);
+        return;
+      }
+      if (isCelebrating && celebrateMedia.isVideo && !celebrateMedia.loop) {
+        if (celebrateTimerRef.current !== null) {
+          window.clearTimeout(celebrateTimerRef.current);
+          celebrateTimerRef.current = null;
+        }
+        setIsCelebrating(false);
+      }
+    },
+    [
+      transition.isTransitioning,
+      transition.handleClipEnded,
+      activeVariant,
+      isPoked,
+      pokeMedia.isVideo,
+      pokeMedia.loop,
+      isCelebrating,
+      celebrateMedia.isVideo,
+      celebrateMedia.loop,
+    ],
+  );
 
   const triggerBurst = useCallback(
     (kind: VfxBurstKind, extra?: Omit<VfxBurstEvent, "id" | "kind">) => {
-      if (!vfxEnabled) return;
+      if (!vfxEnabled || rehearsalActiveRef.current) return;
       burstSeqRef.current += 1;
       setBurstEvent({ id: burstSeqRef.current, kind, ...extra });
     },
@@ -503,8 +706,20 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     }
   }, []);
 
-  const handleMediaSwapped = useCallback(() => {
-    if (effectiveMedia.motionMode === "native") return;
+  // Restart CSS keyframe animation cleanly without remounting PetMediaCrossfade
+  useLayoutEffect(() => {
+    const el = actionWrapRef.current;
+    if (!el || !actionAnim.cls) return;
+    el.style.animation = "none";
+    void el.offsetWidth;
+    el.style.animation = "";
+  }, [actionAnim.id, actionAnim.cls]);
+
+  const lastFallbackSquashSeqRef = useRef(0);
+  useEffect(() => {
+    if (transition.fallbackSquashSeq === lastFallbackSquashSeqRef.current) return;
+    lastFallbackSquashSeqRef.current = transition.fallbackSquashSeq;
+    if (windowState.miniMode) return;
     setActionAnim((prev) => {
       if (
         prev.cls === "pet-action-poke" ||
@@ -515,9 +730,34 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       ) {
         return prev;
       }
+      return { id: prev.id + 1, cls: "pet-action-fallback-squash" };
+    });
+    if (actionClearTimerRef.current !== null) {
+      window.clearTimeout(actionClearTimerRef.current);
+    }
+    actionClearTimerRef.current = window.setTimeout(() => {
+      setActionAnim((prev) =>
+        prev.cls === "pet-action-fallback-squash" ? { id: prev.id, cls: "" } : prev,
+      );
+    }, 260);
+  }, [transition.fallbackSquashSeq, windowState.miniMode]);
+
+  const handleMediaSwapped = useCallback(() => {
+    if (transition.isTransitioning || effectiveMedia.motionMode === "native") return;
+    setActionAnim((prev) => {
+      if (
+        prev.cls === "pet-action-fallback-squash" ||
+        prev.cls === "pet-action-poke" ||
+        prev.cls === "pet-action-poke-rapid" ||
+        prev.cls === "pet-action-land" ||
+        prev.cls === "pet-action-celebrate" ||
+        prev.cls === "pet-action-shake"
+      ) {
+        return prev;
+      }
       return { id: prev.id + 1, cls: "pet-action-swap" };
     });
-  }, [effectiveMedia.motionMode]);
+  }, [transition.isTransitioning, effectiveMedia.motionMode]);
 
   // Trigger state-entry VFX bursts & micro-animations
   const prevVisualStateRef = useRef<PetVisualState | null>(null);
@@ -543,12 +783,22 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const triggerCelebrate = useCallback(() => {
     setIsCelebrating(true);
     const isOneShotCelebrateVideo = celebrateMedia.isVideo && !celebrateMedia.loop;
+    const celebrateEnterMs = celebrateTransitions.enter?.durationMs ?? 0;
+    const prevExitMs =
+      resolveStateTransitions(activeTheme, transition.displayState, themeVersion).exit?.durationMs ??
+      resolveStateTransitions(activeTheme, "focus", themeVersion).exit?.durationMs ??
+      0;
+    const celebrateDurationMs =
+      celebrateEnterMs > 0
+        ? Math.max(CELEBRATE_DURATION_MS, prevExitMs + celebrateEnterMs + 2600)
+        : CELEBRATE_DURATION_MS;
+
     if (windowState.miniMode) {
       triggerBurst("mini-celebrate");
     } else {
       triggerBurst("celebrate");
       if (celebrateMedia.motionMode !== "native") {
-        triggerActionAnim("pet-action-celebrate", CELEBRATE_DURATION_MS);
+        triggerActionAnim("pet-action-celebrate", celebrateDurationMs);
       }
     }
     if (celebrateTimerRef.current !== null) {
@@ -559,13 +809,19 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         celebrateTimerRef.current = null;
         setIsCelebrating(false);
       },
-      isOneShotCelebrateVideo ? NATIVE_VIDEO_FALLBACK_TIMEOUT_MS : CELEBRATE_DURATION_MS,
+      isOneShotCelebrateVideo
+        ? Math.max(NATIVE_VIDEO_FALLBACK_TIMEOUT_MS, celebrateDurationMs)
+        : celebrateDurationMs,
     );
   }, [
+    activeTheme,
+    themeVersion,
+    transition.displayState,
     windowState.miniMode,
     celebrateMedia.isVideo,
     celebrateMedia.loop,
     celebrateMedia.motionMode,
+    celebrateTransitions.enter?.durationMs,
     triggerBurst,
     triggerActionAnim,
   ]);
@@ -595,6 +851,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   useEffect(() => {
     if (!dialogue || !dialogue.text || dialogue.id === lastDialogueIdRef.current) return;
     lastDialogueIdRef.current = dialogue.id;
+    if (rehearsalActiveRef.current) return;
 
     clearBubbleTimers();
     setBubbleText(dialogue.text);
@@ -632,6 +889,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   useEffect(() => {
     if (!sound || !sound.name || sound.id === lastSoundIdRef.current) return;
     lastSoundIdRef.current = sound.id;
+    if (rehearsalActiveRef.current) return;
 
     if (sound.name === "complete") {
       triggerCelebrate();
@@ -802,6 +1060,9 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   // Trigger poke visual + rapid-poke easter egg + IPC
   const triggerPoke = useCallback(
     (clientX?: number, clientY?: number) => {
+      if (rehearsalActiveRef.current) {
+        finishRehearsal({ aborted: true, reason: "user-interaction" });
+      }
       const now = Date.now();
       const recent = pokeTimestampsRef.current.filter((t) => now - t <= RAPID_POKE_WINDOW_MS);
       recent.push(now);
@@ -844,7 +1105,14 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
 
       void Poke().catch(() => {});
     },
-    [windowState.miniMode, pokeMedia.isVideo, pokeMedia.loop, triggerActionAnim, triggerBurst],
+    [
+      finishRehearsal,
+      windowState.miniMode,
+      pokeMedia.isVideo,
+      pokeMedia.loop,
+      triggerActionAnim,
+      triggerBurst,
+    ],
   );
 
   // Pointer drag / poke handlers
@@ -875,6 +1143,9 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       const totalDist = Math.hypot(e.screenX - drag.startX, e.screenY - drag.startY);
       if (!drag.moved && totalDist > DRAG_THRESHOLD_PX) {
         drag.moved = true;
+        if (rehearsalActiveRef.current) {
+          finishRehearsal({ aborted: true, reason: "user-interaction" });
+        }
         setIsDragging(true);
         if (!windowState.miniMode) {
           triggerBurst("drag-start");
@@ -910,7 +1181,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         }
       }
     },
-    [windowState.locked, windowState.miniMode, triggerBurst],
+    [finishRehearsal, windowState.locked, windowState.miniMode, triggerBurst],
   );
 
   const finishPointer = useCallback(
@@ -1197,24 +1468,41 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 {/* Layer 2: Character Sprite (rAF loop + action keyframes + 180ms dual-layer crossfade) */}
                 <div className="pet-sprite-wrap" ref={spriteWrapRef}>
                   <div
-                    key={actionAnim.cls ? `${actionAnim.cls}-${actionAnim.id}` : "idle-action"}
+                    ref={actionWrapRef}
                     className={`pet-action-wrap${actionAnim.cls ? ` ${actionAnim.cls}` : ""}`}
                   >
                     <PetMediaCrossfade
+                      ref={mediaStackRef}
                       src={effectiveMedia.url}
                       fallbackSrc={effectiveMedia.fallbackStaticUrl}
                       isVideo={effectiveMedia.isVideo}
                       loop={effectiveMedia.loop}
-                      playbackKey={visualState === "poke" ? pokePlaybackSeq : 0}
+                      playbackKey={
+                        transition.isTransitioning
+                          ? transition.clipSeq
+                          : visualState === "poke"
+                            ? pokePlaybackSeq
+                            : 0
+                      }
+                      clipSeq={transition.clipSeq}
+                      transitionMode={
+                        activeVariant && !transition.isTransitioning
+                          ? "crossfade"
+                          : transition.transitionMode
+                      }
+                      preloadUrls={transition.preloadUrls}
                       alt={activeTheme.name}
                       filterStyle={spriteFilterStyle}
+                      debug={rehearsalDebugOptions}
                       onMediaEnded={
+                        transition.isTransitioning ||
                         activeVariant ||
                         (visualState === "poke" && !effectiveMedia.loop) ||
                         (visualState === "celebrate" && !effectiveMedia.loop)
                           ? handleMediaEnded
                           : undefined
                       }
+                      onMediaError={transition.isTransitioning ? transition.handleClipError : undefined}
                       onSwapped={handleMediaSwapped}
                     />
                   </div>
