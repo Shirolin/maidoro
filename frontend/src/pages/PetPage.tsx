@@ -181,6 +181,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const shadowRef = useRef<HTMLDivElement | null>(null);
 
   const [hovered, setHovered] = useState(false);
+  const [capsuleHovered, setCapsuleHovered] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isPoked, setIsPoked] = useState(false);
@@ -245,6 +246,20 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const canFinishStopwatch =
     isStopwatch && timer.phase === "focus" && (timer.state === "focus" || timer.state === "paused");
   const activeTag = timer.activeTag ?? settings.activeTag ?? "";
+  const activeNote = (settings.activeNote ?? "").trim();
+  const petOpacity = clamp(settings.petOpacity ?? 1, 0.6, 1);
+  const effectiveOpacity = windowState.clickThrough
+    ? Math.min(Number((petOpacity * 0.65).toFixed(2)), 0.55)
+    : petOpacity;
+  const showNoteTooltip =
+    capsuleHovered &&
+    Boolean(activeNote) &&
+    !tagPickerOpen &&
+    !scaleHud &&
+    !windowState.clickThrough;
+  const capsuleTitle = activeNote
+    ? `当前小记：${activeNote}（点击开始/暂停，右键打开菜单）`
+    : "点击开始/暂停，右键打开菜单";
   const availableTags = settings.tags ?? [];
   const ambient = settings.ambient ?? DEFAULT_AMBIENT_SETTINGS;
   const shouldPlayAmbient = ambient.enabled && (!ambient.followFocus || timer.state === "focus");
@@ -1028,6 +1043,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     "--pet-bubble-border": colors.bubbleBorder,
     "--pet-bubble-text": colors.bubbleText,
     "--pet-anchor": anchorOrigin,
+    "--pet-opacity": String(effectiveOpacity),
   } as React.CSSProperties;
 
   const spriteDim = Math.round(BASE_SPRITE_SIZE * scale);
@@ -1075,12 +1091,21 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
           <div
             className={`pet-mini${windowState.locked ? " is-locked" : ""}${isDragging ? " is-dragging" : ""}`}
             data-input-region="true"
+            title={capsuleTitle}
+            onMouseEnter={() => setCapsuleHovered(true)}
+            onMouseLeave={() => setCapsuleHovered(false)}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={(e) => finishPointer(e, false)}
             onPointerCancel={(e) => finishPointer(e, true)}
             onContextMenu={handleContextMenu}
           >
+            {showNoteTooltip && (
+              <div className="pet-note-tooltip is-mini" role="tooltip">
+                {activeTag && <span className="pet-note-tooltip-tag">#{activeTag}</span>}
+                <span className="pet-note-tooltip-text">{activeNote}</span>
+              </div>
+            )}
             <PetVfxLayer
               visualState="mini"
               badge="none"
@@ -1332,9 +1357,18 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 </div>
               )}
 
+              {showNoteTooltip && (
+                <div className="pet-note-tooltip" role="tooltip">
+                  {activeTag && <span className="pet-note-tooltip-tag">#{activeTag}</span>}
+                  <span className="pet-note-tooltip-text">{activeNote}</span>
+                </div>
+              )}
+
               <div
                 className={`pet-capsule${capsuleMoodClass}`}
                 data-input-region="true"
+                onMouseEnter={() => setCapsuleHovered(true)}
+                onMouseLeave={() => setCapsuleHovered(false)}
                 onClick={() => {
                   if (tagPickerOpen) {
                     setTagPickerOpen(false);
@@ -1343,7 +1377,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                   void TimerToggle().catch(() => {});
                 }}
                 onContextMenu={handleContextMenu}
-                title="点击开始/暂停，右键打开菜单"
+                title={capsuleTitle}
               >
                 <div className="pet-octo-ring">
                   <OctopusProgressBadge progress={progress} ringColor={ringColor} />

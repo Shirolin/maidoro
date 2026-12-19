@@ -9,6 +9,7 @@ import {
   ImportThemeZip,
   ListOpenWindows,
   OpenThemesDir,
+  ResetPetPosition,
   SetScale,
   SettingsClose,
   SettingsMinimize,
@@ -873,7 +874,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const petScale = clamp(windowState?.scale || defaultPetScale, 0.6, 1.8);
   const petScalePct = Math.round(petScale * 100);
   const defaultPetScalePct = Math.round(defaultPetScale * 100);
+  const petOpacity = clamp(settings.petOpacity ?? 1, 0.6, 1);
+  const petOpacityPct = Math.round(petOpacity * 100);
   const wheelScaleMode: WheelScaleMode = settings.wheelScaleMode || "ctrl";
+
+  const handleResetPetPosition = useCallback(async () => {
+    try {
+      await ResetPetPosition();
+      showToast("已将桌宠位置重置到主屏右下角");
+    } catch (err) {
+      showToast(`重置桌宠位置失败：${err instanceof Error ? err.message : String(err)}`, true);
+    }
+  }, [showToast]);
 
   const handleSetPetScale = useCallback(
     async (nextScale: number, notify = false) => {
@@ -2218,6 +2230,53 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       重置 ({defaultPetScalePct}%)
                     </button>
                   </div>
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">桌宠不透明度</span>
+                    <span className="setting-desc">调节悬浮窗透明度（60%–100%），减少遮挡</span>
+                  </div>
+                  <div className="inline-controls is-nowrap">
+                    <input
+                      type="range"
+                      aria-label="桌宠不透明度滑块"
+                      className="volume-slider"
+                      min={60}
+                      max={100}
+                      step={5}
+                      value={petOpacityPct}
+                      style={{
+                        "--slider-pct": `${Math.round(((petOpacityPct - 60) / 40) * 100)}%`,
+                      } as React.CSSProperties}
+                      onChange={(e) =>
+                        patchSettings({ petOpacity: Number(e.target.value) / 100 })
+                      }
+                    />
+                    <span className="volume-value tabular-nums">{petOpacityPct}%</span>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={petOpacityPct >= 100}
+                      onClick={() => patchSettings({ petOpacity: 1.0 })}
+                    >
+                      重置
+                    </button>
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">桌宠窗口位置</span>
+                    <span className="setting-desc">多屏切换或拖到边缘找不到桌宠时，一键召回至主屏右下角</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void handleResetPetPosition()}
+                  >
+                    重置位置
+                  </button>
                 </div>
 
                 <div className="setting-row">

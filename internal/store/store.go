@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -200,6 +201,7 @@ type Settings struct {
 	DailyGoalMinutes      int                `json:"dailyGoalMinutes"`
 	WellnessReminders     bool               `json:"wellnessReminders"`
 	WheelScaleMode        string             `json:"wheelScaleMode,omitempty"`
+	PetOpacity            float64            `json:"petOpacity,omitempty"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -227,6 +229,7 @@ func DefaultSettings() Settings {
 		DailyGoalMinutes:      100,
 		WellnessReminders:     true,
 		WheelScaleMode:        WheelScaleCtrl,
+		PetOpacity:            1.0,
 	}
 }
 
@@ -345,6 +348,14 @@ func normalizeSettings(s Settings) Settings {
 	s.ActiveNote = NormalizeNote(s.ActiveNote)
 	s.Appearance = normalizeAppearance(s.Appearance)
 	s.WheelScaleMode = normalizeWheelScaleMode(s.WheelScaleMode)
+	if s.PetOpacity == 0 {
+		s.PetOpacity = 1.0
+	} else if s.PetOpacity < 0.6 {
+		s.PetOpacity = 0.6
+	} else if s.PetOpacity > 1.0 {
+		s.PetOpacity = 1.0
+	}
+	s.PetOpacity = math.Round(s.PetOpacity*100) / 100
 	s.Ambient = normalizeAmbientSettings(s.Ambient)
 	s.FocusGuard = normalizeFocusGuardSettings(s.FocusGuard)
 	if s.DailyGoalMinutes == 0 {

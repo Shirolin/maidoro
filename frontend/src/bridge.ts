@@ -355,6 +355,7 @@ class MockBackend {
       dailyGoalMinutes: 100,
       wellnessReminders: true,
       wheelScaleMode: "ctrl",
+      petOpacity: 1.0,
     };
 
     const weekly = createMockWeekly();
@@ -1002,6 +1003,13 @@ class MockBackend {
     };
   }
 
+  async resetPetPosition(): Promise<void> {
+    this.state.windowState.x = 100;
+    this.state.windowState.y = 100;
+    this.state.windowState.hasPosition = true;
+    this.emit();
+  }
+
   async showContextMenu(x: number, y: number): Promise<void> {
     console.info("[MockBridge] ShowContextMenu", { x, y });
   }
@@ -1075,6 +1083,10 @@ export function ToggleMiniMode(): Promise<void> {
 
 export function ToggleClickThrough(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("ToggleClickThrough") : mockBackend.toggleClickThrough();
+}
+
+export function ResetPetPosition(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("ResetPetPosition") : mockBackend.resetPetPosition();
 }
 
 export function OpenSettings(): Promise<void> {
@@ -1172,6 +1184,7 @@ export const bridge = {
   ToggleLock,
   ToggleMiniMode,
   ToggleClickThrough,
+  ResetPetPosition,
   OpenSettings,
   SettingsMinimize,
   SettingsToggleMaximize,

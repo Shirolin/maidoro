@@ -235,8 +235,8 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	if cfg.FocusGuard.Enabled || cfg.FocusGuard.GraceSeconds != 10 || cfg.FocusGuard.CooldownSeconds != 90 || len(cfg.FocusGuard.Processes) == 0 {
 		t.Fatalf("expected default focusGuard preserved on legacy load, got %+v", cfg.FocusGuard)
 	}
-	if cfg.DailyGoalMinutes != 100 || !cfg.WellnessReminders || cfg.WheelScaleMode != WheelScaleCtrl {
-		t.Fatalf("expected default dailyGoalMinutes=100, wellnessReminders=true & wheelScaleMode=ctrl on legacy load, got %+v", cfg)
+	if cfg.DailyGoalMinutes != 100 || !cfg.WellnessReminders || cfg.WheelScaleMode != WheelScaleCtrl || cfg.PetOpacity != 1.0 {
+		t.Fatalf("expected default dailyGoalMinutes=100, wellnessReminders=true, wheelScaleMode=ctrl & petOpacity=1.0 on legacy load, got %+v", cfg)
 	}
 
 	// Normalization: trim, dedupe, clamp length, invalid timerMode fallback, ambient & focusGuard clamp.
@@ -259,6 +259,7 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	cfg.DailyGoalMinutes = 5 // clamps to 15
 	cfg.WellnessReminders = false
 	cfg.WheelScaleMode = "invalid-mode" // falls back to ctrl
+	cfg.PetOpacity = 0.2                // clamps to 0.6
 	cfg.Tags = []string{"  编码 ", "", "编码", "阅读", "超长标签名称测试超过二十个字符的时候会被自动截断掉的哦"}
 	cfg.ActiveTag = " 编码 "
 	if err := st.SaveSettings(cfg); err != nil {
@@ -280,9 +281,17 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	if !loaded.FocusGuard.Enabled || !loaded.FocusGuard.SoundAlert || loaded.FocusGuard.GraceSeconds != 5 || loaded.FocusGuard.CooldownSeconds != 300 || len(loaded.FocusGuard.Processes) != 1 || loaded.FocusGuard.Processes[0] != "steam.exe" || len(loaded.FocusGuard.TitleKeywords) != 2 {
 		t.Fatalf("unexpected normalized focusGuard: %+v", loaded.FocusGuard)
 	}
-	if loaded.DailyGoalMinutes != 15 || loaded.WellnessReminders || loaded.WheelScaleMode != WheelScaleCtrl {
-		t.Fatalf("unexpected normalized dailyGoal/wellness/wheelScaleMode: %+v", loaded)
+	if loaded.DailyGoalMinutes != 15 || loaded.WellnessReminders || loaded.WheelScaleMode != WheelScaleCtrl || loaded.PetOpacity != 0.6 {
+		t.Fatalf("unexpected normalized dailyGoal/wellness/wheelScaleMode/petOpacity: %+v", loaded)
 	}
+	loaded.PetOpacity = 1.5 // clamps to 1.0
+	if err := st.SaveSettings(loaded); err != nil {
+		t.Fatalf("SaveSettings petOpacity=1.5: %v", err)
+	}
+	if clamped, err := st.LoadSettings(); err != nil || clamped.PetOpacity != 1.0 {
+		t.Fatalf("expected petOpacity clamped to 1.0, got %+v err=%v", clamped, err)
+	}
+	loaded.PetOpacity = 0.85
 	loaded.WheelScaleMode = WheelScaleOff
 	if err := st.SaveSettings(loaded); err != nil {
 		t.Fatalf("SaveSettings wheelScaleMode=off: %v", err)

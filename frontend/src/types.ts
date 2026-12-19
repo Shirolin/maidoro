@@ -82,6 +82,7 @@ export interface Settings {
   dailyGoalMinutes: number;
   wellnessReminders: boolean;
   wheelScaleMode?: WheelScaleMode;
+  petOpacity?: number;
 }
 
 export type SettingsPatch = Partial<Settings>;

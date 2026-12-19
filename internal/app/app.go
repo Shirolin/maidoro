@@ -48,6 +48,7 @@ type SettingsPatch struct {
 	DailyGoalMinutes      *int                      `json:"dailyGoalMinutes,omitempty"`
 	WellnessReminders     *bool                     `json:"wellnessReminders,omitempty"`
 	WheelScaleMode        *string                   `json:"wheelScaleMode,omitempty"`
+	PetOpacity            *float64                  `json:"petOpacity,omitempty"`
 }
 
 // InputRect represents an interactive bounding box in window DIPs.
@@ -411,6 +412,12 @@ func (c *Controller) createTray() {
 			c.toggleClickThrough()
 		},
 	}
+	resetPosItem := &mygo.MenuItem{
+		Label: "重置桌宠位置",
+		Click: func(*mygo.MenuItem, *mygo.Window) {
+			c.resetPetPosition()
+		},
+	}
 	settingsItem := &mygo.MenuItem{
 		Label: "设置与统计...",
 		Click: func(*mygo.MenuItem, *mygo.Window) {
@@ -429,6 +436,7 @@ func (c *Controller) createTray() {
 		skipItem,
 		mygo.Separator(),
 		c.trayVisibleItem,
+		resetPosItem,
 		c.trayClickItem,
 		mygo.Separator(),
 		settingsItem,
@@ -918,6 +926,37 @@ func (c *Controller) toggleMiniMode() {
 	c.broadcast(nil, nil)
 }
 
+func (c *Controller) resetPetPosition() {
+	c.mu.Lock()
+	win := c.petWin
+	ws := c.windowState
+	c.mu.Unlock()
+
+	winW, winH := DefaultPetWindowSize(ws.Scale, ws.MiniMode)
+	primary := mygo.Screen.PrimaryDisplay().WorkArea
+	x, y := DefaultDockPosition(primary, winW, winH)
+
+	if win != nil && !win.IsDestroyed() {
+		win.SetSize(winW, winH)
+		win.SetPosition(x, y)
+		win.Show()
+	}
+
+	c.mu.Lock()
+	c.windowState.X = x
+	c.windowState.Y = y
+	c.windowState.HasPosition = true
+	if win != nil && !win.IsDestroyed() {
+		c.petVisible = true
+	}
+	ws = c.windowState
+	c.mu.Unlock()
+
+	_ = c.store.SaveWindowState(ws)
+	c.refreshTray(c.engine.Snapshot())
+	c.broadcast(nil, nil)
+}
+
 func (c *Controller) resizePetWindowLocked(win *mygo.Window, ws store.WindowState) {
 	oldBounds := win.Bounds()
 	newW, newH := DefaultPetWindowSize(ws.Scale, ws.MiniMode)
@@ -1240,6 +1279,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if patch.WheelScaleMode != nil {
 		cfg.WheelScaleMode = *patch.WheelScaleMode
 	}
+	if patch.PetOpacity != nil {
+		cfg.PetOpacity = *patch.PetOpacity
+	}
 	a.c.mu.Unlock()
 
 	if err := a.c.store.SaveSettings(cfg); err != nil {
@@ -1398,6 +1440,10 @@ func (a *AppRPC) ToggleMiniMode() {
 
 func (a *AppRPC) ToggleClickThrough() {
 	a.c.toggleClickThrough()
+}
+
+func (a *AppRPC) ResetPetPosition() {
+	a.c.resetPetPosition()
 }
 
 func (a *AppRPC) OpenSettings() {
@@ -1794,6 +1840,10 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 		&mygo.MenuItem{
 			Label:   fmt.Sprintf("人物大小 (%d%%)", int(math.Round(curScale*100))),
 			Submenu: scaleSubmenu,
+		},
+		&mygo.MenuItem{
+			Label: "重置位置到右下角",
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.resetPetPosition() },
 		},
 		&mygo.MenuItem{
 			Label:   "点击穿透",
