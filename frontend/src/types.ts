@@ -217,6 +217,37 @@ export interface BondSummary {
   activeToday: boolean;
 }
 
+export interface WeeklyNoteItem {
+  id: string;
+  startedAt: string;
+  endedAt: string;
+  actualSeconds: number;
+  mode?: TimerMode;
+  tag?: string;
+  note: string;
+}
+
+export interface WeeklyReport {
+  weekOffset: number;
+  startDate: string;
+  endDate: string;
+  totalFocusSec: number;
+  completedRounds: number;
+  activeDays: number;
+  avgDailySec: number;
+  prevFocusSec: number;
+  prevRounds: number;
+  deltaFocusSec: number;
+  deltaRounds: number;
+  deltaFocusPct: number;
+  hasPrevData: boolean;
+  peakDayDate?: string;
+  peakDayFocusSec: number;
+  days: DailyStat[];
+  tags: TagStat[];
+  notes: WeeklyNoteItem[];
+}
+
 export interface StatsSummary {
   today: DailyStat;
   week: DailyStat[];
@@ -249,6 +280,23 @@ export interface InputRect {
 export interface ExportCSVResult {
   ok: boolean;
   path?: string;
+  message?: string;
+  canceled?: boolean;
+}
+
+export interface ManualRecordInput {
+  endedAt: string; // "YYYY-MM-DDTHH:mm" or ISO-8601
+  actualMinutes: number; // 1..240
+  mode?: TimerMode;
+  tag?: string;
+  note?: string;
+}
+
+export interface BackupResult {
+  ok: boolean;
+  path?: string;
+  count?: number;
+  added?: number;
   message?: string;
   canceled?: boolean;
 }

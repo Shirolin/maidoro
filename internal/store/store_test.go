@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -472,5 +473,178 @@ func TestSummarizeBondAndStreaks(t *testing.T) {
 	b2 := SummarizeBond(recs, now)
 	if b2.CurrentStreak != 3 || !b2.ActiveToday || b2.LongestStreak != 4 {
 		t.Fatalf("unexpected streaks after today's focus: %+v", b2)
+	}
+}
+
+func TestManualRecordDeleteAndBackupRestore(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Date(2026, 12, 19, 1, 0, 0, 0, loc)
+
+	// Invalid duration rejected
+	if _, err := st.AddManualRecord(ManualRecordInput{ActualMinutes: 0}, now); err == nil {
+		t.Fatalf("expected error for 0 minutes")
+	}
+
+	// Valid stopwatch backfill
+	rec, err := st.AddManualRecord(ManualRecordInput{
+		EndedAt:       "2026-12-18T22:30",
+		ActualMinutes: 40,
+		Mode:          TimerModeStopwatch,
+		Tag:           " 编码 ",
+		Note:          "  补录\n一条心流记录 ",
+	}, now)
+	if err != nil {
+		t.Fatalf("AddManualRecord: %v", err)
+	}
+	if rec.Phase != PhaseFocus || !rec.Completed || rec.ActualSeconds != 2400 || rec.PlannedSeconds != 0 || rec.Mode != TimerModeStopwatch || rec.Tag != "编码" || rec.Note != "补录 一条心流记录" {
+		t.Fatalf("unexpected manual record: %+v", rec)
+	}
+
+	// Export backup JSON from store 1
+	cfg, _ := st.LoadSettings()
+	cfg.FocusMinutes = 50
+	cfg.DailyGoalMinutes = 150
+	_ = st.SaveSettings(cfg)
+	ws := WindowState{X: 300, Y: 400, HasPosition: true, Scale: 1.25}
+	_ = st.SaveWindowState(ws)
+
+	backupPath := filepath.Join(t.TempDir(), "maidoro-backup.json")
+	count, err := st.ExportBackupToFile(backupPath)
+	if err != nil || count != 1 {
+		t.Fatalf("ExportBackupToFile: count=%d err=%v", count, err)
+	}
+
+	// Reject invalid backup format
+	badPath := filepath.Join(t.TempDir(), "bad.json")
+	_ = os.WriteFile(badPath, []byte(`{"format":"other","version":1}`), 0o644)
+	if _, err := st.RestoreBackupFromFile(badPath, "merge"); err == nil {
+		t.Fatalf("expected invalid format error")
+	}
+
+	// Merge restore into store 2 with 1 existing record + 1 duplicate ID
+	st2, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New st2: %v", err)
+	}
+	_ = st2.AppendRecord(Record{
+		ID:            "existing-1",
+		StartedAt:     now.Add(-25 * time.Minute),
+		EndedAt:       now,
+		Phase:         PhaseFocus,
+		ActualSeconds: 1500,
+		Completed:     true,
+	})
+	_ = st2.AppendRecord(rec) // duplicate ID should not be duplicated on merge
+
+	merged, err := st2.RestoreBackupFromFile(backupPath, "merge")
+	if err != nil {
+		t.Fatalf("RestoreBackupFromFile merge: %v", err)
+	}
+	if merged.RecordCount != 2 || merged.AddedCount != 0 || merged.Settings.FocusMinutes != 50 || merged.WindowState.Scale != 1.25 {
+		t.Fatalf("unexpected merge restore summary: %+v", merged)
+	}
+
+	// Delete existing-1 on store 2
+	if deleted, err := st2.DeleteRecord("missing-id"); err != nil || deleted {
+		t.Fatalf("expected missing delete (false, nil), got (%v, %v)", deleted, err)
+	}
+	if deleted, err := st2.DeleteRecord("existing-1"); err != nil || !deleted {
+		t.Fatalf("expected existing delete (true, nil), got (%v, %v)", deleted, err)
+	}
+	afterDel, _ := st2.LoadRecords()
+	if len(afterDel) != 1 || afterDel[0].ID != rec.ID {
+		t.Fatalf("unexpected records after delete: %+v", afterDel)
+	}
+
+	// Replace restore on store 2 with another record present
+	_ = st2.AppendRecord(Record{ID: "extra", StartedAt: now.Add(-10 * time.Minute), EndedAt: now, Phase: PhaseFocus, ActualSeconds: 600, Completed: true})
+	replaced, err := st2.RestoreBackupFromFile(backupPath, "replace")
+	if err != nil {
+		t.Fatalf("RestoreBackupFromFile replace: %v", err)
+	}
+	if replaced.RecordCount != 1 || replaced.AddedCount != 1 {
+		t.Fatalf("unexpected replace restore summary: %+v", replaced)
+	}
+}
+
+func TestBuildWeeklyReportCalendarAndWoW(t *testing.T) {
+	loc := time.FixedZone("CST", 8*3600)
+	// 2026-12-19 is Saturday -> this week is Mon 2026-12-14 .. Sun 2026-12-20 (6 elapsed days)
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, loc)
+
+	recs := make([]Record, 0, 40)
+	// 35 noted focus records in this week (verifies NO 30-record truncation)
+	for i := 0; i < 35; i++ {
+		dayOffset := i % 5 // Mon..Fri (14..18)
+		start := time.Date(2026, 12, 14+dayOffset, 9, 0, 0, 0, loc).Add(time.Duration(i) * time.Minute)
+		recs = append(recs, Record{
+			ID:            "w0-" + strconv.Itoa(i),
+			StartedAt:     start,
+			EndedAt:       start.Add(10 * time.Minute),
+			Phase:         PhaseFocus,
+			ActualSeconds: 600,
+			Completed:     true,
+			Tag:           "编码",
+			Note:          "本周小记 #" + strconv.Itoa(i+1),
+		})
+	}
+	// Previous week (Mon 2026-12-07 .. Sun 2026-12-13): 2 rounds = 3000s (50m)
+	prevStart := time.Date(2026, 12, 9, 14, 0, 0, 0, loc)
+	recs = append(recs,
+		Record{
+			ID:            "w-1-a",
+			StartedAt:     prevStart,
+			EndedAt:       prevStart.Add(25 * time.Minute),
+			Phase:         PhaseFocus,
+			ActualSeconds: 1500,
+			Completed:     true,
+			Tag:           "阅读",
+			Note:          "上周复盘笔记",
+		},
+		Record{
+			ID:            "w-1-b",
+			StartedAt:     prevStart.Add(time.Hour),
+			EndedAt:       prevStart.Add(85 * time.Minute),
+			Phase:         PhaseFocus,
+			ActualSeconds: 1500,
+			Completed:     true,
+			Tag:           "阅读",
+		},
+	)
+
+	rep0 := BuildWeeklyReport(recs, now, 0)
+	if rep0.StartDate != "2026-12-14" || rep0.EndDate != "2026-12-20" {
+		t.Fatalf("unexpected this week range: %s ~ %s", rep0.StartDate, rep0.EndDate)
+	}
+	if rep0.TotalFocusSec != 35*600 || rep0.CompletedRounds != 35 || rep0.ActiveDays != 5 {
+		t.Fatalf("unexpected this week totals: %+v", rep0)
+	}
+	if len(rep0.Notes) != 35 {
+		t.Fatalf("expected all 35 notes without truncation, got %d", len(rep0.Notes))
+	}
+	if !rep0.HasPrevData || rep0.PrevFocusSec != 3000 || rep0.DeltaFocusSec != 35*600-3000 || rep0.DeltaRounds != 33 || rep0.DeltaFocusPct != 600 {
+		t.Fatalf("unexpected WoW comparison: %+v", rep0)
+	}
+	// Elapsed days for Saturday = 6
+	if rep0.AvgDailySec != (35*600)/6 {
+		t.Fatalf("expected AvgDailySec=%d, got %d", (35*600)/6, rep0.AvgDailySec)
+	}
+
+	// Last week (weekOffset = -1)
+	repPrev := BuildWeeklyReport(recs, now, -1)
+	if repPrev.StartDate != "2026-12-07" || repPrev.EndDate != "2026-12-13" {
+		t.Fatalf("unexpected last week range: %s ~ %s", repPrev.StartDate, repPrev.EndDate)
+	}
+	if repPrev.TotalFocusSec != 3000 || repPrev.CompletedRounds != 2 || len(repPrev.Notes) != 1 || repPrev.HasPrevData {
+		t.Fatalf("unexpected last week report: %+v", repPrev)
+	}
+	if repPrev.AvgDailySec != 3000/7 {
+		t.Fatalf("expected last week AvgDailySec=%d, got %d", 3000/7, repPrev.AvgDailySec)
 	}
 }

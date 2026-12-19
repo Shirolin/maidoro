@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AddManualRecord,
+  DeleteRecord,
+  ExportBackupJSON,
   ExportCSV,
+  GetWeeklyReport,
+  ImportBackupJSON,
   ImportThemeZip,
   ListOpenWindows,
   OpenThemesDir,
@@ -21,6 +26,7 @@ import type {
   OpenWindowInfo,
   Settings,
   SettingsPatch,
+  WeeklyReport,
   WheelScaleMode,
 } from "../types";
 import {
@@ -226,6 +232,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const [activeNoteDraft, setActiveNoteDraft] = useState(settings.activeNote ?? "");
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingNoteDraft, setEditingNoteDraft] = useState("");
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [manualEndedAt, setManualEndedAt] = useState("");
+  const [manualMinutes, setManualMinutes] = useState("25");
+  const [manualMode, setManualMode] = useState<"countdown" | "stopwatch">("countdown");
+  const [manualTag, setManualTag] = useState("");
+  const [manualNote, setManualNote] = useState("");
+  const [savingManual, setSavingManual] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const confirmDeleteTimerRef = useRef<number | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [recordTagFilter, setRecordTagFilter] = useState<string>("__all__");
+  const [weekOffset, setWeekOffset] = useState<number>(0);
+  const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null);
+  const [showAllWeeklyNotes, setShowAllWeeklyNotes] = useState(false);
   const [newProcInput, setNewProcInput] = useState("");
   const [newKwInput, setNewKwInput] = useState("");
   const [openWindows, setOpenWindows] = useState<OpenWindowInfo[]>([]);
@@ -270,6 +290,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       }
       if (saveStatusTimerRef.current !== null) {
         window.clearTimeout(saveStatusTimerRef.current);
+      }
+      if (confirmDeleteTimerRef.current !== null) {
+        window.clearTimeout(confirmDeleteTimerRef.current);
       }
     };
   }, []);
@@ -618,6 +641,125 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     [editingNoteDraft, showToast],
   );
 
+  const formatLocalDateTimeInput = (d: Date) => {
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const hh = String(d.getHours()).padStart(2, "0");
+    const min = String(d.getMinutes()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+  };
+
+  const handleToggleManualForm = useCallback(() => {
+    setShowManualForm((prev) => {
+      const next = !prev;
+      if (next) {
+        setManualEndedAt(formatLocalDateTimeInput(new Date()));
+        setManualMinutes(String(settings.focusMinutes || 25));
+        setManualMode(settings.timerMode === "stopwatch" ? "stopwatch" : "countdown");
+        setManualTag(settings.activeTag || "");
+        setManualNote("");
+      }
+      return next;
+    });
+  }, [settings.focusMinutes, settings.timerMode, settings.activeTag]);
+
+  const handleSubmitManualRecord = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (savingManual) return;
+      const mins = Math.round(Number(manualMinutes));
+      if (!Number.isFinite(mins) || mins < 1 || mins > 240) {
+        showToast("专注时长需在 1–240 分钟之间", true);
+        return;
+      }
+      setSavingManual(true);
+      try {
+        await AddManualRecord({
+          endedAt: manualEndedAt,
+          actualMinutes: mins,
+          mode: manualMode,
+          tag: manualTag,
+          note: manualNote.trim(),
+        });
+        setShowManualForm(false);
+        setManualNote("");
+        showToast(`已补录 ${mins} 分钟专注记录`);
+      } catch (err) {
+        showToast(`补录失败：${err instanceof Error ? err.message : String(err)}`, true);
+      } finally {
+        setSavingManual(false);
+      }
+    },
+    [savingManual, manualMinutes, manualEndedAt, manualMode, manualTag, manualNote, showToast],
+  );
+
+  const handleDeleteRecord = useCallback(
+    async (id: string) => {
+      if (confirmDeleteId !== id) {
+        setConfirmDeleteId(id);
+        if (confirmDeleteTimerRef.current !== null) {
+          window.clearTimeout(confirmDeleteTimerRef.current);
+        }
+        confirmDeleteTimerRef.current = window.setTimeout(() => {
+          setConfirmDeleteId(null);
+        }, 3200);
+        return;
+      }
+      if (confirmDeleteTimerRef.current !== null) {
+        window.clearTimeout(confirmDeleteTimerRef.current);
+        confirmDeleteTimerRef.current = null;
+      }
+      setConfirmDeleteId(null);
+      try {
+        await DeleteRecord(id);
+        showToast("已删除该条记录");
+      } catch (err) {
+        showToast(`删除失败：${err instanceof Error ? err.message : String(err)}`, true);
+      }
+    },
+    [confirmDeleteId, showToast],
+  );
+
+  const handleExportBackup = useCallback(async () => {
+    if (backupBusy) return;
+    setBackupBusy(true);
+    try {
+      const res = await ExportBackupJSON();
+      if (res?.canceled) return;
+      if (res?.ok) {
+        showToast(res.message || "已导出 JSON 备份");
+      } else {
+        showToast(res?.message || "导出备份失败", true);
+      }
+    } catch (err) {
+      showToast(`导出备份失败：${err instanceof Error ? err.message : String(err)}`, true);
+    } finally {
+      setBackupBusy(false);
+    }
+  }, [backupBusy, showToast]);
+
+  const handleImportBackup = useCallback(
+    async (mode: "merge" | "replace") => {
+      if (backupBusy) return;
+      setBackupBusy(true);
+      try {
+        const res = await ImportBackupJSON(mode);
+        if (res?.canceled) return;
+        if (res?.ok) {
+          showToast(res.message || "已从备份恢复");
+        } else {
+          showToast(res?.message || "恢复备份失败", true);
+        }
+      } catch (err) {
+        showToast(`恢复备份失败：${err instanceof Error ? err.message : String(err)}`, true);
+      } finally {
+        setBackupBusy(false);
+      }
+    },
+    [backupBusy, showToast],
+  );
+
   const handleExportCSV = useCallback(async () => {
     if (exporting) return;
     setExporting(true);
@@ -748,6 +890,62 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     [showToast],
   );
 
+  const copyTextToClipboard = useCallback(async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const recordFilterOptions = useMemo(() => {
+    const tagCounts = new Map<string, number>();
+    let untaggedCount = 0;
+    for (const rec of recentRecords) {
+      if (rec.phase !== "focus") continue;
+      if (rec.tag) {
+        tagCounts.set(rec.tag, (tagCounts.get(rec.tag) ?? 0) + 1);
+      } else {
+        untaggedCount += 1;
+      }
+    }
+    const items: Array<{ key: string; label: string; count: number }> = [];
+    for (const [tag, count] of tagCounts.entries()) {
+      items.push({ key: tag, label: `#${tag}`, count });
+    }
+    items.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "zh-CN"));
+    if (untaggedCount > 0) {
+      items.push({ key: "__untagged__", label: "未分类", count: untaggedCount });
+    }
+    return items;
+  }, [recentRecords]);
+
+  const effectiveRecordTagFilter =
+    recordTagFilter === "__all__" ||
+    recordFilterOptions.some((opt) => opt.key === recordTagFilter)
+      ? recordTagFilter
+      : "__all__";
+
+  const filteredRecentRecords = useMemo(() => {
+    if (effectiveRecordTagFilter === "__all__") return recentRecords;
+    if (effectiveRecordTagFilter === "__untagged__") {
+      return recentRecords.filter((rec) => rec.phase === "focus" && !rec.tag);
+    }
+    return recentRecords.filter((rec) => rec.tag === effectiveRecordTagFilter);
+  }, [recentRecords, effectiveRecordTagFilter]);
+
   const handleCopyDailyMarkdown = useCallback(async () => {
     const dateLabel = todayDateStr || new Date().toISOString().slice(0, 10);
     const todayFocusRecords = recentRecords.filter((rec) => {
@@ -778,25 +976,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       }
     }
 
-    const md = lines.join("\n");
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(md);
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = md;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-      }
-      showToast("已复制今日 Markdown 专注日报");
-    } catch {
-      showToast("复制失败，请检查剪贴板权限", true);
-    }
+    const ok = await copyTextToClipboard(lines.join("\n"));
+    showToast(ok ? "已复制今日 Markdown 专注日报" : "复制失败，请检查剪贴板权限", !ok);
   }, [
+    copyTextToClipboard,
     todayDateStr,
     recentRecords,
     todayRounds,
@@ -805,6 +988,103 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     dailyGoalReached,
     dailyGoalPct,
     bond.currentStreak,
+    bond.level,
+    bond.title,
+    showToast,
+  ]);
+
+  useEffect(() => {
+    if (tab !== "stats") return;
+    let active = true;
+    void GetWeeklyReport(weekOffset)
+      .then((rep) => {
+        if (active) setWeeklyReport(rep);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tab, weekOffset, stats.recent, stats.today?.focusSeconds, stats.today?.completedRounds]);
+
+  const handleCopyWeeklyMarkdown = useCallback(async () => {
+    let rep = weeklyReport;
+    if (!rep || rep.weekOffset !== weekOffset) {
+      try {
+        rep = await GetWeeklyReport(weekOffset);
+        setWeeklyReport(rep);
+      } catch {
+        showToast("获取自然周数据失败", true);
+        return;
+      }
+    }
+
+    const weekTitle = rep.weekOffset === 0 ? "本周" : rep.weekOffset === -1 ? "上周" : `${rep.startDate} 所在周`;
+    const rangeLabel = `${rep.startDate} ~ ${rep.endDate}`;
+    const deltaSign = rep.deltaFocusSec > 0 ? "+" : rep.deltaFocusSec < 0 ? "-" : "";
+    const deltaDurationText = formatDurationZh(Math.abs(rep.deltaFocusSec));
+    const wowText = !rep.hasPrevData
+      ? "上周无记录"
+      : rep.deltaFocusSec === 0
+        ? "与上周持平"
+        : `较上周 ${deltaSign}${deltaDurationText}（${rep.deltaFocusPct > 0 ? `+${rep.deltaFocusPct}` : rep.deltaFocusPct}%）`;
+    const roundsDeltaText = !rep.hasPrevData
+      ? ""
+      : rep.deltaRounds > 0
+        ? `（较上周 +${rep.deltaRounds} 轮）`
+        : rep.deltaRounds < 0
+          ? `（较上周 ${rep.deltaRounds} 轮）`
+          : "（与上周持平）";
+
+    const lines: string[] = [
+      `## Maidoro ${weekTitle}专注周报（${rangeLabel}）`,
+      "",
+      `- **总专注时长**：${formatDurationZh(rep.totalFocusSec)}（${wowText}）`,
+      `- **完成轮数**：${rep.completedRounds} 轮${roundsDeltaText} · 日均 ${formatDurationZh(rep.avgDailySec)}`,
+      `- **活跃天数**：${rep.activeDays} / 7 天${rep.peakDayDate && rep.peakDayFocusSec > 0 ? ` · 峰值 ${rep.peakDayDate.slice(5)}（${formatWeekdayZh(rep.peakDayDate)}）${formatDurationZh(rep.peakDayFocusSec)}` : ""}`,
+      `- **连续专注**：${bond.currentStreak} 天（历史最长 ${bond.longestStreak} 天）· 羁绊 Lv.${bond.level}「${bond.title}」`,
+    ];
+
+    if (rep.days.length > 0) {
+      lines.push("", "### 每日专注（周一 ~ 周日）");
+      for (const d of rep.days) {
+        const shortDate = d.date.slice(5);
+        lines.push(
+          `- ${shortDate}（${formatWeekdayZh(d.date)}）· ${d.completedRounds || 0} 轮 · ${formatDurationZh(d.focusSeconds || 0)}`,
+        );
+      }
+    }
+
+    if (rep.tags.length > 0) {
+      const totalTagSec = rep.tags.reduce((acc, t) => acc + (t.focusSeconds || 0), 0);
+      lines.push("", "### 标签分布");
+      for (const item of rep.tags) {
+        const pct = totalTagSec > 0 ? Math.round((item.focusSeconds / totalTagSec) * 100) : 0;
+        const name = item.tag ? `#${item.tag}` : "未分类";
+        lines.push(
+          `- ${name}：${formatDurationZh(item.focusSeconds)} · ${item.completedRounds} 轮（${pct}%）`,
+        );
+      }
+    }
+
+    if (rep.notes.length > 0) {
+      lines.push("", `### ${weekTitle}全部专注小记（共 ${rep.notes.length} 条）`);
+      for (const item of rep.notes) {
+        const tagPart = item.tag ? ` \`#${item.tag}\`` : "";
+        const modePart = item.mode === "stopwatch" ? "（心流）" : "";
+        lines.push(
+          `- ${formatDateTimeShort(item.startedAt)} · ${formatDurationZh(item.actualSeconds)}${modePart}${tagPart} — ${item.note}`,
+        );
+      }
+    }
+
+    const ok = await copyTextToClipboard(lines.join("\n"));
+    showToast(ok ? `已复制${weekTitle} Markdown 专注周报` : "复制失败，请检查剪贴板权限", !ok);
+  }, [
+    weeklyReport,
+    weekOffset,
+    copyTextToClipboard,
+    bond.currentStreak,
+    bond.longestStreak,
     bond.level,
     bond.title,
     showToast,
@@ -1791,6 +2071,57 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               </div>
               <div className="setting-list">{hotkeyRows.map(renderHotkeyRow)}</div>
             </section>
+
+            {/* Data Backup & Restore */}
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot" />
+                  数据与备份
+                </h2>
+                <span className="card-hint">包含设置、窗口状态与全部记录</span>
+              </div>
+              <div className="setting-list">
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">导出 JSON 备份</span>
+                    <span className="setting-desc">生成单个便携备份文件，方便换机或重装前存档</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={backupBusy}
+                    onClick={() => void handleExportBackup()}
+                  >
+                    {backupBusy ? "处理中…" : "导出备份"}
+                  </button>
+                </div>
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">从 JSON 备份恢复</span>
+                    <span className="setting-desc">合并恢复保留现有记录；覆盖恢复会替换全部历史</span>
+                  </div>
+                  <div className="inline-controls is-nowrap">
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={backupBusy}
+                      onClick={() => void handleImportBackup("merge")}
+                    >
+                      合并恢复
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger-ghost"
+                      disabled={backupBusy}
+                      onClick={() => void handleImportBackup("replace")}
+                    >
+                      覆盖恢复
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
                 </>
               )}
 
@@ -2225,6 +2556,172 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               )}
             </section>
 
+            {/* Calendar-Week Review Card (This Week / Last Week + WoW Delta + Full Notes) */}
+            <section className="settings-card weekly-review-card">
+              <div className="card-header">
+                <div className="weekly-review-title-group">
+                  <h2 className="card-title">
+                    <span className="card-dot is-cyan" />
+                    自然周复盘
+                  </h2>
+                  {weeklyReport && (
+                    <span className="card-hint tabular-nums">
+                      {weeklyReport.startDate.slice(5)} ~ {weeklyReport.endDate.slice(5)}
+                    </span>
+                  )}
+                </div>
+                <div className="inline-controls is-nowrap">
+                  <div className="mode-segment is-nowrap" role="group" aria-label="切换自然周">
+                    <button
+                      type="button"
+                      className={`mode-seg-btn${weekOffset === 0 ? " is-active" : ""}`}
+                      onClick={() => {
+                        setWeekOffset(0);
+                        setShowAllWeeklyNotes(false);
+                      }}
+                    >
+                      本周
+                    </button>
+                    <button
+                      type="button"
+                      className={`mode-seg-btn${weekOffset === -1 ? " is-active" : ""}`}
+                      onClick={() => {
+                        setWeekOffset(-1);
+                        setShowAllWeeklyNotes(false);
+                      }}
+                    >
+                      上周
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void handleCopyWeeklyMarkdown()}
+                  >
+                    复制周报 MD
+                  </button>
+                </div>
+              </div>
+
+              {weeklyReport && (
+                <>
+                  <div className="weekly-review-kpis">
+                    <div className="weekly-kpi-box">
+                      <span className="weekly-kpi-label">总专注时长</span>
+                      <span className="weekly-kpi-value tabular-nums">
+                        {formatDurationZh(weeklyReport.totalFocusSec)}
+                      </span>
+                      <span
+                        className={`weekly-wow-badge tabular-nums${
+                          !weeklyReport.hasPrevData
+                            ? " is-neutral"
+                            : weeklyReport.deltaFocusSec > 0
+                              ? " is-up"
+                              : weeklyReport.deltaFocusSec < 0
+                                ? " is-down"
+                                : " is-neutral"
+                        }`}
+                      >
+                        {!weeklyReport.hasPrevData
+                          ? "上周无记录"
+                          : weeklyReport.deltaFocusSec === 0
+                            ? "与上周持平"
+                            : `较上周 ${weeklyReport.deltaFocusSec > 0 ? "+" : "-"}${formatDurationZh(Math.abs(weeklyReport.deltaFocusSec))} (${weeklyReport.deltaFocusPct > 0 ? `+${weeklyReport.deltaFocusPct}` : weeklyReport.deltaFocusPct}%)`}
+                      </span>
+                    </div>
+
+                    <div className="weekly-kpi-box">
+                      <span className="weekly-kpi-label">完成轮数 · 日均</span>
+                      <span className="weekly-kpi-value is-pink tabular-nums">
+                        {weeklyReport.completedRounds} 轮
+                      </span>
+                      <span className="weekly-kpi-sub tabular-nums">
+                        日均 {formatDurationZh(weeklyReport.avgDailySec)}
+                        {weeklyReport.hasPrevData && weeklyReport.deltaRounds !== 0
+                          ? ` · 较上周 ${weeklyReport.deltaRounds > 0 ? `+${weeklyReport.deltaRounds}` : weeklyReport.deltaRounds} 轮`
+                          : ""}
+                      </span>
+                    </div>
+
+                    <div className="weekly-kpi-box">
+                      <span className="weekly-kpi-label">活跃天数 · 峰值</span>
+                      <span className="weekly-kpi-value is-cyan tabular-nums">
+                        {weeklyReport.activeDays} / 7 天
+                      </span>
+                      <span className="weekly-kpi-sub tabular-nums">
+                        {weeklyReport.peakDayDate && weeklyReport.peakDayFocusSec > 0
+                          ? `峰值 ${formatWeekdayZh(weeklyReport.peakDayDate)} ${formatDurationZh(weeklyReport.peakDayFocusSec)}`
+                          : "该周暂无专注记录"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {weeklyReport.tags.length > 0 && (
+                    <div className="weekly-review-section">
+                      <span className="weekly-section-title">该周标签分布</span>
+                      <div className="weekly-tag-pills">
+                        {weeklyReport.tags.map((item) => {
+                          const totalSec = weeklyReport.totalFocusSec || 1;
+                          const pct = Math.round((item.focusSeconds / totalSec) * 100);
+                          return (
+                            <span
+                              key={item.tag || "__untagged__"}
+                              className="weekly-tag-pill tabular-nums"
+                            >
+                              <strong>{item.tag ? `#${item.tag}` : "未分类"}</strong>
+                              <span>
+                                {formatDurationZh(item.focusSeconds)} ({pct}%)
+                              </span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="weekly-review-section">
+                    <div className="weekly-section-head">
+                      <span className="weekly-section-title">
+                        该周全部专注小记（{weeklyReport.notes.length} 条）
+                      </span>
+                      {weeklyReport.notes.length > 5 && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => setShowAllWeeklyNotes((v) => !v)}
+                        >
+                          {showAllWeeklyNotes ? "收起" : `展开全部 ${weeklyReport.notes.length} 条`}
+                        </button>
+                      )}
+                    </div>
+                    {weeklyReport.notes.length === 0 ? (
+                      <div className="weekly-notes-empty">
+                        该周还没有填写专注小记，可在「专注标签」或「近期记录」中补充~
+                      </div>
+                    ) : (
+                      <ul className="weekly-notes-list">
+                        {(showAllWeeklyNotes
+                          ? weeklyReport.notes
+                          : weeklyReport.notes.slice(0, 5)
+                        ).map((item) => (
+                          <li key={item.id} className="weekly-note-item">
+                            <span className="weekly-note-time tabular-nums">
+                              {formatDateTimeShort(item.startedAt)}
+                            </span>
+                            {item.tag && <span className="badge badge-tag">#{item.tag}</span>}
+                            <span className="weekly-note-text">{item.note}</span>
+                            <span className="weekly-note-dur tabular-nums">
+                              {formatDurationZh(item.actualSeconds)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </>
+              )}
+            </section>
+
             {/* 90-Day GitHub-Style Focus Heatmap */}
             <section className="settings-card">
               <div className="card-header">
@@ -2325,8 +2822,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         ? clamp(Math.round((item.focusSeconds / tagTotalSeconds) * 100), 2, 100)
                         : 0;
                     const label = item.tag ? `#${item.tag}` : "未分类";
+                    const filterKey = item.tag || "__untagged__";
+                    const isSelected = effectiveRecordTagFilter === filterKey;
                     return (
-                      <div className="tag-stat-row" key={item.tag || "__untagged__"}>
+                      <button
+                        type="button"
+                        className={`tag-stat-row is-clickable${isSelected ? " is-selected" : ""}`}
+                        key={filterKey}
+                        title={isSelected ? "点击取消筛选近期记录" : `点击筛选「${label}」的近期记录`}
+                        onClick={() =>
+                          setRecordTagFilter((prev) => (prev === filterKey ? "__all__" : filterKey))
+                        }
+                      >
                         <div className="tag-stat-head">
                           <span className={`tag-stat-name${!item.tag ? " is-muted" : ""}`}>
                             {label}
@@ -2341,7 +2848,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             style={{ width: `${ratio}%` }}
                           />
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -2355,13 +2862,27 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <span className="card-dot is-cyan" />
                   近期记录
                 </h2>
-                <div className="inline-controls">
+                <div className="inline-controls is-nowrap">
+                  <button
+                    type="button"
+                    className={`btn${showManualForm ? " is-toggled" : ""}`}
+                    onClick={handleToggleManualForm}
+                  >
+                    {showManualForm ? "收起补录" : "+ 补录"}
+                  </button>
                   <button
                     type="button"
                     className="btn"
                     onClick={() => void handleCopyDailyMarkdown()}
                   >
-                    复制日报 (MD)
+                    日报 MD
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void handleCopyWeeklyMarkdown()}
+                  >
+                    周报 MD
                   </button>
                   <button
                     type="button"
@@ -2374,8 +2895,115 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </div>
               </div>
 
+              {showManualForm && (
+                <form className="manual-record-form" onSubmit={(e) => void handleSubmitManualRecord(e)}>
+                  <div className="manual-record-grid">
+                    <label className="manual-field">
+                      <span className="manual-field-label">结束时间</span>
+                      <input
+                        type="datetime-local"
+                        className="manual-input"
+                        value={manualEndedAt}
+                        onChange={(e) => setManualEndedAt(e.target.value)}
+                        required
+                      />
+                    </label>
+                    <label className="manual-field">
+                      <span className="manual-field-label">时长（分钟）</span>
+                      <input
+                        type="number"
+                        className="manual-input tabular-nums"
+                        min={1}
+                        max={240}
+                        value={manualMinutes}
+                        onChange={(e) => setManualMinutes(e.target.value)}
+                        required
+                      />
+                    </label>
+                    <label className="manual-field">
+                      <span className="manual-field-label">模式</span>
+                      <select
+                        className="manual-input"
+                        value={manualMode}
+                        onChange={(e) =>
+                          setManualMode(e.target.value === "stopwatch" ? "stopwatch" : "countdown")
+                        }
+                      >
+                        <option value="countdown">倒计时专注</option>
+                        <option value="stopwatch">心流正计时</option>
+                      </select>
+                    </label>
+                    <label className="manual-field">
+                      <span className="manual-field-label">标签</span>
+                      <select
+                        className="manual-input"
+                        value={manualTag}
+                        onChange={(e) => setManualTag(e.target.value)}
+                      >
+                        <option value="">无标签</option>
+                        {(settings.tags ?? []).map((t) => (
+                          <option key={t} value={t}>
+                            #{t}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="manual-note-row">
+                    <input
+                      type="text"
+                      className="tag-add-input"
+                      maxLength={120}
+                      placeholder="可选：补充一句这次专注完成的内容…"
+                      value={manualNote}
+                      onChange={(e) => setManualNote(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setShowManualForm(false)}
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={savingManual}
+                    >
+                      {savingManual ? "保存中…" : "保存补录"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {recentRecords.length > 0 && recordFilterOptions.length > 1 && (
+                <div className="record-filter-bar" role="group" aria-label="按标签筛选近期记录">
+                  <button
+                    type="button"
+                    className={`record-filter-pill${effectiveRecordTagFilter === "__all__" ? " is-active" : ""}`}
+                    onClick={() => setRecordTagFilter("__all__")}
+                  >
+                    全部 ({recentRecords.length})
+                  </button>
+                  {recordFilterOptions.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      className={`record-filter-pill${effectiveRecordTagFilter === opt.key ? " is-active" : ""}`}
+                      onClick={() =>
+                        setRecordTagFilter((prev) => (prev === opt.key ? "__all__" : opt.key))
+                      }
+                    >
+                      {opt.label} ({opt.count})
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {recentRecords.length === 0 ? (
                 <div className="empty-state">还没有番茄记录，去开始第一轮专注吧~</div>
+              ) : filteredRecentRecords.length === 0 ? (
+                <div className="empty-state">该标签下暂无近期记录</div>
               ) : (
                 <div className="records-table-wrap">
                   <table className="records-table">
@@ -2387,10 +3015,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         <th>开始时间</th>
                         <th>实际 / 计划</th>
                         <th>状态</th>
+                        <th className="record-action-col">操作</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {recentRecords.map((rec) => {
+                      {filteredRecentRecords.map((rec) => {
                         const isFlow = rec.mode === "stopwatch";
                         const isEditing = editingNoteId === rec.id;
                         return (
@@ -2463,6 +3092,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                               >
                                 {rec.completed ? "已完成" : "未完成"}
                               </span>
+                            </td>
+                            <td className="record-action-col">
+                              <button
+                                type="button"
+                                className={`record-delete-btn${confirmDeleteId === rec.id ? " is-confirm" : ""}`}
+                                aria-label={confirmDeleteId === rec.id ? "确认删除记录" : "删除记录"}
+                                onClick={() => void handleDeleteRecord(rec.id)}
+                              >
+                                {confirmDeleteId === rec.id ? "确认" : "删除"}
+                              </button>
                             </td>
                           </tr>
                         );

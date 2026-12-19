@@ -1,9 +1,11 @@
 import type {
   AppStatePayload,
+  BackupResult,
   DailyStat,
   ExportCSVResult,
   ImportThemeResult,
   InputRect,
+  ManualRecordInput,
   OpenWindowInfo,
   PetVisualState,
   Phase,
@@ -14,6 +16,8 @@ import type {
   ThemeManifest,
   ThemeSummary,
   TimerMode,
+  WeeklyNoteItem,
+  WeeklyReport,
 } from "./types";
 import { clamp } from "./utils/format";
 
@@ -792,6 +796,212 @@ class MockBackend {
     }
   }
 
+  private recomputeMockStats(): void {
+    const recs = this.state.stats.recent;
+    this.state.stats.tags = computeMockTagStats(recs);
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    let focusSec = 0;
+    let rounds = 0;
+    for (const r of recs) {
+      if (r.phase !== "focus") continue;
+      const d = new Date(r.endedAt || r.startedAt);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      if (key === todayKey) {
+        focusSec += r.actualSeconds;
+        if (r.completed) rounds += 1;
+      }
+    }
+    this.state.stats.today = {
+      ...this.state.stats.today,
+      date: todayKey,
+      focusSeconds: focusSec,
+      completedRounds: rounds,
+    };
+    if (this.state.stats.week.length > 0) {
+      const last = this.state.stats.week[this.state.stats.week.length - 1];
+      if (last.date === todayKey) {
+        last.focusSeconds = focusSec;
+        last.completedRounds = rounds;
+      }
+    }
+  }
+
+  async addManualRecord(input: ManualRecordInput): Promise<void> {
+    const mins = Math.max(1, Math.min(240, Math.round(input.actualMinutes || 0)));
+    const ended = input.endedAt ? new Date(input.endedAt) : new Date();
+    const endedAt = Number.isNaN(ended.getTime()) ? new Date() : ended;
+    const actualSeconds = mins * 60;
+    const startedAt = new Date(endedAt.getTime() - actualSeconds * 1000);
+    const mode: TimerMode = input.mode === "stopwatch" ? "stopwatch" : "countdown";
+    const note = (input.note || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    this.state.stats.recent.push({
+      id: `manual-${Date.now()}-${this.state.stats.recent.length + 1}`,
+      startedAt: startedAt.toISOString(),
+      endedAt: endedAt.toISOString(),
+      phase: "focus",
+      plannedSeconds: mode === "stopwatch" ? 0 : actualSeconds,
+      actualSeconds,
+      completed: true,
+      mode,
+      tag: (input.tag || "").trim() || undefined,
+      note: note || undefined,
+    });
+    this.state.stats.recent.sort(
+      (a, b) => new Date(b.endedAt).getTime() - new Date(a.endedAt).getTime(),
+    );
+    this.recomputeMockStats();
+    this.emit();
+  }
+
+  async deleteRecord(id: string): Promise<void> {
+    const idx = this.state.stats.recent.findIndex((r) => r.id === id);
+    if (idx >= 0) {
+      this.state.stats.recent.splice(idx, 1);
+      this.recomputeMockStats();
+      this.emit();
+    }
+  }
+
+  async exportBackupJSON(): Promise<BackupResult> {
+    const count = this.state.stats.recent.length;
+    return {
+      ok: true,
+      path: "maidoro-backup-preview.json",
+      count,
+      message: `预览模式：已模拟导出备份（含 ${count} 条记录）`,
+    };
+  }
+
+  async importBackupJSON(mode: "merge" | "replace"): Promise<BackupResult> {
+    const count = this.state.stats.recent.length;
+    return {
+      ok: true,
+      path: "maidoro-backup-preview.json",
+      count,
+      added: mode === "merge" ? 0 : count,
+      message:
+        mode === "replace"
+          ? `预览模式：已模拟覆盖恢复（共 ${count} 条记录）`
+          : `预览模式：已模拟合并恢复（共 ${count} 条记录）`,
+    };
+  }
+
+  async getWeeklyReport(weekOffset: number): Promise<WeeklyReport> {
+    const offset = Math.max(-52, Math.min(0, Math.round(weekOffset || 0)));
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const weekdayIdx = (today.getDay() + 6) % 7; // Mon=0..Sun=6
+    const thisMonday = new Date(today);
+    thisMonday.setDate(today.getDate() - weekdayIdx);
+    const targetMonday = new Date(thisMonday);
+    targetMonday.setDate(thisMonday.getDate() + offset * 7);
+
+    const fmtDate = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+    const patternThis = [75, 100, 50, 125, 75, 50, 0];
+    const patternPrev = [50, 75, 75, 50, 100, 25, 0];
+    const pattern = offset === 0 ? patternThis : patternPrev;
+
+    const days: DailyStat[] = [];
+    let totalFocusSec = 0;
+    let completedRounds = 0;
+    let activeDays = 0;
+    let peakDayDate = "";
+    let peakDayFocusSec = 0;
+
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(targetMonday);
+      d.setDate(targetMonday.getDate() + i);
+      const isFuture = offset === 0 && i > weekdayIdx;
+      const mins = isFuture ? 0 : pattern[i] ?? 0;
+      const sec = mins * 60;
+      const rounds = Math.floor(mins / 25);
+      const dateStr = fmtDate(d);
+      days.push({ date: dateStr, focusSeconds: sec, completedRounds: rounds });
+      totalFocusSec += sec;
+      completedRounds += rounds;
+      if (sec >= 60) activeDays += 1;
+      if (sec > peakDayFocusSec) {
+        peakDayFocusSec = sec;
+        peakDayDate = dateStr;
+      }
+    }
+
+    const prevFocusSec = offset === 0 ? 375 * 60 : 325 * 60;
+    const prevRounds = offset === 0 ? 15 : 13;
+    const deltaFocusSec = totalFocusSec - prevFocusSec;
+    const deltaRounds = completedRounds - prevRounds;
+    const deltaFocusPct = prevFocusSec > 0 ? Math.trunc((deltaFocusSec * 100) / prevFocusSec) : 0;
+    const elapsedDays = offset === 0 ? weekdayIdx + 1 : 7;
+
+    const notes: WeeklyNoteItem[] =
+      offset === 0
+        ? this.state.stats.recent
+            .filter((r) => r.phase === "focus" && Boolean(r.note))
+            .map((r) => ({
+              id: r.id,
+              startedAt: r.startedAt,
+              endedAt: r.endedAt,
+              actualSeconds: r.actualSeconds,
+              mode: r.mode,
+              tag: r.tag,
+              note: r.note || "",
+            }))
+        : [
+            {
+              id: "mock-prev-1",
+              startedAt: new Date(targetMonday.getTime() + 10 * 3600_000).toISOString(),
+              endedAt: new Date(targetMonday.getTime() + 10.5 * 3600_000).toISOString(),
+              actualSeconds: 1800,
+              mode: "countdown",
+              tag: "编码",
+              note: "完成温和防分心窗口感知与黑名单联调",
+            },
+            {
+              id: "mock-prev-2",
+              startedAt: new Date(targetMonday.getTime() + 3 * 86400_000 + 15 * 3600_000).toISOString(),
+              endedAt: new Date(targetMonday.getTime() + 3 * 86400_000 + 15.8 * 3600_000).toISOString(),
+              actualSeconds: 2700,
+              mode: "stopwatch",
+              tag: "阅读",
+              note: "整理 MyGo 官方字体与深浅色主题同步笔记",
+            },
+          ];
+
+    const tags: TagStat[] =
+      offset === 0
+        ? this.state.stats.tags ?? []
+        : [
+            { tag: "编码", focusSeconds: 225 * 60, completedRounds: 9 },
+            { tag: "阅读", focusSeconds: 100 * 60, completedRounds: 4 },
+            { tag: "工作", focusSeconds: 50 * 60, completedRounds: 2 },
+          ];
+
+    return {
+      weekOffset: offset,
+      startDate: days[0].date,
+      endDate: days[6].date,
+      totalFocusSec,
+      completedRounds,
+      activeDays,
+      avgDailySec: Math.round(totalFocusSec / Math.max(1, elapsedDays)),
+      prevFocusSec,
+      prevRounds,
+      deltaFocusSec,
+      deltaRounds,
+      deltaFocusPct,
+      hasPrevData: true,
+      peakDayDate,
+      peakDayFocusSec,
+      days,
+      tags,
+      notes,
+    };
+  }
+
   async showContextMenu(x: number, y: number): Promise<void> {
     console.info("[MockBridge] ShowContextMenu", { x, y });
   }
@@ -911,6 +1121,26 @@ export function UpdateRecordNote(id: string, note: string): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("UpdateRecordNote", id, note) : mockBackend.updateRecordNote(id, note);
 }
 
+export function AddManualRecord(input: ManualRecordInput): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("AddManualRecord", input) : mockBackend.addManualRecord(input);
+}
+
+export function DeleteRecord(id: string): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("DeleteRecord", id) : mockBackend.deleteRecord(id);
+}
+
+export function ExportBackupJSON(): Promise<BackupResult> {
+  return isMyGoRuntime() ? invoke<BackupResult>("ExportBackupJSON") : mockBackend.exportBackupJSON();
+}
+
+export function ImportBackupJSON(mode: "merge" | "replace"): Promise<BackupResult> {
+  return isMyGoRuntime() ? invoke<BackupResult>("ImportBackupJSON", mode) : mockBackend.importBackupJSON(mode);
+}
+
+export function GetWeeklyReport(weekOffset = 0): Promise<WeeklyReport> {
+  return isMyGoRuntime() ? invoke<WeeklyReport>("GetWeeklyReport", weekOffset) : mockBackend.getWeeklyReport(weekOffset);
+}
+
 export function ShowContextMenu(x: number, y: number): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("ShowContextMenu", x, y) : mockBackend.showContextMenu(x, y);
 }
@@ -953,6 +1183,11 @@ export const bridge = {
   SnoozeFocusGuard,
   ListOpenWindows,
   UpdateRecordNote,
+  AddManualRecord,
+  DeleteRecord,
+  ExportBackupJSON,
+  ImportBackupJSON,
+  GetWeeklyReport,
   ShowContextMenu,
   Quit,
   onStateUpdate,

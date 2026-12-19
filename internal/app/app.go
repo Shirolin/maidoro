@@ -81,6 +81,16 @@ type ExportCSVResult struct {
 	Canceled bool   `json:"canceled,omitempty"`
 }
 
+// BackupResult is returned by ExportBackupJSON and ImportBackupJSON.
+type BackupResult struct {
+	Ok       bool   `json:"ok"`
+	Path     string `json:"path,omitempty"`
+	Count    int    `json:"count,omitempty"`
+	Added    int    `json:"added,omitempty"`
+	Message  string `json:"message,omitempty"`
+	Canceled bool   `json:"canceled,omitempty"`
+}
+
 // ImportThemeResult is returned by ImportThemeZip.
 type ImportThemeResult struct {
 	OK          bool     `json:"ok"`
@@ -1085,6 +1095,27 @@ func (a *AppRPC) ListOpenWindows() []guard.WindowInfo {
 	return list
 }
 
+func (c *Controller) syncMilestoneBaseline() {
+	now := time.Now()
+	c.mu.Lock()
+	dailyGoalMinutes := c.settings.DailyGoalMinutes
+	c.mu.Unlock()
+
+	bond, _ := c.store.BondSummary(now)
+	if bond.Level < 1 {
+		bond.Level = 1
+	}
+	goalDate := ""
+	if todaySum, err := c.store.TodaySummary(now); err == nil && dailyGoalMinutes > 0 && todaySum.FocusSeconds >= dailyGoalMinutes*60 {
+		goalDate = todaySum.Date
+	}
+
+	c.mu.Lock()
+	c.lastBondLevel = bond.Level
+	c.lastGoalAchievedDate = goalDate
+	c.mu.Unlock()
+}
+
 func (a *AppRPC) UpdateRecordNote(id, note string) error {
 	updated, err := a.c.store.UpdateRecordNote(id, note)
 	if err != nil {
@@ -1094,6 +1125,35 @@ func (a *AppRPC) UpdateRecordNote(id, note string) error {
 		a.c.broadcast(nil, nil)
 	}
 	return nil
+}
+
+func (a *AppRPC) AddManualRecord(input store.ManualRecordInput) error {
+	if _, err := a.c.store.AddManualRecord(input, time.Now()); err != nil {
+		return err
+	}
+	a.c.syncMilestoneBaseline()
+	a.c.broadcast(nil, nil)
+	return nil
+}
+
+func (a *AppRPC) DeleteRecord(id string) error {
+	deleted, err := a.c.store.DeleteRecord(id)
+	if err != nil {
+		return err
+	}
+	if deleted {
+		a.c.syncMilestoneBaseline()
+		a.c.broadcast(nil, nil)
+	}
+	return nil
+}
+
+func (a *AppRPC) GetWeeklyReport(weekOffset int) store.WeeklyReport {
+	report, err := a.c.store.WeeklyReport(time.Now(), weekOffset)
+	if err != nil {
+		log.Printf("maidoro: load weekly report failed: %v", err)
+	}
+	return report
 }
 
 func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
@@ -1446,6 +1506,116 @@ func (a *AppRPC) ExportCSV() ExportCSVResult {
 		return ExportCSVResult{Ok: false, Message: err.Error()}
 	}
 	return ExportCSVResult{Ok: true, Path: path, Message: "已导出 CSV"}
+}
+
+func (a *AppRPC) ExportBackupJSON() BackupResult {
+	a.c.mu.Lock()
+	parent := a.c.settingsWin
+	a.c.mu.Unlock()
+
+	defaultName := fmt.Sprintf("maidoro-backup-%s.json", time.Now().Format("20060102"))
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent:      parent,
+		Title:       "导出 Maidoro 备份 (.json)",
+		DefaultPath: defaultName,
+		Filters: []mygo.FileFilter{
+			{Name: "Maidoro 备份 (*.json)", Extensions: []string{"json"}},
+		},
+	})
+	if err != nil {
+		return BackupResult{Ok: false, Message: err.Error()}
+	}
+	if path == "" {
+		return BackupResult{Ok: false, Canceled: true}
+	}
+	count, err := a.c.store.ExportBackupToFile(path)
+	if err != nil {
+		return BackupResult{Ok: false, Message: err.Error()}
+	}
+	return BackupResult{
+		Ok:      true,
+		Path:    path,
+		Count:   count,
+		Message: fmt.Sprintf("已导出备份（含 %d 条记录）", count),
+	}
+}
+
+func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
+	if mode != "replace" {
+		mode = "merge"
+	}
+	a.c.mu.Lock()
+	parent := a.c.settingsWin
+	prevCfg := a.c.settings
+	a.c.mu.Unlock()
+
+	title := "合并恢复 Maidoro 备份 (.json)"
+	if mode == "replace" {
+		title = "覆盖恢复 Maidoro 备份 (.json)"
+	}
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent: parent,
+		Title:  title,
+		Filters: []mygo.FileFilter{
+			{Name: "Maidoro 备份 (*.json)", Extensions: []string{"json"}},
+		},
+	})
+	if err != nil {
+		return BackupResult{Ok: false, Message: err.Error()}
+	}
+	if len(paths) == 0 || paths[0] == "" {
+		return BackupResult{Ok: false, Canceled: true}
+	}
+
+	res, err := a.c.store.RestoreBackupFromFile(paths[0], mode)
+	if err != nil {
+		return BackupResult{Ok: false, Message: err.Error()}
+	}
+
+	cfg := res.Settings
+	if cfg.OpenAtLogin != prevCfg.OpenAtLogin {
+		if err := mygo.App.SetOpenAtLogin(cfg.OpenAtLogin); err != nil {
+			log.Printf("maidoro: restore SetOpenAtLogin(%v) failed: %v", cfg.OpenAtLogin, err)
+			cfg.OpenAtLogin = prevCfg.OpenAtLogin
+			_ = a.c.store.SaveSettings(cfg)
+		}
+	}
+
+	a.c.mu.Lock()
+	a.c.settings = cfg
+	a.c.windowState = res.WindowState
+	win := a.c.petWin
+	a.c.mu.Unlock()
+
+	a.c.engine.UpdateSettings(cfg)
+	a.c.guardEval.ClearSnooze()
+	if cfg.HotkeyToggle != prevCfg.HotkeyToggle ||
+		cfg.HotkeyVisibility != prevCfg.HotkeyVisibility ||
+		cfg.HotkeyClickThrough != prevCfg.HotkeyClickThrough {
+		a.c.registerHotkeys()
+	}
+	if cfg.Appearance != prevCfg.Appearance {
+		mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
+	}
+	if win != nil && !win.IsDestroyed() {
+		a.c.resizePetWindowLocked(win, res.WindowState)
+		win.SetIgnoreMouseEvents(res.WindowState.ClickThrough)
+	}
+	a.c.syncMilestoneBaseline()
+	a.c.refreshTray(a.c.engine.Snapshot())
+	a.c.broadcast(nil, nil)
+
+	msg := fmt.Sprintf("已合并恢复，新增 %d 条记录（共 %d 条）", res.AddedCount, res.RecordCount)
+	if mode == "replace" {
+		msg = fmt.Sprintf("已覆盖恢复，共 %d 条记录", res.RecordCount)
+	}
+	return BackupResult{
+		Ok:      true,
+		Path:    paths[0],
+		Count:   res.RecordCount,
+		Added:   res.AddedCount,
+		Message: msg,
+	}
 }
 
 func (a *AppRPC) Poke() {
