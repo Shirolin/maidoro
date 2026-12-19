@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.7.0 (2026-12-19)
+
+### 新增功能
+- **5 状态透明 WebM 过渡动画路由**：新增下游过渡状态机（`usePetTransition`），为 `focus`、`focus-end`、`break`、`long-break`、`celebrate` 支持 `enter` / `exit` 中枢拼接（`A.exit → B.enter → B` 与 `idle` 捷径）；过渡中途切换目标时不排队旧状态，拖拽/戳一戳/暂停采用零延迟即时打断，缺失过渡片段的主题（如 `pink-casual`）自动回退 180ms 叠化 + 240ms squash 弹性动画，热加载后即时重新识别。
+- **两段式防闪白溶化与备用槽位预解码**：`PetMediaCrossfade` 默认启用两段式 `staggered` 溶化（先淡入顶层再淡出底层，消除 Porter-Duff 0.75 中点透底闪白）与单层 `drop-shadow`；通过 `nextSrc` 备用槽位预解码将 `ended → 下一片段` 切换延迟降低约 35%（`51–135ms` → `36–91ms`），并修复 Phase 2 溶化中途打断时的 1 帧空屏竞态。
+- **设置页「动作与动画」查看与调试分区**：在「外观与主题」下方新增常驻分区 `MotionDebugPanel`，复用真实 `usePetTransition` + `PetMediaCrossfade` 舞台；提供棋盘格/亮白底双背景、脚底锚点十字线 `(50%, 92%)` / 实时包围盒 / `idle` 洋葱皮叠加、10 状态切换与 4 组预设场景、单片段 `0.25x / 0.5x / 1x` 慢放与 24fps `±1 帧` 步进、仅预览态溶化调参（不写盘）、浏览器近似首尾对齐扫描，以及真实桌宠演练探针（`MotionDebugCommand` / `MotionDebugReport` IPC，兼容隐藏/迷你模式拒演与交互中止）。
+- **CLI 自动化动画审计工具**：新增 `scripts/auditserver`（复用 `internal/theme.Manager` 与 `/api/themes`）与零 npm 依赖的 `scripts/audit-transitions.mjs`（Node 24 原生 WebSocket + `ffmpeg -c:v libvpx-vp9` + 无头 Edge 透明截帧），自动输出 `.tmp/transition-audit/asset-fix-list.md` 精确 `dx/dy/dw/dh/IoU` 返修清单、对比 `staggered` / `linear` 透底闪白并导出三联对比 PNG。
+
+### 素材与细节修复
+- **内置主题包同步**：`pink-maid` 升级至 `v0.3.8`（对 `focus`/`focus-end`/`break` 左移 `3px`、`long-break` 左移 `2px` 并同步内嵌副本，28 个边界达成 `24 OK / 4 WARN / 0 FAIL`、`|dx| ≤ 0.5px`、`dy = 0.0px`，保留精确 `enterMs`/`exitMs`）；`pink-casual` 升级至 `v0.3.3`（修复 `mini.webm` 循环跳宽，`IoU 0.9310 → 0.9988`）。
+- **过渡细节修复**：过渡播放期间屏蔽 `pet-action-shake`；将 `celebrate` 停留窗口对齐为 `3750ms`（约 1.5 圈 `2500ms` 循环），避免尾部 100ms 提前回绕再退场。
+- **地面阴影锚点贴合**：将 `.pet-shadow` 移入 `.pet-character-box` 并按 `--pet-anchor-y`（默认 `0.92`）定位，紧贴角色鞋底（保留 rAF `scale(...)` 动画无冲突）。
+
+---
+
 ## v0.6.0 (2026-12-19)
 
 ### 新增功能

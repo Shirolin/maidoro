@@ -1,0 +1,192 @@
+<div align="center">
+  <img src="themes/pink-maid/icons/maidoro-icon-256.png" width="108" height="108" alt="Maidoro Icon" />
+
+  <h1>Maidoro</h1>
+  <p>
+    <b>Windows 温柔陪伴型二次元女仆桌宠番茄钟 — 透明悬浮窗、VP9 透明通道丝滑过渡动画、5 轨白噪音与零 CGO 单文件构建</b>
+  </p>
+
+  <p>
+    <a href="README.md">English</a> | 简体中文 | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a>
+  </p>
+
+  <p>
+    <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
+    <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
+    <img src="https://img.shields.io/badge/Go-1.27%2B_%C2%B7_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
+  </p>
+
+  <p>
+    <code>Go + MyGo (Zero CGO)</code> · <code>React 19 + Vite 6</code> · <code>VP9 Alpha Transitions</code> · <code>100% 本地运行</code> · <code>GPL-3.0-or-later</code>
+  </p>
+</div>
+
+---
+
+## 项目概述
+
+**Maidoro** 是一款基于 **Go**、**`github.com/egoist/mygo`**、**React + TypeScript** 与系统 **WebView2** 运行时打造的 Windows 桌面女仆番茄钟。
+
+不捆绑 Chromium，无需安装 MSVC/CGO 工具链，不依赖账号与云端服务——直接编译为单个 `dist/maidoro.exe`，提供透明悬浮窗、精确异形点击区域与点击穿透、VP9 透明通道状态过渡动画、内置「动作与动画」调试面板、温和防分心以及可热加载的 `.zip` 主题包系统。
+
+---
+
+## 效果预览
+
+| 专注模式 | 休息模式 | 迷你胶囊 |
+| :---: | :---: | :---: |
+| ![Focus](docs/screenshots/focus.png) | ![Break](docs/screenshots/break.png) | ![Mini](docs/screenshots/mini.png) |
+
+| 设置与主题选择 | 统计、热力图与近期记录 |
+| :---: | :---: |
+| ![Settings](docs/screenshots/settings.png) | ![Stats](docs/screenshots/stats.png) |
+
+---
+
+## 核心特性（截至 v0.7.0）
+
+#### ⏱️ 权威 Go 番茄钟与心流正计时引擎
+- 基于单调时钟 + 挂钟 deadline（`internal/timer`），休眠唤醒精准结算不连环补算。
+- 支持**经典倒计时**（内置 `25/5`、`50/10`、`90/20` 快捷预设）与**心流正计时（Stopwatch）**（从 `00:00` 向上计时，点击完成结算自动衔接休息倒计时）。
+- 跳过 ≥ 60 秒记录未完成专注时长且不增轮次；重置不写记录。
+
+#### 🎬 VP9 透明通道状态过渡动画
+- **5 状态 `enter`/`exit` 中枢拼接**：内置 **`pink-maid` v0.3.8** 为 `focus`、`focus-end`、`break`、`long-break`、`celebrate` 配备完整进出场透明 WebM，经 `idle` 中枢丝滑衔接，快速连点自动抢占不排队。
+- **两段式防闪白溶化 + 备用槽位预解码**：消除传统线性交叉的 Porter-Duff `0.75` 透底闪白（真实合成截帧验证 `minCoreAlpha >= 0.999`），显著降低拼接延迟。
+- **零延迟打断**：`drag`、`poke`、`paused` 即时硬切无拖影；拖拽/戳一戳结束后直回目标循环，不重复播放 `enter`。
+- **自动平滑回退**：无过渡片段的主题（如内置 **`pink-casual` v0.3.3**）自动回退 `180ms` 交叉叠化 + `240ms` Q 弹缩放，零报错、零黑帧。
+- **脚底锚点阴影**：地面椭圆阴影 `.pet-shadow` 按 `canvas.anchor`（默认 `50% 92%`）自适应紧贴鞋底。
+
+#### 🔬 内置「动作与动画」查看与调试面板
+- 设置页常驻 **`#/settings` → 动作与动画** 分区，直接复用真实 `usePetTransition` + `PetMediaCrossfade` 渲染链路：
+  - **交互预览舞台**：提供**棋盘格 / 亮白底**双背景，支持切换**脚底锚点十字线 `(50%, 92%)`**、**实时包围盒框线**与 **`idle` 基准帧洋葱皮**。
+  - **双控制模式**：状态切换模式（10 个 `visualState` 按钮带 `E`/`X` 徽章 + 4 组预设剧本）与单片段检视模式（全量 `loop`/`enter`/`exit` 片段、`0.25x`/`0.5x`/`1x` 倍速、24fps `±1 帧` 步进与时间轴拖拽）。
+  - **仅预览调参栏**：调节 `blendMs`（0–200ms）与溶化模式（分段溶化 / 线性交叉），**绝不写入 `settings.json`**。
+  - **自动诊断与探针**：浏览器端近似首尾对齐扫描（明确标注近似值）、预览舞台采样、**真实桌宠演练探针**（`MotionDebugCommand` / `MotionDebugReport`，支持隐藏/迷你模式提示与拖拽/戳一戳中止），以及诊断 JSON 一键复制。
+  - **CLI 自动化审计**：`node scripts/audit-transitions.mjs` 调用 `ffmpeg`（`libvpx-vp9` RGBA）输出精确首尾帧返修清单，并用无头 Edge CDP 透明截帧校验零闪白。
+
+#### 🎧 白噪音、专注标签与温和防分心
+- **专注标签与小记**：自由增删标签、桌宠悬停药丸快捷切换；支持填写可选专注小记（轮次结算自动归档、悬停桌宠胶囊只读浮卡预览、统计页行内编辑），以及**手动补录与两步删除记录**。
+- **零依赖 5 轨 Web Audio 白噪音混音器**：纯本地无缝合成细雨、壁炉、林间微风、静谧咖啡馆、护耳粉红噪 5 轨音频与 3 组场景配方，专注自动淡入、休息/暂停自动淡出，由桌宠单宿主播放。
+- **羁绊 Lv.1–5、连续专注与时段台词**：从本地记录推导羁绊等级与连续天数（Streak），解锁早/午/晚/深夜问候、羁绊彩蛋台词与休息期健康微提醒（护眼/喝水/拉伸）。
+- **温和防分心**（`internal/guard`）：零 CGO Windows 前台窗口感知（**默认关闭**，仅内存比对绝不落盘或上传），支持宽限/冷却时间、「本轮放过我」豁免及「读取当前窗口」搜索添加。
+
+#### 🖥️ 透明桌宠、一体化设置与统计
+- **桌宠悬浮窗（`#/pet`）**：透明置顶、脚底锚点换图不跳位、拖拽/戳一戳回弹、滚轮缩放（`0.6x–1.8x`，默认 `Ctrl + 滚轮` 防误触）、**不透明度调节（`60%–100%`）**、**一键重置位置**（托盘/右键/设置页三入口）、迷你胶囊、锁定、点击穿透与精确 DIP 输入区域同步。
+- **一体化设置与统计（`#/settings`）**：无边框自定义顶栏、深浅色与系统实时同步、可视化主题卡片选择、底部 Snackbar 保存反馈、**JSON 便携备份与恢复**（合并/覆盖，≤ 32 MB 校验）、今日目标环、7 天柱状图、**自然周复盘（周一~周日环比与全量小记）**、**近 90 天热力图**、标签联动筛选、**日报/周报 Markdown 复制**与 **UTF-8 BOM CSV** 导出。
+- **零依赖合成提示音**（`internal/audio`）：纯 Go 合成 `start` / `break` / `complete` 三段柔和 WAV，主题未自带音效时自动回退。
+
+---
+
+## 数据与主题路径
+
+- **配置与记录目录**：`%APPDATA%\Maidoro\`
+  - `settings.json`：用户设置（原子写）
+  - `records.json`：历史专注记录（原子写）
+  - `window_state.json`：位置、缩放、锁定、迷你与穿透状态
+- **主题加载优先级（高优先级覆盖同名低优先级）**：
+  1. `%APPDATA%\Maidoro\themes\<theme-id>\`（用户主题目录，修改后自动防抖热加载）
+  2. `<maidoro.exe 同级目录>\themes\<theme-id>\`
+  3. 内嵌默认主题 `internal/assets/builtin_themes/`（`pink-maid` v0.3.8、`pink-casual` v0.3.3）
+
+---
+
+## 构建与运行
+
+### 环境要求
+
+- Windows 10/11（需安装 Microsoft Edge WebView2 Runtime，Windows 11 默认内置）
+- Go 1.27+
+- [Bun](https://bun.sh/)（用于构建 `frontend/`）
+- PowerShell 7 (`pwsh`)
+- *可选（用于 CLI 过渡审计）*：Microsoft Edge 与 `ffmpeg`
+
+### 一键构建单文件（推荐）
+
+```powershell
+pwsh -File scripts/build.ps1
+```
+
+依次执行前端构建（`frontend/dist/`）、`go test ./...` 与无黑框发布编译，最终产出 `dist/maidoro.exe`。
+
+### 运行测试与过渡审计
+
+```powershell
+# 运行 Go 单元测试
+go test -v ./...
+
+# 运行 ffmpeg 精确首尾帧对齐扫描 + 无头 Edge CDP 透明截帧审计
+# 产物输出至 .tmp/transition-audit/report.json 与 asset-fix-list.md
+node scripts/audit-transitions.mjs
+```
+
+### 前端独立预览（内置 Mock）
+
+```powershell
+cd frontend
+bun install
+bun run dev
+```
+
+浏览器打开 `/#/pet` 或 `/#/settings` 即可在无原生壳环境下预览交互。
+
+---
+
+## 主题包与 `transitions` 规范
+
+在设置页「外观与主题」点击 **「导入 .zip」** 即可自动校验并解压主题包至 `%APPDATA%\Maidoro\themes\`（内置防 Zip Slip 路径穿越校验，上限 256 MiB）。兼容根目录 `theme.json`、`<theme-id>/theme.json` 以及 `themes/<theme-id>/theme.json` 三种常见压缩包结构。
+
+```text
+my-theme/
+├── theme.json        # 元信息、配色、锚点、motionMode、variants、transitions 与图标映射
+├── dialogues.json    # 可选扩展台词（时段问候、bondLv2–5、distracted、wellness）
+├── assets/           # 透明底 PNG / GIF / WebP / VP9-Alpha WebM
+├── icons/            # 可选：自定义应用与托盘图标
+└── sounds/           # 可选：start / break / complete (.wav/.mp3/.ogg)
+```
+
+任意状态均可在 `theme.json` 中可选配置 `transitions`（精确文件名匹配，缺失片段自动过滤且不回退 `.png`）：
+
+```json
+"focus": {
+  "image": "assets/focus.webm",
+  "static": "assets/focus.png",
+  "motionMode": "native",
+  "transitions": {
+    "enter": "assets/focus-enter.webm",
+    "exit": "assets/focus-exit.webm",
+    "enterMs": 1042,
+    "exitMs": 1042
+  }
+}
+```
+
+- **10 个视觉状态**：`idle`、`focus`、`focus-end`、`break`、`long-break`、`paused`、`celebrate`、`drag`、`poke`、`mini`，建议统一脚底中心锚点（如 `canvas.anchor: "50% 92%"`）。
+- **双动画模式**：`"procedural"`（静态 PNG + 程序化微动效，防双重动画）与 `"native"`（VP9-Alpha WebM/WebP 逐帧播放，失败自动回退同名静态 PNG）。
+- **偶发小动作（`variants`）**：配置 `variantIntervalSec` 与带权重的 `variants` 数组，随机插播非循环小动作。
+
+---
+
+## 已知限制
+
+- **Windows SmartScreen 提示**：未进行代码签名的本地构建 `maidoro.exe` 首次在他人电脑运行可能触发 SmartScreen 拦截，点击「更多信息 → 仍要运行」即可。
+- **全局快捷键冲突**：若快捷键已被系统或其他应用占用，注册失败会记录日志且不影响其他功能，可在设置页更换或清空。
+- **WebView2 依赖**：精简版 Windows 10 如未安装 Evergreen WebView2 Runtime，请先从微软官网安装。
+
+---
+
+## 参与贡献、安全与许可
+
+- **贡献指南**：请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- **安全策略**：隐私边界与漏洞私密报告渠道请参阅 [SECURITY.md](SECURITY.md)。
+- **变更记录**：请参阅 [CHANGELOG.md](CHANGELOG.md)。
+- **开源许可**：本项目基于 **GNU General Public License v3.0 or later**（`GPL-3.0-or-later`）发布，完整条款见 [LICENSE](LICENSE)。
+
+```text
+Copyright (C) 2026 Shirolin
+
+Maidoro is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later version.
+```

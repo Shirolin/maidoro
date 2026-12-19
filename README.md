@@ -1,63 +1,127 @@
-# Maidoro
+<div align="center">
+  <img src="themes/pink-maid/icons/maidoro-icon-256.png" width="108" height="108" alt="Maidoro Icon" />
 
-Windows 二次元女仆桌宠番茄钟：透明悬浮窗 + 异形可点击区域 + 点击穿透 + 系统托盘 + 零 CGO 单文件可执行程序 + 支持热加载的四件套主题包系统。
+  <h1>Maidoro</h1>
+  <p>
+    <b>A gentle anime maid desktop companion Pomodoro timer for Windows — transparent floating pet, seamless VP9-Alpha transitions, 5-track ambient mixer, and zero-CGO single-file build</b>
+  </p>
 
-## 为什么选择 MyGo
+  <p>
+    English | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a>
+  </p>
 
-Maidoro 基于 **`github.com/egoist/mygo` (`v1.0.0-beta.14`)** 与 **React + TypeScript + Vite** 构建：
+  <p>
+    <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
+    <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
+    <img src="https://img.shields.io/badge/Go-1.27%2B_%C2%B7_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
+  </p>
 
-- **单文件零 CGO**：纯 Go + 系统 WebView2 运行时，无需携带 Chromium（相比 Electron 体积大幅缩小），也无需安装 MSVC/CGO 工具链即可直接编译出单个 `dist/maidoro.exe`。
-- **原生桌宠能力开箱即用**：内置 `Frameless` / `Transparent` / `AlwaysOnTop` / `SkipTaskbar` / `DisableFocus` / `DisableShadow`，直接提供精确到 DIPs 矩形列表的 `SetInputRegion` 与穿透开关 `SetIgnoreMouseEvents`。
-- **完整的桌面系统集成**：内置 `Protocol.Handle`（用于 `theme://` 自定义主题资产与提示音协议）、`Power.KeepRunning`（防 Windows 后台节流）、`Power.OnSuspend` / `OnResume`（休眠唤醒精准结算）、`WatchFiles`（外部主题热加载）、单实例锁、全局快捷键、原生托盘、原生右键菜单、保存文件对话框与开机自启。
+  <p>
+    <code>Go + MyGo (Zero CGO)</code> · <code>React 19 + Vite 6</code> · <code>VP9 Alpha Transitions</code> · <code>100% Local</code> · <code>GPL-3.0-or-later</code>
+  </p>
+</div>
 
-## 核心特性
+---
 
-- **权威 Go 番茄钟与心流引擎**（`internal/timer`）：单调时钟 + 挂钟 deadline，支持**经典倒计时**（内置 `25/5`、`50/10`、`90/20` 快捷预设）与**心流正计时（Stopwatch）**（从 `00:00` 向上计时，主动完成结算自动串联休息倒计时）；休眠唤醒精准结算不连环补算；跳过 ≥ 60 秒记录未完成时长且不增轮次，重置不写记录。
-- **轻量专注标签与专注小记**：常用标签自由增删，桌宠悬浮窗点击标签药丸即可呼出轻量浮层一键切换标签或模式；支持为当前轮次填写可选专注小记并在结算时自动归档、悬停桌宠胶囊只读查看、在统计页行内补写/修改、**手动补录与两步删除记录**；CSV 导出同步包含 `mode`、`tag` 与 `note` 列。
-- **零依赖 5 轨白噪音混音器**（`frontend/src/utils/ambient.ts`）：纯 Web Audio 无缝合成细雨、壁炉、林间微风、静谧咖啡馆、护耳粉红噪 5 条独立音轨，内置「雨夜书房 / 暖炉木屋 / 静谧咖啡馆」场景配方；支持专注自动淡入、休息/暂停自动淡出，桌面端由桌宠单宿主播放、悬停耳机按钮一键开关。
-- **羁绊成长、连续专注与时段解锁台词**：从历史记录推导 Lv.1–Lv.5 羁绊等级、宽容连续专注天数（Streak）与每日专注目标进度环；支持早/午/晚/深夜四时段问候、随等级解锁彩蛋台词与休息期健康微提醒（20-20-20 护眼/喝水/肩颈拉伸）。
-- **温和防分心（窗口感知）**（`internal/guard`）：零 CGO Windows 原生前台窗口感知（默认关闭，仅本地内存比对绝不落盘）；专注期停留摸鱼应用或分心网页超过宽限时间时，女仆轻抖吐槽提醒并支持「本轮放过我」临时豁免；设置页支持「读取当前窗口」实时搜索一键加入黑名单。
-- **桌宠悬浮窗**（`#/pet`）：透明置顶、脚底中心锚点换图不跳位、程序化呼吸/浮动/倾斜动画、完成轮次粒子庆祝、左键拖拽/戳一戳、滚轮缩放（0.6x–1.8x，支持 `Ctrl + 滚轮` 防误触与百分比轻提示）、**不透明度调节（60%–100%）**、**悬停只读小记浮卡**、右键「人物大小」子菜单、**一键重置位置到主屏右下角**（托盘/右键/设置页三入口）、迷你模式、位置与大小锁定、点击穿透与自动输入区域同步。
-- **一体化设置与统计窗**（`#/settings`）：隐藏 Windows 原生标题栏的一体化自定义顶栏，支持深浅色手动/原生跟随系统实时同步、人物大小与不透明度滑块、可视化角色主题卡片选择、底部居中 Snackbar 保存反馈、**JSON 便携备份与恢复（合并/覆盖）**；内置 Win11 西文优先系统字体、`Cascadia Mono` 等宽快捷键/进程名与离线圆体数字字体（`Nunito` Latin 子集），以及今日目标环、本周 7 天柱状图、**自然周复盘（本周/上周环比与全量小记）**、近 90 天 GitHub 风格热力图、可联动筛选的标签分布、支持补录/编辑小记/删除的近期记录表、**日报/周报 Markdown 复制**与 UTF-8 BOM CSV 导出。
-- **零依赖合成提示音**（`internal/audio`）：纯 Go 合成 `start` / `break` / `complete` 三段柔和风铃/木琴 WAV，主题包未自带音效时自动回退。
+## Overview
 
-## 数据与主题路径
+**Maidoro** is a lightweight, 100% local desktop pet Pomodoro timer built for Windows 10/11 with **Go**, **`github.com/egoist/mygo`**, **React + TypeScript**, and the system **WebView2** runtime.
 
-- **配置与记录目录**：`%APPDATA%\Maidoro\`
-  - `settings.json`：用户设置（原子写）
-  - `records.json`：番茄历史记录（原子写）
-  - `window_state.json`：桌宠位置、缩放、锁定、迷你与穿透状态
-- **主题包加载优先级（高优先级覆盖同名低优先级）**：
-  1. `%APPDATA%\Maidoro\themes\<theme-id>\`（用户主题目录，可在设置页或右键菜单一键打开）
-  2. `<maidoro.exe 同级目录>\themes\<theme-id>\`
-  3. 内嵌默认主题 `pink-maid`（`internal/assets/default_theme/`）
+No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a single `dist/maidoro.exe` featuring a frameless transparent companion, click-through input-region syncing, seamless VP9-Alpha WebM state transition animations, a built-in Motion & Animation Inspector, gentle focus guard, and hot-reloadable `.zip` theme packs.
 
-外部主题目录修改文件后会自动防抖热加载并刷新桌宠画面与台词。
+---
 
-## 构建与运行
+## Preview
 
-### 环境要求
+| Focus Mode | Break Mode | Mini Capsule |
+| :---: | :---: | :---: |
+| ![Focus](docs/screenshots/focus.png) | ![Break](docs/screenshots/break.png) | ![Mini](docs/screenshots/mini.png) |
 
-- Windows 10/11（需已安装 Microsoft Edge WebView2 Runtime，Windows 11 默认内置）
+| Settings & Theme Picker | Stats, Heatmap & Records |
+| :---: | :---: |
+| ![Settings](docs/screenshots/settings.png) | ![Stats](docs/screenshots/stats.png) |
+
+---
+
+## Key Features (v0.7.0)
+
+#### ⏱️ Authoritative Go Pomodoro & Flow Stopwatch Engine
+- Driven by monotonic clocks + wall-clock deadlines (`internal/timer`) with accurate sleep-resume catch-up (never cascades missed rounds).
+- Supports **Classic Countdown** (`25/5`, `50/10`, `90/20` quick presets) and **Flow Stopwatch** (counts up from `00:00` and chains directly into a break on finish).
+- Skipping ≥ 60s logs incomplete focus time without incrementing round count; reset writes nothing.
+
+#### 🎬 Seamless VP9-Alpha State Transition Animations
+- **5-state `enter`/`exit` hub transitions** in built-in **`pink-maid` v0.3.8** (`focus`, `focus-end`, `break`, `long-break`, `celebrate`) routed smoothly through the `idle` hub with no target queueing on rapid clicks.
+- **Staggered no-dip dissolve + standby-slot pre-warming**: Eliminates Porter-Duff midpoint transparency flashes (`minCoreAlpha >= 0.999` verified on real composited frames) and reduces transition splice latency.
+- **Instant hard interrupts**: `drag`, `poke`, and `paused` cut immediately with zero transition delay; returning from `drag`/`poke` resumes the active loop without replaying `enter`.
+- **Automatic fallback**: Themes without transition clips—such as built-in **`pink-casual` v0.3.3**—fall back smoothly to a `180ms` crossfade + `240ms` squash animation with zero console or blank-frame errors.
+- **Foot-anchored ground shadow**: `.pet-shadow` binds directly to `canvas.anchor` (default `50% 92%`) so the elliptical shadow hugs the character's shoes across scales.
+
+#### 🔬 Built-in Motion & Animation Inspector
+- Permanent **`#/settings` → Motion & Animation** section reusing the real `usePetTransition` + `PetMediaCrossfade` codepath:
+  - Interactive stage with **checkerboard / white** backgrounds and toggles for **foot-anchor crosshair `(50%, 92%)`**, **live bounding box**, and **`idle` onion-skin overlay**.
+  - **Dual modes**: state-switching (10 `visualState` buttons with `E`/`X` badges + 4 scripted scenarios) and single-clip inspector (all `loop`/`enter`/`exit` clips, `0.25x`/`0.5x`/`1x` speed, `±1 frame` step at 24fps, timeline scrubber).
+  - **Preview-only tuning bar** (`blendMs` 0–200ms, `staggered` vs `linear` dissolve — never modifies `settings.json`).
+  - **Automated diagnostics**: browser-side approximate alignment scan (labeled approximate), preview-stage model probe, **live transparent pet rehearsal probe** (`MotionDebugCommand` / `MotionDebugReport` with hidden/mini refusal & drag/poke abort), and JSON report copy.
+  - **CLI audit tool**: `node scripts/audit-transitions.mjs` uses `ffmpeg` (`libvpx-vp9` RGBA) for exact first/last frame alignment fix lists plus headless Edge CDP transparent screencast verification.
+
+#### 🎧 Ambient Mixer, Focus Tags & Gentle Focus Guard
+- **Focus Tags & Notes**: Manage tags, quick-switch from the pet's floating pill, attach optional focus notes (auto-archived on finish, hover read-only preview card on the pet capsule, inline editing in Stats), plus **manual record backfill** and **2-step inline delete**.
+- **Zero-dependency 5-track Web Audio Ambient Mixer**: Procedural Rain, Fireplace, Forest Wind, Quiet Café, and Pink Noise with 3 scene presets, auto fade-in on focus and fade-out on break/pause, hosted by the pet window.
+- **Bond Lv.1–5, Streak & Time-of-Day Dialogues**: Derived from local history, unlocking morning/afternoon/evening/late-night greetings, bond-level lines, and gentle break wellness reminders (20-20-20 eye rest, water, stretch).
+- **Gentle Focus Guard** (`internal/guard`): Zero-CGO Windows foreground window check (**off by default**, strictly in-memory, never persisted or uploaded). Includes grace/cooldown timers, "skip this round" exemption, and a live open-window picker.
+
+#### 🖥️ Frameless Pet, Unified Settings & Stats
+- **Pet Window (`#/pet`)**: Transparent always-on-top overlay, foot-anchor switching, drag/poke physics, wheel scaling (`0.6x–1.8x` with `Ctrl + Wheel` default), **opacity slider (`60%–100%`)**, one-click **reset position** (tray, right-click menu, Settings), mini capsule mode, lock, click-through, and dynamic DIP input-region sync.
+- **Settings & Stats Window (`#/settings`)**: Custom frameless titlebar with light/dark/system sync, theme card picker, Snackbar feedback, **portable JSON backup & restore** (merge/replace, ≤ 32 MB validation), daily goal ring, 7-day bar chart, **weekly WoW review** (Mon–Sun with full notes), **90-day heatmap**, tag-linked record filtering, **Markdown daily/weekly report copy**, and **UTF-8 BOM CSV** export.
+- **Built-in Synthetic Sounds** (`internal/audio`): Pure Go synthesized `start` / `break` / `complete` WAV chimes used automatically when a theme omits custom sounds.
+
+---
+
+## Data & Theme Paths
+
+- **User data**: `%APPDATA%\Maidoro\`
+  - `settings.json` — Preferences (atomic writes)
+  - `records.json` — Focus history (atomic writes)
+  - `window_state.json` — Position, scale, lock, mini, and click-through state
+- **Theme load priority** (higher overrides lower with matching ID):
+  1. `%APPDATA%\Maidoro\themes\<theme-id>\` (user theme packs, hot-reloaded on file changes)
+  2. `<maidoro.exe directory>\themes\<theme-id>\`
+  3. Embedded built-in themes in `internal/assets/builtin_themes/` (`pink-maid` v0.3.8, `pink-casual` v0.3.3)
+
+---
+
+## Build & Run
+
+### Prerequisites
+
+- Windows 10/11 (with Microsoft Edge WebView2 Runtime — preinstalled on Windows 11)
 - Go 1.27+
-- Bun（用于构建 `frontend/`）
+- [Bun](https://bun.sh/) (for building `frontend/`)
 - PowerShell 7 (`pwsh`)
+- *Optional (for CLI transition audit)*: Microsoft Edge + `ffmpeg` in `PATH`
 
-### 一键构建单文件（推荐）
+### Single-file Production Build
 
 ```powershell
 pwsh -File scripts/build.ps1
 ```
 
-脚本会依次执行前端构建（`frontend/dist/`）、`go test ./...` 与无黑框发布编译，最终产出 `dist/maidoro.exe`。
+Builds `frontend/dist/`, runs `go test ./...`, and compiles the GUI binary to `dist/maidoro.exe`.
 
-### 仅运行测试
+### Tests & Transition Audit
 
 ```powershell
+# Run Go unit tests
 go test -v ./...
+
+# Run exact ffmpeg alignment scan + headless Edge CDP composited transition audit
+# Outputs: .tmp/transition-audit/report.json and asset-fix-list.md
+node scripts/audit-transitions.mjs
 ```
 
-### 前端独立预览（内置 Mock）
+### Frontend Standalone Preview (with Built-in Mock)
 
 ```powershell
 cd frontend
@@ -65,44 +129,64 @@ bun install
 bun run dev
 ```
 
-浏览器打开 `/#/pet` 或 `/#/settings` 即可在无原生壳环境下预览交互。
+Open `/#/pet` or `/#/settings` in a browser to preview the UI without the native desktop shell.
 
-## 主题包制作与导入（v0.4.0）
+---
 
-### 一键导入 `.zip` 主题包
+## Theme Packs & `transitions` Schema
 
-在设置页「提示音与外观主题」点击 **「导入主题包 (.zip)」**，选择任意主题压缩包即可自动校验、解压至 `%APPDATA%\Maidoro\themes\` 并立即出现在可视化主题卡片列表中（内置防 Zip Slip 路径穿越校验）。兼容以下三种常见压缩包结构：
-
-1. 根目录直接包含 `theme.json`（以压缩包名或 `id` 作为主题 ID）
-2. 一级目录 `<theme-id>/theme.json`
-3. 多主题打包 `themes/<theme-id>/theme.json`（一次可导入多套主题）
-
-### 主题包目录结构
-
-在 `%APPDATA%\Maidoro\themes\<你的主题ID>\` 中放入以下结构（可参考仓库内 `themes/pink-maid/`、`themes/pink-casual/` 或 `themes/example-placeholder/`）：
+Click **Import `.zip`** in Settings → Appearance & Themes to validate and extract custom theme packs into `%APPDATA%\Maidoro\themes\` (protected against Zip Slip path traversal, 256 MiB cap). Supported zip layouts: root `theme.json`, `<theme-id>/theme.json`, or `themes/<theme-id>/theme.json`.
 
 ```text
 my-theme/
-├── theme.json        # 元信息、配色、锚点、动画模式、偶发小动作与图标映射
-├── dialogues.json    # 台词数组（支持 start/halfway/break/longBreak 等，同组不连续重复）
-├── assets/           # 透明底 PNG / GIF / WebP / 透明通道 WebM (VP9 Alpha)
-├── icons/            # 可选：自定义应用与四态托盘图标
-└── sounds/           # 可选：start / break / complete (.wav/.mp3/.ogg)
+├── theme.json        # Metadata, colors, anchor, motionMode, variants, transitions, icons
+├── dialogues.json    # Optional dialogue pools (time-of-day, bondLv2–5, distracted, wellness)
+├── assets/           # Transparent PNG / GIF / WebP / VP9-Alpha WebM
+├── icons/            # Optional custom app & tray icons
+└── sounds/           # Optional start / break / complete (.wav/.mp3/.ogg)
 ```
 
-- **10 个视觉状态**：`idle`、`focus`、`focus-end`、`break`、`long-break`、`paused`、`celebrate`、`drag`、`poke`、`mini`。建议所有状态图保持统一脚底中心锚点（如 `canvas.anchor: "50% 92%"`），切换状态时角色不会跳位。
-- **双动画模式（`motionMode`）**：
-  - `"procedural"`（默认静态主题，如内置 `pink-maid` / `pink-casual`）：优先使用 `state.static` 静态 PNG 搭配前端程序化呼吸/浮动/倾斜与微特效挂件（防双重动画叠加）。
-  - `"native"`（或 `state.image` 为 `.webm`）：原生播放透明通道 WebM（支持 HTTP Range 206 流式播放）或 WebP/GIF 逐帧动画，自动关闭重复的浮动/呼吸缩放，同时保留拖拽物理钟摆、戳一戳回弹、庆祝粒子与挂件；加载失败时自动回退同名 `static` PNG。
-- **偶发小动作（`variants`）**：可为任意主状态配置 `variantIntervalSec`（如 `[25, 55]` 秒）与 `variants` 数组（`{ "image": "assets/idle-blink.webm", "durationMs": 2200, "weight": 3 }`），按权重随机非循环插播并以 180ms 双图层无闪烁交叉叠化切回主循环。
-- **v0.4.0 扩展台词键（`dialogues.json`，均为可选）**：
-  - 时段问候：`morning`（5–10点）、`afternoon`（11–17点）、`evening`（18–22点）、`lateNight`（23–4点）
-  - 羁绊等级解锁：`bondLv2`、`bondLv3`、`bondLv4`、`bondLv5`
-  - 陪伴互动：`distracted`（温和防分心吐槽）、`wellness`（休息期护眼/喝水/拉伸健康微提醒）
-- **自动容错回退**：缺失的图片/视频、字段、台词组、音效或损坏的 JSON 均不会导致崩溃，`.webm`/`.webp` 缺失时优先回退同名 `.png`，最终回退默认主题 `pink-maid` 与内置合成提示音。
+In `theme.json`, any state can optionally declare `transitions` (exact file match required; missing clips drop gracefully without falling back to `.png`):
 
-## 已知限制
+```json
+"focus": {
+  "image": "assets/focus.webm",
+  "static": "assets/focus.png",
+  "motionMode": "native",
+  "transitions": {
+    "enter": "assets/focus-enter.webm",
+    "exit": "assets/focus-exit.webm",
+    "enterMs": 1042,
+    "exitMs": 1042
+  }
+}
+```
 
-- **Windows SmartScreen 提示**：未进行代码签名的本地构建 `maidoro.exe` 首次在他人电脑运行时可能触发 Windows Defender SmartScreen 拦截提示，点击「更多信息 → 仍要运行」即可。
-- **全局快捷键冲突**：若配置的快捷键已被系统或其他应用占用，注册失败会写入日志且不影响程序其余功能，可在设置页更换或清空快捷键。
-- **WebView2 依赖**：精简版 Windows 10 如未安装 Evergreen WebView2 Runtime，需先从微软官网安装。
+- **10 visual states**: `idle`, `focus`, `focus-end`, `break`, `long-break`, `paused`, `celebrate`, `drag`, `poke`, `mini`. Keep a shared foot-center anchor (e.g. `canvas.anchor: "50% 92%"`) across clips.
+- **Motion modes**: `"procedural"` (static PNG + CSS/rAF motion, avoiding double animation) or `"native"` (VP9-Alpha WebM/WebP playback with automatic fallback to static PNG on decode error).
+- **Occasional variants**: Configure `variantIntervalSec` and weighted `variants` arrays to play spontaneous micro-actions.
+
+---
+
+## Known Limitations
+
+- **Windows SmartScreen warning**: Unsigned local builds of `maidoro.exe` may trigger SmartScreen on another PC; choose **More info → Run anyway**.
+- **Global hotkey conflicts**: If a configured hotkey is claimed by the OS or another app, registration failure is logged without affecting the rest of the app.
+- **WebView2 Runtime**: Stripped-down Windows 10 installations without Evergreen WebView2 Runtime must install it from Microsoft first.
+
+---
+
+## Contributing, Security & License
+
+- **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md) for dev setup, coding rules, and PR checklist.
+- **Security**: See [SECURITY.md](SECURITY.md) for privacy boundaries and private vulnerability reporting.
+- **Changelog**: See [CHANGELOG.md](CHANGELOG.md) for release notes.
+- **License**: Released under **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for full terms.
+
+```text
+Copyright (C) 2026 Shirolin
+
+Maidoro is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later version.
+```
