@@ -22,6 +22,7 @@ interface MediaSlot {
   clipSeq?: number;
   transitionMode: MediaTransitionMode;
   ready: boolean;
+  prewarm?: boolean;
 }
 
 interface PetMediaCrossfadeProps {
@@ -33,6 +34,7 @@ interface PetMediaCrossfadeProps {
   clipSeq?: number;
   transitionMode?: MediaTransitionMode;
   preloadUrls?: string[];
+  nextSrc?: string | null;
   alt: string;
   filterStyle?: string;
   debug?: MediaDebugOptions;
@@ -70,6 +72,7 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
       clipSeq,
       transitionMode = "crossfade",
       preloadUrls,
+      nextSrc,
       alt,
       filterStyle,
       debug,
@@ -83,6 +86,7 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
     const latestSlotKeyRef = useRef(1);
     const committedSlotKeyRef = useRef(0);
     const armedSlotKeyRef = useRef(0);
+    const videoElsRef = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
 
     const debugRef = useRef(debug);
     debugRef.current = debug;
@@ -160,97 +164,17 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
       return () => clearPendingFrames();
     }, [clearPendingFrames]);
 
-    // Queue incoming layer whenever target media or playbackKey changes
-    useEffect(() => {
-      if (!src) return;
-      const curActiveIdx = activeIdxRef.current;
-      const curIncomingIdx: 0 | 1 = curActiveIdx === 0 ? 1 : 0;
-      const curActive = slotsRef.current[curActiveIdx];
-      const curIncoming = slotsRef.current[curIncomingIdx];
-
-      if (
-        curIncoming &&
-        curIncoming.src === src &&
-        curIncoming.isVideo === isVideo &&
-        curIncoming.loop === loop &&
-        curIncoming.playbackKey === playbackKey
-      ) {
-        return;
-      }
-
-      if (
-        curActive &&
-        curActive.src === src &&
-        curActive.isVideo === isVideo &&
-        curActive.loop === loop &&
-        curActive.playbackKey === playbackKey
-      ) {
-        if (curIncoming) {
-          clearPendingFrames();
-          latestSlotKeyRef.current = curActive.key;
-          const nextSlots: [MediaSlot | null, MediaSlot | null] =
-            curActiveIdx === 0 ? [curActive, null] : [null, curActive];
-          slotsRef.current = nextSlots;
-          setSlots(nextSlots);
-          if (dissolveStageRef.current !== "none") {
-            dissolveStageRef.current = "none";
-            setDissolve((prev) => (prev.stage === "none" ? prev : { ...prev, stage: "none" }));
-          }
-        }
-        return;
-      }
-
-      const stageBeforeCancel = dissolveStageRef.current;
-      clearPendingFrames();
-      slotSeqRef.current += 1;
-      const nextKey = slotSeqRef.current;
-      latestSlotKeyRef.current = nextKey;
-
-      const nextSlot: MediaSlot = {
-        key: nextKey,
-        src,
-        fallbackSrc,
-        isVideo,
-        loop,
-        playbackKey,
-        clipSeq,
-        transitionMode,
-        ready: false,
-      };
-
-      // If curIncoming is already fully visible (opacity: 1) on top during Phase 2 ("out")
-      // or during a cut's 2-rAF hold, promote curIncoming to active so it stays opaque
-      // and mount nextSlot into the outgoing slot — avoids a 1-frame blank flash.
-      if (
-        curIncoming &&
-        curIncoming.ready &&
-        (stageBeforeCancel === "out" ||
-          (stageBeforeCancel === "none" && curIncoming.transitionMode === "cut"))
-      ) {
-        activeIdxRef.current = curIncomingIdx;
-        setActiveIdx(curIncomingIdx);
-        const nextSlots: [MediaSlot | null, MediaSlot | null] =
-          curActiveIdx === 0 ? [nextSlot, curIncoming] : [curIncoming, nextSlot];
-        slotsRef.current = nextSlots;
-        setSlots(nextSlots);
-      } else {
-        const nextSlots: [MediaSlot | null, MediaSlot | null] =
-          curIncomingIdx === 0 ? [nextSlot, curActive] : [curActive, nextSlot];
-        slotsRef.current = nextSlots;
-        setSlots(nextSlots);
-      }
-
-      if (dissolveStageRef.current !== "none") {
-        dissolveStageRef.current = "none";
-        setDissolve((prev) => (prev.stage === "none" ? prev : { ...prev, stage: "none" }));
-      }
-    }, [src, fallbackSrc, isVideo, loop, playbackKey, clipSeq, transitionMode, clearPendingFrames]);
-
     const markIncomingReady = useCallback(
       (slotIdx: 0 | 1, slotKey: number) => {
         if (slotIdx === activeIdxRef.current) return;
         const cur = slotsRef.current[slotIdx];
-        if (!cur || cur.key !== slotKey || cur.ready || committedSlotKeyRef.current === slotKey) {
+        if (
+          !cur ||
+          cur.prewarm ||
+          cur.key !== slotKey ||
+          cur.ready ||
+          committedSlotKeyRef.current === slotKey
+        ) {
           return;
         }
         committedSlotKeyRef.current = slotKey;
@@ -367,6 +291,7 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
         const cur = slotsRef.current[slotIdx];
         if (
           !cur ||
+          cur.prewarm ||
           cur.key !== slotKey ||
           cur.ready ||
           committedSlotKeyRef.current === slotKey ||
@@ -415,10 +340,204 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
       [markIncomingReady],
     );
 
+    // Queue incoming layer whenever target media or playbackKey changes
+    useEffect(() => {
+      if (!src) return;
+      const curActiveIdx = activeIdxRef.current;
+      const curIncomingIdx: 0 | 1 = curActiveIdx === 0 ? 1 : 0;
+      const curActive = slotsRef.current[curActiveIdx];
+      const curIncoming = slotsRef.current[curIncomingIdx];
+
+      if (
+        curIncoming &&
+        !curIncoming.prewarm &&
+        curIncoming.src === src &&
+        curIncoming.isVideo === isVideo &&
+        curIncoming.loop === loop &&
+        curIncoming.playbackKey === playbackKey
+      ) {
+        return;
+      }
+
+      if (
+        curActive &&
+        curActive.src === src &&
+        curActive.isVideo === isVideo &&
+        curActive.loop === loop &&
+        curActive.playbackKey === playbackKey
+      ) {
+        if (curIncoming && !curIncoming.prewarm) {
+          clearPendingFrames();
+          latestSlotKeyRef.current = curActive.key;
+          const nextSlots: [MediaSlot | null, MediaSlot | null] =
+            curActiveIdx === 0 ? [curActive, null] : [null, curActive];
+          slotsRef.current = nextSlots;
+          setSlots(nextSlots);
+          if (dissolveStageRef.current !== "none") {
+            dissolveStageRef.current = "none";
+            setDissolve((prev) => (prev.stage === "none" ? prev : { ...prev, stage: "none" }));
+          }
+        }
+        return;
+      }
+
+      // Standby pre-warm hit: reuse the already-mounted & pre-decoded <video> DOM node
+      if (curIncoming && curIncoming.prewarm && curIncoming.src === src && isVideo) {
+        clearPendingFrames();
+        latestSlotKeyRef.current = curIncoming.key;
+        const activatedSlot: MediaSlot = {
+          ...curIncoming,
+          prewarm: false,
+          fallbackSrc,
+          loop,
+          playbackKey,
+          clipSeq,
+          transitionMode,
+          ready: false,
+        };
+        const nextSlots: [MediaSlot | null, MediaSlot | null] =
+          curIncomingIdx === 0 ? [activatedSlot, curActive] : [curActive, activatedSlot];
+        slotsRef.current = nextSlots;
+        setSlots(nextSlots);
+        if (dissolveStageRef.current !== "none") {
+          dissolveStageRef.current = "none";
+          setDissolve((prev) => (prev.stage === "none" ? prev : { ...prev, stage: "none" }));
+        }
+
+        const video = videoElsRef.current[curIncomingIdx];
+        if (video) {
+          video.loop = loop;
+          if (video.currentTime > 0.04) {
+            try {
+              video.currentTime = 0;
+            } catch {
+              // ignore seek before metadata
+            }
+          }
+          const playPromise = video.play();
+          if (playPromise && typeof playPromise.then === "function") {
+            playPromise
+              .then(() => {
+                armIncomingVideoFrame(video, curIncomingIdx, activatedSlot.key);
+              })
+              .catch(() => {
+                markIncomingReady(curIncomingIdx, activatedSlot.key);
+              });
+          } else if (video.readyState >= 2) {
+            armIncomingVideoFrame(video, curIncomingIdx, activatedSlot.key);
+          }
+        }
+        return;
+      }
+
+      const stageBeforeCancel = dissolveStageRef.current;
+      clearPendingFrames();
+      slotSeqRef.current += 1;
+      const nextKey = slotSeqRef.current;
+      latestSlotKeyRef.current = nextKey;
+
+      const nextSlot: MediaSlot = {
+        key: nextKey,
+        src,
+        fallbackSrc,
+        isVideo,
+        loop,
+        playbackKey,
+        clipSeq,
+        transitionMode,
+        ready: false,
+      };
+
+      // If curIncoming is already fully visible (opacity: 1) on top during Phase 2 ("out")
+      // or during a cut's 2-rAF hold, promote curIncoming to active so it stays opaque
+      // and mount nextSlot into the outgoing slot — avoids a 1-frame blank flash.
+      if (
+        curIncoming &&
+        !curIncoming.prewarm &&
+        curIncoming.ready &&
+        (stageBeforeCancel === "out" ||
+          (stageBeforeCancel === "none" && curIncoming.transitionMode === "cut"))
+      ) {
+        activeIdxRef.current = curIncomingIdx;
+        setActiveIdx(curIncomingIdx);
+        const nextSlots: [MediaSlot | null, MediaSlot | null] =
+          curActiveIdx === 0 ? [nextSlot, curIncoming] : [curIncoming, nextSlot];
+        slotsRef.current = nextSlots;
+        setSlots(nextSlots);
+      } else {
+        const nextSlots: [MediaSlot | null, MediaSlot | null] =
+          curIncomingIdx === 0 ? [nextSlot, curActive] : [curActive, nextSlot];
+        slotsRef.current = nextSlots;
+        setSlots(nextSlots);
+      }
+
+      if (dissolveStageRef.current !== "none") {
+        dissolveStageRef.current = "none";
+        setDissolve((prev) => (prev.stage === "none" ? prev : { ...prev, stage: "none" }));
+      }
+    }, [
+      src,
+      fallbackSrc,
+      isVideo,
+      loop,
+      playbackKey,
+      clipSeq,
+      transitionMode,
+      clearPendingFrames,
+      armIncomingVideoFrame,
+      markIncomingReady,
+    ]);
+
+    // Pre-warm the known next transition clip in the idle standby slot so VP9-Alpha decoding
+    // completes before onEnded fires (eliminates ~95–135ms end-of-clip decode freeze).
+    useEffect(() => {
+      const curActiveIdx = activeIdxRef.current;
+      const standbyIdx: 0 | 1 = curActiveIdx === 0 ? 1 : 0;
+      const curActive = slotsRef.current[curActiveIdx];
+      const curStandby = slotsRef.current[standbyIdx];
+
+      // Never disturb an active incoming or dissolving slot
+      if (curStandby && !curStandby.prewarm) {
+        return;
+      }
+
+      const wanted = nextSrc && curActive && nextSrc !== curActive.src ? nextSrc : null;
+      if (!wanted) {
+        if (curStandby && curStandby.prewarm) {
+          const cleared: [MediaSlot | null, MediaSlot | null] =
+            curActiveIdx === 0 ? [curActive, null] : [null, curActive];
+          slotsRef.current = cleared;
+          setSlots(cleared);
+        }
+        return;
+      }
+
+      if (curStandby && curStandby.prewarm && curStandby.src === wanted) {
+        return;
+      }
+
+      slotSeqRef.current += 1;
+      const prewarmSlot: MediaSlot = {
+        key: slotSeqRef.current,
+        src: wanted,
+        fallbackSrc: "",
+        isVideo: true,
+        loop: false,
+        playbackKey: -1,
+        transitionMode: "blend",
+        ready: false,
+        prewarm: true,
+      };
+      const nextSlots: [MediaSlot | null, MediaSlot | null] =
+        standbyIdx === 0 ? [prewarmSlot, curActive] : [curActive, prewarmSlot];
+      slotsRef.current = nextSlots;
+      setSlots(nextSlots);
+    }, [nextSrc, activeIdx, dissolve.stage]);
+
     const fallbackSlotToStatic = useCallback(
       (slotIdx: 0 | 1, slotKey: number) => {
         const targetSlot = slotsRef.current[slotIdx];
-        if (!targetSlot || targetSlot.key !== slotKey) return;
+        if (!targetSlot || targetSlot.prewarm || targetSlot.key !== slotKey) return;
 
         // Transition clips intentionally have empty fallbackSrc: notify error handler immediately
         if (
@@ -452,8 +571,8 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
     const renderSlot = (slot: MediaSlot, slotIdx: 0 | 1, isIncomingLayer: boolean) => {
       let layerClass: string;
       if (isIncomingLayer) {
-        if (!slot.ready || dissolve.stage === "none") {
-          layerClass = `pet-media-layer is-incoming is-cut${slot.ready ? " is-ready" : ""}`;
+        if (slot.prewarm || !slot.ready || dissolve.stage === "none") {
+          layerClass = `pet-media-layer is-incoming is-cut${!slot.prewarm && slot.ready ? " is-ready" : ""}`;
         } else if (dissolve.stage === "in" || dissolve.stage === "out") {
           layerClass = "pet-media-layer is-incoming is-staggered is-ready";
         } else {
@@ -472,15 +591,19 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
         return (
           <video
             key={slot.key}
+            ref={(el) => {
+              videoElsRef.current[slotIdx] = el;
+            }}
             className={`pet-sprite ${layerClass}`}
             src={slot.src}
-            autoPlay
+            autoPlay={!slot.prewarm}
             muted
             playsInline
             loop={slot.loop}
             preload="auto"
             style={{ background: "transparent" }}
             onLoadedData={(e) => {
+              if (slot.prewarm) return;
               const video = e.currentTarget;
               const playPromise = video.play();
               if (playPromise && typeof playPromise.then === "function") {
@@ -496,6 +619,7 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
               }
             }}
             onCanPlay={(e) => {
+              if (slot.prewarm) return;
               const video = e.currentTarget;
               if (video.paused) {
                 void video.play().catch(() => {});
@@ -505,10 +629,15 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
               }
             }}
             onPlaying={(e) => {
+              if (slot.prewarm) return;
               if (isIncomingLayer) armIncomingVideoFrame(e.currentTarget, slotIdx, slot.key);
             }}
-            onError={() => fallbackSlotToStatic(slotIdx, slot.key)}
+            onError={() => {
+              if (slot.prewarm) return;
+              fallbackSlotToStatic(slotIdx, slot.key);
+            }}
             onEnded={() => {
+              if (slot.prewarm) return;
               if (!slot.loop && slot.key === latestSlotKeyRef.current) {
                 onMediaEnded?.(slot.clipSeq);
               }
@@ -543,11 +672,11 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
     const slot0Class =
       activeIdx === 0
         ? "pet-media-slot is-active"
-        : `pet-media-slot is-incoming${slots[0]?.ready ? " is-ready" : ""}`;
+        : `pet-media-slot is-incoming${slots[0] && !slots[0].prewarm && slots[0].ready ? " is-ready" : ""}`;
     const slot1Class =
       activeIdx === 1
         ? "pet-media-slot is-active"
-        : `pet-media-slot is-incoming${slots[1]?.ready ? " is-ready" : ""}`;
+        : `pet-media-slot is-incoming${slots[1] && !slots[1].prewarm && slots[1].ready ? " is-ready" : ""}`;
 
     return (
       <div ref={ref} className="pet-media-stack" style={stackStyle}>

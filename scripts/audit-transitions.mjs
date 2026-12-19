@@ -949,6 +949,7 @@ function analyzeCompositedFrames(rawFrames, scenarioId, dissolve, blendMs) {
 }
 
 async function runScenarioInBrowser(cdp, scenarioId, dissolve, blendMs) {
+  await cdp.send("Page.bringToFront").catch(() => {});
   const rectRes = await cdp.send("Runtime.evaluate", {
     expression: `(() => {
       const el = document.querySelector(".pet-media-stack");
@@ -1049,6 +1050,10 @@ async function runCompositedAudit(baseUrl, themesPayload, opts) {
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-gpu-sandbox",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
+      "--disable-background-timer-throttling",
+      "--disable-features=CalculateNativeWinOcclusion",
       "--autoplay-policy=no-user-gesture-required",
       `--user-data-dir=${PROFILE_DIR}`,
       "about:blank",
@@ -1100,6 +1105,7 @@ async function runCompositedAudit(baseUrl, themesPayload, opts) {
     });
 
     await cdp.send("Page.enable");
+    await cdp.send("Page.bringToFront").catch(() => {});
     await cdp.send("Runtime.enable");
     await cdp.send("Network.enable");
     await cdp.send("Emulation.setDefaultBackgroundColorOverride", {

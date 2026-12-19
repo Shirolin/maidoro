@@ -1,7 +1,7 @@
 {
   "name": "Pink Maid（章鱼女仆）",
   "author": "希落凛",
-  "version": "0.3.5",
+  "version": "0.3.8",
   "description": "Maidoro 默认主题：二次元形象的章鱼女仆变体（非原服装）",
   "vfxEnabled": true,
   "colors": {
@@ -44,8 +44,8 @@
       "transitions": {
         "enter": "assets/focus-enter.webm",
         "exit": "assets/focus-exit.webm",
-        "enterMs": 1000,
-        "exitMs": 1000
+        "enterMs": 1042,
+        "exitMs": 792
       }
     },
     "focus-end": {
@@ -61,8 +61,8 @@
       "transitions": {
         "enter": "assets/focus-end-enter.webm",
         "exit": "assets/focus-end-exit.webm",
-        "enterMs": 1000,
-        "exitMs": 1000
+        "enterMs": 1042,
+        "exitMs": 1292
       }
     },
     "break": {
@@ -78,8 +78,8 @@
       "transitions": {
         "enter": "assets/break-enter.webm",
         "exit": "assets/break-exit.webm",
-        "enterMs": 1000,
-        "exitMs": 1000
+        "enterMs": 1792,
+        "exitMs": 1042
       }
     },
     "long-break": {
@@ -95,8 +95,8 @@
       "transitions": {
         "enter": "assets/long-break-enter.webm",
         "exit": "assets/long-break-exit.webm",
-        "enterMs": 1000,
-        "exitMs": 1000
+        "enterMs": 1042,
+        "exitMs": 1042
       }
     },
     "paused": {

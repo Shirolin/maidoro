@@ -30,6 +30,7 @@ export interface UsePetTransitionResult {
   clipSeq: number;
   fallbackSquashSeq: number;
   preloadUrls: string[];
+  nextClipUrl: string | null;
   handleClipEnded: (seq?: number) => void;
   handleClipError: (seq?: number) => void;
 }
@@ -542,6 +543,22 @@ export function usePetTransition(
     [activeTheme, themeVersion, machine.phase, machine.activeState, machine.targetState],
   );
 
+  const nextClipUrl: string | null = useMemo(() => {
+    if (machine.phase === "exiting") {
+      const candidate =
+        machine.targetState === "idle"
+          ? resolveStateMedia(activeTheme, "idle", themeVersion).url
+          : resolveStateTransitions(activeTheme, machine.targetState, themeVersion).enter?.url ??
+            resolveStateMedia(activeTheme, machine.targetState, themeVersion).url;
+      return candidate && isVideoMedia(candidate) ? candidate : null;
+    }
+    if (machine.phase === "entering") {
+      const candidate = resolveStateMedia(activeTheme, machine.targetState, themeVersion).url;
+      return candidate && isVideoMedia(candidate) ? candidate : null;
+    }
+    return null;
+  }, [machine.phase, machine.targetState, activeTheme, themeVersion]);
+
   return {
     phase: machine.phase,
     isTransitioning,
@@ -551,6 +568,7 @@ export function usePetTransition(
     clipSeq: machine.clipSeq,
     fallbackSquashSeq: machine.fallbackSquashSeq,
     preloadUrls,
+    nextClipUrl,
     handleClipEnded,
     handleClipError,
   };

@@ -769,7 +769,9 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     if (visualState === "focus" && prev !== "focus-end") {
       triggerBurst("focus-start");
     } else if (visualState === "focus-end") {
-      triggerActionAnim("pet-action-shake", 280);
+      if (!transition.isTransitioning && effectiveMedia.motionMode !== "native") {
+        triggerActionAnim("pet-action-shake", 280);
+      }
     } else if (visualState === "break") {
       triggerBurst("break-start");
     } else if (visualState === "long-break") {
@@ -777,7 +779,13 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     } else if (visualState === "paused") {
       triggerActionAnim("pet-action-pause-pop", 220);
     }
-  }, [visualState, triggerBurst, triggerActionAnim]);
+  }, [
+    visualState,
+    transition.isTransitioning,
+    effectiveMedia.motionMode,
+    triggerBurst,
+    triggerActionAnim,
+  ]);
 
   // Trigger celebrate sequence helper
   const triggerCelebrate = useCallback(() => {
@@ -790,7 +798,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       0;
     const celebrateDurationMs =
       celebrateEnterMs > 0
-        ? Math.max(CELEBRATE_DURATION_MS, prevExitMs + celebrateEnterMs + 2600)
+        ? Math.max(CELEBRATE_DURATION_MS, prevExitMs + celebrateEnterMs + 3750)
         : CELEBRATE_DURATION_MS;
 
     if (windowState.miniMode) {
@@ -1491,6 +1499,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                           : transition.transitionMode
                       }
                       preloadUrls={transition.preloadUrls}
+                      nextSrc={transition.nextClipUrl}
                       alt={activeTheme.name}
                       filterStyle={spriteFilterStyle}
                       debug={rehearsalDebugOptions}

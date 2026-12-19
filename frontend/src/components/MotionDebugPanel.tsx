@@ -816,6 +816,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                     clipSeq={transition.clipSeq}
                     transitionMode={transition.transitionMode}
                     preloadUrls={transition.preloadUrls}
+                    nextSrc={transition.nextClipUrl}
                     alt={`${activeTheme.name} - ${transition.displayState}`}
                     onMediaEnded={transition.handleClipEnded}
                     onMediaError={transition.handleClipError}

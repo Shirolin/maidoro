@@ -506,10 +506,10 @@ func TestBuiltinTransitionsAndCasualIsolation(t *testing.T) {
 
 	pm := mgr.Get("pink-maid")
 	expected := map[string]TransitionsConfig{
-		"focus":      {Enter: "assets/focus-enter.webm", Exit: "assets/focus-exit.webm", EnterMs: 1000, ExitMs: 1000},
-		"focus-end":  {Enter: "assets/focus-end-enter.webm", Exit: "assets/focus-end-exit.webm", EnterMs: 1000, ExitMs: 1000},
-		"break":      {Enter: "assets/break-enter.webm", Exit: "assets/break-exit.webm", EnterMs: 1000, ExitMs: 1000},
-		"long-break": {Enter: "assets/long-break-enter.webm", Exit: "assets/long-break-exit.webm", EnterMs: 1000, ExitMs: 1000},
+		"focus":      {Enter: "assets/focus-enter.webm", Exit: "assets/focus-exit.webm", EnterMs: 1042, ExitMs: 792},
+		"focus-end":  {Enter: "assets/focus-end-enter.webm", Exit: "assets/focus-end-exit.webm", EnterMs: 1042, ExitMs: 1292},
+		"break":      {Enter: "assets/break-enter.webm", Exit: "assets/break-exit.webm", EnterMs: 1792, ExitMs: 1042},
+		"long-break": {Enter: "assets/long-break-enter.webm", Exit: "assets/long-break-exit.webm", EnterMs: 1042, ExitMs: 1042},
 		"celebrate":  {Enter: "assets/celebrate-enter.webm", Exit: "assets/celebrate-exit.webm", EnterMs: 2042, ExitMs: 1042},
 	}
 
