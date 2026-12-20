@@ -253,6 +253,18 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const dragTiltCurrentRef = useRef(0);
   const dragTiltTargetRef = useRef(0);
 
+  // Track window visibility so idle rAF & video decoding pause when hidden
+  const [documentHidden, setDocumentHidden] = useState<boolean>(() =>
+    typeof document !== "undefined" ? document.hidden : false,
+  );
+  const miniVideoRef = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const onVisibilityChange = () => setDocumentHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
+  const isPetHidden = state.petVisible === false || documentHidden;
+
   // Drag tracking
   const dragRef = useRef<{
     pointerId: number;
@@ -925,15 +937,40 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     };
   }, [clearBubbleTimers]);
 
+  // Pause/resume mini-mode video decoding when pet window is hidden
+  useEffect(() => {
+    if (!windowState.miniMode || !miniMedia.isVideo) return;
+    const video = miniVideoRef.current;
+    if (!video) return;
+    if (isPetHidden) {
+      if (!video.paused) video.pause();
+    } else if (video.paused) {
+      void video.play().catch(() => {});
+    }
+  }, [isPetHidden, windowState.miniMode, miniMedia.isVideo, miniMedia.url]);
+
   // Procedural animation loop: float, breathe, tilt, drag pendulum & linked ground shadow.
   // In "native" motionMode, automatic float/breathe/tilt are disabled to prevent double-motion,
-  // while real-time drag pendulum tilt & shadow lift remain active.
+  // and rAF stops completely when idle (runs only during drag or post-drag tilt relaxation).
   useEffect(() => {
-    if (windowState.miniMode) return;
+    if (windowState.miniMode || isPetHidden) return;
+
+    const isNativeMotion = effectiveMedia.motionMode === "native";
+    if (isNativeMotion && !isDragging && Math.abs(dragTiltCurrentRef.current) <= 0.05) {
+      dragTiltCurrentRef.current = 0;
+      dragTiltTargetRef.current = 0;
+      if (spriteWrapRef.current) {
+        spriteWrapRef.current.style.transform = "translate3d(0, 0px, 0) rotate(0deg) scale(1, 1)";
+      }
+      if (shadowRef.current) {
+        shadowRef.current.style.transform = "scale(1)";
+        shadowRef.current.style.opacity = "1";
+      }
+      return;
+    }
 
     let rafId = 0;
     const startTime = performance.now();
-    const isNativeMotion = effectiveMedia.motionMode === "native";
 
     const baseAmp = isNativeMotion ? 0 : stateConfig.floatAmp ?? 0;
     const baseSpeed = Math.max(0.45, stateConfig.floatSpeed || 3.2);
@@ -967,6 +1004,19 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         dragTiltCurrentRef.current *= 0.82;
         dragTiltTargetRef.current = 0;
 
+        if (isNativeMotion && Math.abs(dragTiltCurrentRef.current) <= 0.05) {
+          dragTiltCurrentRef.current = 0;
+          if (spriteWrapRef.current) {
+            spriteWrapRef.current.style.transform = "translate3d(0, 0px, 0) rotate(0deg) scale(1, 1)";
+          }
+          if (shadowRef.current) {
+            shadowRef.current.style.transform = "scale(1)";
+            shadowRef.current.style.opacity = "1";
+          }
+          rafId = 0;
+          return;
+        }
+
         const wave = Math.sin(elapsed * omega);
         const tiltWave = Math.sin(elapsed * omega * 0.65);
 
@@ -993,10 +1043,13 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     };
 
     rafId = window.requestAnimationFrame(frame);
-    return () => window.cancelAnimationFrame(rafId);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [
     windowState.miniMode,
     windowState.clickThrough,
+    isPetHidden,
     isDragging,
     effectiveMedia.motionMode,
     stateConfig.floatAmp,
@@ -1426,9 +1479,10 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
               </svg>
               {miniMedia.isVideo ? (
                 <video
+                  ref={miniVideoRef}
                   className="pet-mini-avatar"
                   src={miniMedia.url}
-                  autoPlay
+                  autoPlay={!isPetHidden}
                   muted
                   playsInline
                   loop
@@ -1519,6 +1573,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                       nextSrc={transition.nextClipUrl}
                       alt={activeTheme.name}
                       filterStyle={spriteFilterStyle}
+                      paused={isPetHidden}
                       debug={rehearsalDebugOptions}
                       onMediaEnded={
                         transition.isTransitioning ||

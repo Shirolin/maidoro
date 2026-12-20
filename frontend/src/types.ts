@@ -330,6 +330,7 @@ export interface AppStatePayload {
   themeVersion: number;
   effectiveDark?: boolean;
   guardSnoozed?: boolean;
+  petVisible?: boolean;
 }
 
 export interface MyGoRuntime {

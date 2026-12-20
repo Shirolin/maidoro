@@ -119,6 +119,7 @@ type AppStatePayload struct {
 	ThemeVersion  int64              `json:"themeVersion"`
 	EffectiveDark bool               `json:"effectiveDark"`
 	GuardSnoozed  bool               `json:"guardSnoozed"`
+	PetVisible    bool               `json:"petVisible"`
 }
 
 // Controller orchestrates Maidoro's windows, tray, timer, store, theme manager, and lifecycle.
@@ -379,6 +380,7 @@ func (c *Controller) createPetWindow() {
 			c.petVisible = false
 			c.mu.Unlock()
 			c.refreshTray(c.engine.Snapshot())
+			c.broadcast(nil, nil)
 		}
 	})
 
@@ -832,6 +834,7 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 	c.mu.Lock()
 	cfg := c.settings
 	ws := c.windowState
+	petVisible := c.petVisible
 	c.mu.Unlock()
 
 	stats, err := c.store.Stats(time.Now(), 30)
@@ -851,6 +854,7 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 		ThemeVersion:  c.themeMgr.Version(),
 		EffectiveDark: mygo.Theme.IsDark(),
 		GuardSnoozed:  c.guardEval.IsSnoozed(),
+		PetVisible:    petVisible,
 	}
 }
 
@@ -868,6 +872,7 @@ func (c *Controller) showPetWindow() {
 		win.Show()
 	}
 	c.refreshTray(c.engine.Snapshot())
+	c.broadcast(nil, nil)
 }
 
 func (c *Controller) togglePetVisibility() {
@@ -890,6 +895,7 @@ func (c *Controller) togglePetVisibility() {
 		c.mu.Unlock()
 	}
 	c.refreshTray(c.engine.Snapshot())
+	c.broadcast(nil, nil)
 }
 
 func (c *Controller) toggleClickThrough() {

@@ -37,6 +37,7 @@ interface PetMediaCrossfadeProps {
   nextSrc?: string | null;
   alt: string;
   filterStyle?: string;
+  paused?: boolean;
   debug?: MediaDebugOptions;
   onMediaEnded?: (clipSeq?: number) => void;
   onMediaError?: (clipSeq?: number) => void;
@@ -75,6 +76,7 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
       nextSrc,
       alt,
       filterStyle,
+      paused = false,
       debug,
       onMediaEnded,
       onMediaError,
@@ -90,6 +92,8 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
 
     const debugRef = useRef(debug);
     debugRef.current = debug;
+    const pausedRef = useRef(paused);
+    pausedRef.current = paused;
 
     const phase1TimerRef = useRef<number | null>(null);
     const commitTimerRef = useRef<number | null>(null);
@@ -414,17 +418,19 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
               // ignore seek before metadata
             }
           }
-          const playPromise = video.play();
-          if (playPromise && typeof playPromise.then === "function") {
-            playPromise
-              .then(() => {
-                armIncomingVideoFrame(video, curIncomingIdx, activatedSlot.key);
-              })
-              .catch(() => {
-                markIncomingReady(curIncomingIdx, activatedSlot.key);
-              });
-          } else if (video.readyState >= 2) {
-            armIncomingVideoFrame(video, curIncomingIdx, activatedSlot.key);
+          if (!pausedRef.current) {
+            const playPromise = video.play();
+            if (playPromise && typeof playPromise.then === "function") {
+              playPromise
+                .then(() => {
+                  armIncomingVideoFrame(video, curIncomingIdx, activatedSlot.key);
+                })
+                .catch(() => {
+                  markIncomingReady(curIncomingIdx, activatedSlot.key);
+                });
+            } else if (video.readyState >= 2) {
+              armIncomingVideoFrame(video, curIncomingIdx, activatedSlot.key);
+            }
           }
         }
         return;
@@ -534,6 +540,22 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
       setSlots(nextSlots);
     }, [nextSrc, activeIdx, dissolve.stage]);
 
+    // Pause/resume mounted slot <video> decoding when host window is hidden
+    useEffect(() => {
+      ([0, 1] as const).forEach((idx) => {
+        const video = videoElsRef.current[idx];
+        const slot = slots[idx];
+        if (!video || !slot || !slot.isVideo) return;
+        if (paused) {
+          if (!video.paused) {
+            video.pause();
+          }
+        } else if (!slot.prewarm && video.paused) {
+          void video.play().catch(() => {});
+        }
+      });
+    }, [paused, activeIdx, slots]);
+
     const fallbackSlotToStatic = useCallback(
       (slotIdx: 0 | 1, slotKey: number) => {
         const targetSlot = slotsRef.current[slotIdx];
@@ -596,14 +618,14 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
             }}
             className={`pet-sprite ${layerClass}`}
             src={slot.src}
-            autoPlay={!slot.prewarm}
+            autoPlay={!paused && !slot.prewarm}
             muted
             playsInline
             loop={slot.loop}
             preload="auto"
             style={{ background: "transparent" }}
             onLoadedData={(e) => {
-              if (slot.prewarm) return;
+              if (slot.prewarm || pausedRef.current) return;
               const video = e.currentTarget;
               const playPromise = video.play();
               if (playPromise && typeof playPromise.then === "function") {
@@ -619,7 +641,7 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
               }
             }}
             onCanPlay={(e) => {
-              if (slot.prewarm) return;
+              if (slot.prewarm || pausedRef.current) return;
               const video = e.currentTarget;
               if (video.paused) {
                 void video.play().catch(() => {});
@@ -629,7 +651,7 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
               }
             }}
             onPlaying={(e) => {
-              if (slot.prewarm) return;
+              if (slot.prewarm || pausedRef.current) return;
               if (isIncomingLayer) armIncomingVideoFrame(e.currentTarget, slotIdx, slot.key);
             }}
             onError={() => {
