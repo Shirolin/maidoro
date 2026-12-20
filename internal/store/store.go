@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -239,6 +240,10 @@ func NormalizeTag(raw string) string {
 	if t == "" {
 		return ""
 	}
+	// Fast path: 1 rune >= 1 byte, so len(t) <= maxTagLength guarantees rune count <= maxTagLength.
+	if len(t) <= maxTagLength {
+		return t
+	}
 	runes := []rune(t)
 	if len(runes) > maxTagLength {
 		t = strings.TrimSpace(string(runes[:maxTagLength]))
@@ -464,10 +469,113 @@ func DefaultDir() (string, error) {
 	return filepath.Join(cfgDir, "Maidoro"), nil
 }
 
-// Store manages atomic JSON persistence for settings, records, and window state.
+type statsCacheKey struct {
+	gen         uint64
+	dayNum      int
+	locOffset   int
+	locName     string
+	recentLimit int
+}
+
+type statsCacheEntry struct {
+	valid bool
+	key   statsCacheKey
+	val   StatsSummary
+}
+
+type bondCacheKey struct {
+	gen       uint64
+	dayNum    int
+	locOffset int
+	locName   string
+}
+
+type bondCacheEntry struct {
+	valid bool
+	key   bondCacheKey
+	val   BondSummary
+}
+
+type weeklyCacheKey struct {
+	gen        uint64
+	dayNum     int
+	locOffset  int
+	locName    string
+	weekOffset int
+}
+
+type weeklyCacheEntry struct {
+	valid bool
+	key   weeklyCacheKey
+	val   WeeklyReport
+}
+
+// Store manages atomic JSON persistence for settings, records, and window state
+// with write-through in-memory caching for hot read/stats paths.
 type Store struct {
 	mu  sync.RWMutex
 	dir string
+
+	settingsLoaded    bool
+	settings          Settings
+	windowStateLoaded bool
+	windowState       WindowState
+	recordsLoaded     bool
+	records           []Record
+	recordsGen        uint64
+
+	statsCache  statsCacheEntry
+	bondCache   bondCacheEntry
+	weeklyCache weeklyCacheEntry
+}
+
+func cloneSettings(cfg Settings) Settings {
+	if cfg.Tags != nil {
+		cfg.Tags = append([]string(nil), cfg.Tags...)
+	}
+	if cfg.Ambient.Tracks != nil {
+		tracks := make(map[string]float64, len(cfg.Ambient.Tracks))
+		for k, v := range cfg.Ambient.Tracks {
+			tracks[k] = v
+		}
+		cfg.Ambient.Tracks = tracks
+	}
+	if cfg.FocusGuard.Processes != nil {
+		cfg.FocusGuard.Processes = append([]string(nil), cfg.FocusGuard.Processes...)
+	}
+	if cfg.FocusGuard.TitleKeywords != nil {
+		cfg.FocusGuard.TitleKeywords = append([]string(nil), cfg.FocusGuard.TitleKeywords...)
+	}
+	return cfg
+}
+
+func cloneStatsSummary(s StatsSummary) StatsSummary {
+	if s.Week != nil {
+		s.Week = append([]DaySummary(nil), s.Week...)
+	}
+	if s.Heatmap != nil {
+		s.Heatmap = append([]DaySummary(nil), s.Heatmap...)
+	}
+	if s.Tags != nil {
+		s.Tags = append([]TagSummary(nil), s.Tags...)
+	}
+	if s.Recent != nil {
+		s.Recent = append([]Record(nil), s.Recent...)
+	}
+	return s
+}
+
+func cloneWeeklyReport(r WeeklyReport) WeeklyReport {
+	if r.Days != nil {
+		r.Days = append([]DaySummary(nil), r.Days...)
+	}
+	if r.Tags != nil {
+		r.Tags = append([]TagSummary(nil), r.Tags...)
+	}
+	if r.Notes != nil {
+		r.Notes = append([]WeeklyNoteItem(nil), r.Notes...)
+	}
+	return r
 }
 
 // New creates a Store backed by dir, creating the directory if needed.
@@ -498,17 +606,33 @@ func (s *Store) Dir() string {
 // LoadSettings loads settings.json, returning DefaultSettings if missing.
 func (s *Store) LoadSettings() (Settings, error) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	if s.settingsLoaded {
+		cfg := cloneSettings(s.settings)
+		s.mu.RUnlock()
+		return cfg, nil
+	}
+	s.mu.RUnlock()
 
-	return s.loadSettingsLocked()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := s.loadSettingsLocked()
+	if err != nil {
+		return cfg, err
+	}
+	return cloneSettings(cfg), nil
 }
 
 func (s *Store) loadSettingsLocked() (Settings, error) {
+	if s.settingsLoaded {
+		return s.settings, nil
+	}
 	cfg := DefaultSettings()
 	path := filepath.Join(s.dir, settingsFileName)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			s.settings = cfg
+			s.settingsLoaded = true
 			return cfg, nil
 		}
 		return cfg, fmt.Errorf("store: read settings: %w", err)
@@ -516,7 +640,10 @@ func (s *Store) loadSettingsLocked() (Settings, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return DefaultSettings(), fmt.Errorf("store: parse settings: %w", err)
 	}
-	return normalizeSettings(cfg), nil
+	cfg = normalizeSettings(cfg)
+	s.settings = cfg
+	s.settingsLoaded = true
+	return cfg, nil
 }
 
 // SaveSettings atomically writes settings.json.
@@ -525,23 +652,40 @@ func (s *Store) SaveSettings(cfg Settings) error {
 	defer s.mu.Unlock()
 
 	cfg = normalizeSettings(cfg)
-	return writeJSONAtomic(filepath.Join(s.dir, settingsFileName), cfg)
+	if err := writeJSONAtomic(filepath.Join(s.dir, settingsFileName), cfg); err != nil {
+		return err
+	}
+	s.settings = cloneSettings(cfg)
+	s.settingsLoaded = true
+	return nil
 }
 
 // LoadWindowState loads window_state.json, returning DefaultWindowState if missing.
 func (s *Store) LoadWindowState() (WindowState, error) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	if s.windowStateLoaded {
+		ws := s.windowState
+		s.mu.RUnlock()
+		return ws, nil
+	}
+	s.mu.RUnlock()
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.loadWindowStateLocked()
 }
 
 func (s *Store) loadWindowStateLocked() (WindowState, error) {
+	if s.windowStateLoaded {
+		return s.windowState, nil
+	}
 	ws := DefaultWindowState()
 	path := filepath.Join(s.dir, windowStateFileName)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			s.windowState = ws
+			s.windowStateLoaded = true
 			return ws, nil
 		}
 		return ws, fmt.Errorf("store: read window state: %w", err)
@@ -549,7 +693,10 @@ func (s *Store) loadWindowStateLocked() (WindowState, error) {
 	if err := json.Unmarshal(data, &ws); err != nil {
 		return DefaultWindowState(), fmt.Errorf("store: parse window state: %w", err)
 	}
-	return normalizeWindowState(ws), nil
+	ws = normalizeWindowState(ws)
+	s.windowState = ws
+	s.windowStateLoaded = true
+	return ws, nil
 }
 
 // SaveWindowState atomically writes window_state.json.
@@ -558,28 +705,54 @@ func (s *Store) SaveWindowState(ws WindowState) error {
 	defer s.mu.Unlock()
 
 	ws = normalizeWindowState(ws)
-	return writeJSONAtomic(filepath.Join(s.dir, windowStateFileName), ws)
+	if err := writeJSONAtomic(filepath.Join(s.dir, windowStateFileName), ws); err != nil {
+		return err
+	}
+	s.windowState = ws
+	s.windowStateLoaded = true
+	return nil
 }
 
 // LoadRecords loads all records from records.json.
 func (s *Store) LoadRecords() ([]Record, error) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	if s.recordsLoaded {
+		out := make([]Record, len(s.records))
+		copy(out, s.records)
+		s.mu.RUnlock()
+		return out, nil
+	}
+	s.mu.RUnlock()
 
-	return s.loadRecordsLocked()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	recs, err := s.loadRecordsLocked()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Record, len(recs))
+	copy(out, recs)
+	return out, nil
 }
 
 func (s *Store) loadRecordsLocked() ([]Record, error) {
+	if s.recordsLoaded {
+		return s.records, nil
+	}
 	path := filepath.Join(s.dir, recordsFileName)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return []Record{}, nil
+			s.records = []Record{}
+			s.recordsLoaded = true
+			return s.records, nil
 		}
 		return nil, fmt.Errorf("store: read records: %w", err)
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
-		return []Record{}, nil
+		s.records = []Record{}
+		s.recordsLoaded = true
+		return s.records, nil
 	}
 	var records []Record
 	if err := json.Unmarshal(data, &records); err != nil {
@@ -588,7 +761,21 @@ func (s *Store) loadRecordsLocked() ([]Record, error) {
 	if records == nil {
 		records = []Record{}
 	}
-	return records, nil
+	s.records = records
+	s.recordsLoaded = true
+	return s.records, nil
+}
+
+func (s *Store) setRecordsLocked(records []Record) {
+	if records == nil {
+		records = []Record{}
+	}
+	s.records = records
+	s.recordsLoaded = true
+	s.recordsGen++
+	s.statsCache.valid = false
+	s.bondCache.valid = false
+	s.weeklyCache.valid = false
 }
 
 // AppendRecord appends a single record and atomically saves records.json.
@@ -604,8 +791,14 @@ func (s *Store) AppendRecord(rec Record) error {
 		rec.ID = fmt.Sprintf("%d-%d", rec.EndedAt.UnixNano(), len(records)+1)
 	}
 	rec.Note = NormalizeNote(rec.Note)
-	records = append(records, rec)
-	return writeJSONAtomic(filepath.Join(s.dir, recordsFileName), records)
+	updated := make([]Record, len(records)+1)
+	copy(updated, records)
+	updated[len(records)] = rec
+	if err := writeJSONAtomic(filepath.Join(s.dir, recordsFileName), updated); err != nil {
+		return err
+	}
+	s.setRecordsLocked(updated)
+	return nil
 }
 
 // UpdateRecordNote updates the note of an existing record by ID and atomically saves records.json.
@@ -620,10 +813,13 @@ func (s *Store) UpdateRecordNote(id, note string) (bool, error) {
 	normalized := NormalizeNote(note)
 	for i := range records {
 		if records[i].ID == id {
-			records[i].Note = normalized
-			if err := writeJSONAtomic(filepath.Join(s.dir, recordsFileName), records); err != nil {
+			updated := make([]Record, len(records))
+			copy(updated, records)
+			updated[i].Note = normalized
+			if err := writeJSONAtomic(filepath.Join(s.dir, recordsFileName), updated); err != nil {
 				return false, err
 			}
+			s.setRecordsLocked(updated)
 			return true, nil
 		}
 	}
@@ -649,10 +845,13 @@ func (s *Store) DeleteRecord(id string) (bool, error) {
 	if idx < 0 {
 		return false, nil
 	}
-	records = append(records[:idx], records[idx+1:]...)
-	if err := writeJSONAtomic(filepath.Join(s.dir, recordsFileName), records); err != nil {
+	updated := make([]Record, 0, len(records)-1)
+	updated = append(updated, records[:idx]...)
+	updated = append(updated, records[idx+1:]...)
+	if err := writeJSONAtomic(filepath.Join(s.dir, recordsFileName), updated); err != nil {
 		return false, err
 	}
+	s.setRecordsLocked(updated)
 	return true, nil
 }
 
@@ -717,10 +916,13 @@ func (s *Store) AddManualRecord(input ManualRecordInput, now time.Time) (Record,
 		Tag:            NormalizeTag(input.Tag),
 		Note:           NormalizeNote(input.Note),
 	}
-	records = append(records, rec)
-	if err := writeJSONAtomic(filepath.Join(s.dir, recordsFileName), records); err != nil {
+	updated := make([]Record, len(records)+1)
+	copy(updated, records)
+	updated[len(records)] = rec
+	if err := writeJSONAtomic(filepath.Join(s.dir, recordsFileName), updated); err != nil {
 		return Record{}, err
 	}
+	s.setRecordsLocked(updated)
 	return rec, nil
 }
 
@@ -780,25 +982,26 @@ func normalizeRecord(r Record, fallbackIdx int) (Record, bool) {
 
 // ExportBackupToFile atomically writes settings, window state, and all records as a JSON backup.
 func (s *Store) ExportBackupToFile(targetPath string) (int, error) {
-	s.mu.RLock()
+	s.mu.Lock()
 	cfg, err := s.loadSettingsLocked()
 	if err != nil {
-		s.mu.RUnlock()
+		s.mu.Unlock()
 		return 0, err
 	}
 	ws, err := s.loadWindowStateLocked()
 	if err != nil {
-		s.mu.RUnlock()
+		s.mu.Unlock()
 		return 0, err
 	}
-	records, err := s.loadRecordsLocked()
-	s.mu.RUnlock()
+	recs, err := s.loadRecordsLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return 0, err
 	}
-	if records == nil {
-		records = []Record{}
-	}
+	cfg = cloneSettings(cfg)
+	records := make([]Record, len(recs))
+	copy(records, recs)
+	s.mu.Unlock()
 
 	bundle := BackupData{
 		Format:      BackupFormat,
@@ -904,6 +1107,11 @@ func (s *Store) RestoreBackupFromFile(srcPath, mode string) (RestoreSummary, err
 	if err := writeJSONAtomic(filepath.Join(s.dir, recordsFileName), finalRecords); err != nil {
 		return RestoreSummary{}, err
 	}
+	s.settings = cloneSettings(cfg)
+	s.settingsLoaded = true
+	s.windowState = ws
+	s.windowStateLoaded = true
+	s.setRecordsLocked(finalRecords)
 	return RestoreSummary{
 		Settings:    cfg,
 		WindowState: ws,
@@ -912,9 +1120,74 @@ func (s *Store) RestoreBackupFromFile(srcPath, mode string) (RestoreSummary, err
 	}, nil
 }
 
+// civilDayNumber converts a Gregorian calendar date (year, month 1..12, day 1..31)
+// to a monotonic integer day number (days since 1970-01-01).
+func civilDayNumber(y, m, d int) int {
+	if m <= 2 {
+		y--
+	}
+	era := y / 400
+	if y < 0 && y%400 != 0 {
+		era--
+	}
+	yoe := y - era*400
+	mp := m + 9
+	if m > 2 {
+		mp = m - 3
+	}
+	doy := (153*mp+2)/5 + d - 1
+	doe := yoe*365 + yoe/4 - yoe/100 + doy
+	return era*146097 + doe - 719468
+}
+
+func formatCivilDate(y int, m time.Month, d int) string {
+	var buf [10]byte
+	buf[0] = byte('0' + (y/1000)%10)
+	buf[1] = byte('0' + (y/100)%10)
+	buf[2] = byte('0' + (y/10)%10)
+	buf[3] = byte('0' + y%10)
+	buf[4] = '-'
+	mm := int(m)
+	buf[5] = byte('0' + mm/10)
+	buf[6] = byte('0' + mm%10)
+	buf[7] = '-'
+	buf[8] = byte('0' + d/10)
+	buf[9] = byte('0' + d%10)
+	return string(buf[:])
+}
+
+func timeDayKey(now time.Time) (dayNum int, locOffset int, locName string) {
+	loc := now.Location()
+	localNow := now.In(loc)
+	y, m, d := localNow.Date()
+	_, offset := localNow.Zone()
+	return civilDayNumber(y, int(m), d), offset, loc.String()
+}
+
 // TodaySummary returns aggregated focus stats for the calendar day of now.
 func (s *Store) TodaySummary(now time.Time) (DaySummary, error) {
-	records, err := s.LoadRecords()
+	dayNum, locOffset, locName := timeDayKey(now)
+
+	s.mu.RLock()
+	if s.recordsLoaded {
+		if s.statsCache.valid &&
+			s.statsCache.key.gen == s.recordsGen &&
+			s.statsCache.key.dayNum == dayNum &&
+			s.statsCache.key.locOffset == locOffset &&
+			s.statsCache.key.locName == locName {
+			today := s.statsCache.val.Today
+			s.mu.RUnlock()
+			return today, nil
+		}
+		today := SummarizeDay(s.records, now)
+		s.mu.RUnlock()
+		return today, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	records, err := s.loadRecordsLocked()
 	if err != nil {
 		return DaySummary{}, err
 	}
@@ -923,7 +1196,17 @@ func (s *Store) TodaySummary(now time.Time) (DaySummary, error) {
 
 // WeeklySummary returns 7 daily summaries ending on now's calendar day (oldest to newest).
 func (s *Store) WeeklySummary(now time.Time) ([]DaySummary, error) {
-	records, err := s.LoadRecords()
+	s.mu.RLock()
+	if s.recordsLoaded {
+		res := SummarizeWeek(s.records, now)
+		s.mu.RUnlock()
+		return res, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	records, err := s.loadRecordsLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -932,42 +1215,99 @@ func (s *Store) WeeklySummary(now time.Time) ([]DaySummary, error) {
 
 // Stats returns today's summary, the 7-day breakdown, and up to recentLimit newest records.
 func (s *Store) Stats(now time.Time, recentLimit int) (StatsSummary, error) {
-	records, err := s.LoadRecords()
+	dayNum, locOffset, locName := timeDayKey(now)
+
+	s.mu.RLock()
+	if s.recordsLoaded &&
+		s.statsCache.valid &&
+		s.statsCache.key.gen == s.recordsGen &&
+		s.statsCache.key.dayNum == dayNum &&
+		s.statsCache.key.locOffset == locOffset &&
+		s.statsCache.key.locName == locName &&
+		s.statsCache.key.recentLimit == recentLimit {
+		res := cloneStatsSummary(s.statsCache.val)
+		s.mu.RUnlock()
+		return res, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	records, err := s.loadRecordsLocked()
 	if err != nil {
 		return StatsSummary{}, err
 	}
-	heatmap := SummarizeDays(records, now, 91)
-	week := append([]DaySummary(nil), heatmap[len(heatmap)-7:]...)
-	today := week[len(week)-1]
-	tags := SummarizeWeekTags(records, now)
-	bond := SummarizeBond(records, now)
-
-	sorted := make([]Record, len(records))
-	copy(sorted, records)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].EndedAt.After(sorted[j].EndedAt)
-	})
-	if recentLimit > 0 && len(sorted) > recentLimit {
-		sorted = sorted[:recentLimit]
+	key := statsCacheKey{
+		gen:         s.recordsGen,
+		dayNum:      dayNum,
+		locOffset:   locOffset,
+		locName:     locName,
+		recentLimit: recentLimit,
+	}
+	if s.statsCache.valid && s.statsCache.key == key {
+		return cloneStatsSummary(s.statsCache.val), nil
 	}
 
-	return StatsSummary{
-		Today:   today,
-		Week:    week,
-		Heatmap: heatmap,
-		Tags:    tags,
-		Bond:    bond,
-		Recent:  sorted,
-	}, nil
+	res := buildStatsSummary(records, now, recentLimit)
+	s.statsCache = statsCacheEntry{
+		valid: true,
+		key:   key,
+		val:   res,
+	}
+	s.bondCache = bondCacheEntry{
+		valid: true,
+		key: bondCacheKey{
+			gen:       s.recordsGen,
+			dayNum:    dayNum,
+			locOffset: locOffset,
+			locName:   locName,
+		},
+		val: res.Bond,
+	}
+	return cloneStatsSummary(res), nil
 }
 
 // BondSummary computes companion bond progression and focus streaks from all persisted records.
 func (s *Store) BondSummary(now time.Time) (BondSummary, error) {
-	records, err := s.LoadRecords()
+	dayNum, locOffset, locName := timeDayKey(now)
+
+	s.mu.RLock()
+	if s.recordsLoaded &&
+		s.bondCache.valid &&
+		s.bondCache.key.gen == s.recordsGen &&
+		s.bondCache.key.dayNum == dayNum &&
+		s.bondCache.key.locOffset == locOffset &&
+		s.bondCache.key.locName == locName {
+		val := s.bondCache.val
+		s.mu.RUnlock()
+		return val, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	records, err := s.loadRecordsLocked()
 	if err != nil {
 		return SummarizeBond(nil, now), err
 	}
-	return SummarizeBond(records, now), nil
+	key := bondCacheKey{
+		gen:       s.recordsGen,
+		dayNum:    dayNum,
+		locOffset: locOffset,
+		locName:   locName,
+	}
+	if s.bondCache.valid && s.bondCache.key == key {
+		return s.bondCache.val, nil
+	}
+	val := SummarizeBond(records, now)
+	s.bondCache = bondCacheEntry{
+		valid: true,
+		key:   key,
+		val:   val,
+	}
+	return val, nil
 }
 
 // WeeklyNoteItem represents a focus session with a non-empty note inside a calendar week.
@@ -1005,11 +1345,52 @@ type WeeklyReport struct {
 
 // WeeklyReport computes a calendar-week report (weekOffset: 0 = this week, -1 = last week, ...).
 func (s *Store) WeeklyReport(now time.Time, weekOffset int) (WeeklyReport, error) {
-	records, err := s.LoadRecords()
+	if weekOffset > 0 {
+		weekOffset = 0
+	}
+	if weekOffset < -52 {
+		weekOffset = -52
+	}
+	dayNum, locOffset, locName := timeDayKey(now)
+
+	s.mu.RLock()
+	if s.recordsLoaded &&
+		s.weeklyCache.valid &&
+		s.weeklyCache.key.gen == s.recordsGen &&
+		s.weeklyCache.key.dayNum == dayNum &&
+		s.weeklyCache.key.locOffset == locOffset &&
+		s.weeklyCache.key.locName == locName &&
+		s.weeklyCache.key.weekOffset == weekOffset {
+		res := cloneWeeklyReport(s.weeklyCache.val)
+		s.mu.RUnlock()
+		return res, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	records, err := s.loadRecordsLocked()
 	if err != nil {
 		return BuildWeeklyReport(nil, now, weekOffset), err
 	}
-	return BuildWeeklyReport(records, now, weekOffset), nil
+	key := weeklyCacheKey{
+		gen:        s.recordsGen,
+		dayNum:     dayNum,
+		locOffset:  locOffset,
+		locName:    locName,
+		weekOffset: weekOffset,
+	}
+	if s.weeklyCache.valid && s.weeklyCache.key == key {
+		return cloneWeeklyReport(s.weeklyCache.val), nil
+	}
+	res := BuildWeeklyReport(records, now, weekOffset)
+	s.weeklyCache = weeklyCacheEntry{
+		valid: true,
+		key:   key,
+		val:   res,
+	}
+	return cloneWeeklyReport(res), nil
 }
 
 // BuildWeeklyReport aggregates a Monday-to-Sunday calendar week and compares it with the preceding week.
@@ -1022,22 +1403,27 @@ func BuildWeeklyReport(records []Record, now time.Time, weekOffset int) WeeklyRe
 	}
 
 	loc := now.Location()
-	today := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
+	localNow := now.In(loc)
+	ny, nm, nd := localNow.Date()
+	today := time.Date(ny, nm, nd, 0, 0, 0, 0, loc)
 	// Monday = 0 .. Sunday = 6
 	weekdayIdx := (int(today.Weekday()) + 6) % 7
 	thisMonday := today.AddDate(0, 0, -weekdayIdx)
 	targetMonday := thisMonday.AddDate(0, 0, weekOffset*7)
 	prevMonday := targetMonday.AddDate(0, 0, -7)
+	targetEnd := targetMonday.AddDate(0, 0, 7)
+
+	prevStartUnix := prevMonday.Unix()
+	targetEndUnix := targetEnd.Unix()
+	uniformDays := (targetEndUnix - prevStartUnix) == 14*86400
+	py, pm, pd := prevMonday.Date()
+	prevStartDayNum := civilDayNumber(py, int(pm), pd)
 
 	days := make([]DaySummary, 7)
-	targetIndex := make(map[string]int, 7)
-	prevDates := make(map[string]struct{}, 7)
 	for i := 0; i < 7; i++ {
 		d := targetMonday.AddDate(0, 0, i)
-		key := d.Format("2006-01-02")
-		days[i] = DaySummary{Date: key}
-		targetIndex[key] = i
-		prevDates[prevMonday.AddDate(0, 0, i).Format("2006-01-02")] = struct{}{}
+		dy, dm, dd := d.Date()
+		days[i] = DaySummary{Date: formatCivilDate(dy, dm, dd)}
 	}
 
 	var (
@@ -1049,7 +1435,8 @@ func BuildWeeklyReport(records []Record, now time.Time, weekOffset int) WeeklyRe
 	byTag := make(map[string]*TagSummary)
 	notes := make([]WeeklyNoteItem, 0)
 
-	for _, r := range records {
+	for i := range records {
+		r := &records[i]
 		t := r.EndedAt
 		if t.IsZero() {
 			t = r.StartedAt
@@ -1057,9 +1444,21 @@ func BuildWeeklyReport(records []Record, now time.Time, weekOffset int) WeeklyRe
 		if t.IsZero() {
 			continue
 		}
-		key := t.In(loc).Format("2006-01-02")
+		sec := t.Unix()
+		if sec < prevStartUnix || sec >= targetEndUnix {
+			continue
+		}
 
-		if idx, inTarget := targetIndex[key]; inTarget {
+		var offset int
+		if uniformDays {
+			offset = int((sec - prevStartUnix) / 86400)
+		} else {
+			ty, tm, td := t.In(loc).Date()
+			offset = civilDayNumber(ty, int(tm), td) - prevStartDayNum
+		}
+
+		if offset >= 7 && offset < 14 {
+			idx := offset - 7
 			days[idx].TotalRecords++
 			if r.Phase == PhaseFocus && r.ActualSeconds > 0 {
 				days[idx].FocusSeconds += r.ActualSeconds
@@ -1080,26 +1479,28 @@ func BuildWeeklyReport(records []Record, now time.Time, weekOffset int) WeeklyRe
 					entry.CompletedRounds++
 				}
 
-				if note := NormalizeNote(r.Note); note != "" {
-					mode := r.Mode
-					if mode == "" {
-						mode = TimerModeCountdown
+				if r.Note != "" {
+					if note := NormalizeNote(r.Note); note != "" {
+						mode := r.Mode
+						if mode == "" {
+							mode = TimerModeCountdown
+						}
+						notes = append(notes, WeeklyNoteItem{
+							ID:            r.ID,
+							StartedAt:     r.StartedAt,
+							EndedAt:       r.EndedAt,
+							ActualSeconds: r.ActualSeconds,
+							Mode:          mode,
+							Tag:           tag,
+							Note:          note,
+						})
 					}
-					notes = append(notes, WeeklyNoteItem{
-						ID:            r.ID,
-						StartedAt:     r.StartedAt,
-						EndedAt:       r.EndedAt,
-						ActualSeconds: r.ActualSeconds,
-						Mode:          mode,
-						Tag:           tag,
-						Note:          note,
-					})
 				}
 			}
 			continue
 		}
 
-		if _, inPrev := prevDates[key]; inPrev {
+		if offset >= 0 && offset < 7 {
 			if r.Phase == PhaseFocus && r.ActualSeconds > 0 {
 				prevFocusSec += r.ActualSeconds
 				if r.Completed {
@@ -1131,25 +1532,7 @@ func BuildWeeklyReport(records []Record, now time.Time, weekOffset int) WeeklyRe
 		avgDailySec = totalFocusSec / elapsedDays
 	}
 
-	tags := make([]TagSummary, 0, len(byTag))
-	for _, entry := range byTag {
-		tags = append(tags, *entry)
-	}
-	sort.Slice(tags, func(i, j int) bool {
-		if tags[i].FocusSeconds != tags[j].FocusSeconds {
-			return tags[i].FocusSeconds > tags[j].FocusSeconds
-		}
-		if tags[i].CompletedRounds != tags[j].CompletedRounds {
-			return tags[i].CompletedRounds > tags[j].CompletedRounds
-		}
-		if tags[i].Tag == "" {
-			return false
-		}
-		if tags[j].Tag == "" {
-			return true
-		}
-		return tags[i].Tag < tags[j].Tag
-	})
+	tags := sortTagSummaries(byTag)
 
 	sort.Slice(notes, func(i, j int) bool {
 		return notes[i].StartedAt.Before(notes[j].StartedAt)
@@ -1187,108 +1570,7 @@ func BuildWeeklyReport(records []Record, now time.Time, weekOffset int) WeeklyRe
 	}
 }
 
-// SummarizeDay computes a DaySummary for the local calendar date of day.
-func SummarizeDay(records []Record, day time.Time) DaySummary {
-	loc := day.Location()
-	targetKey := day.In(loc).Format("2006-01-02")
-	sum := DaySummary{Date: targetKey}
-	for _, r := range records {
-		t := r.EndedAt
-		if t.IsZero() {
-			t = r.StartedAt
-		}
-		if t.In(loc).Format("2006-01-02") != targetKey {
-			continue
-		}
-		sum.TotalRecords++
-		if r.Phase == PhaseFocus {
-			sum.FocusSeconds += r.ActualSeconds
-			if r.Completed {
-				sum.CompletedRounds++
-			}
-		}
-	}
-	return sum
-}
-
-// SummarizeWeek computes 7 DaySummaries ending on now's local calendar date (oldest first).
-func SummarizeWeek(records []Record, now time.Time) []DaySummary {
-	return SummarizeDays(records, now, 7)
-}
-
-// SummarizeDays computes `days` consecutive DaySummaries ending on now's local calendar date (oldest first).
-func SummarizeDays(records []Record, now time.Time, days int) []DaySummary {
-	if days <= 0 {
-		return []DaySummary{}
-	}
-	loc := now.Location()
-	endDate := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
-
-	indexByDate := make(map[string]int, days)
-	out := make([]DaySummary, days)
-	for i := 0; i < days; i++ {
-		d := endDate.AddDate(0, 0, i-(days-1))
-		key := d.Format("2006-01-02")
-		out[i] = DaySummary{Date: key}
-		indexByDate[key] = i
-	}
-
-	for _, r := range records {
-		t := r.EndedAt
-		if t.IsZero() {
-			t = r.StartedAt
-		}
-		key := t.In(loc).Format("2006-01-02")
-		idx, ok := indexByDate[key]
-		if !ok {
-			continue
-		}
-		out[idx].TotalRecords++
-		if r.Phase == PhaseFocus {
-			out[idx].FocusSeconds += r.ActualSeconds
-			if r.Completed {
-				out[idx].CompletedRounds++
-			}
-		}
-	}
-	return out
-}
-
-// SummarizeWeekTags aggregates focus records over the last 7 calendar days by tag (descending by FocusSeconds).
-func SummarizeWeekTags(records []Record, now time.Time) []TagSummary {
-	loc := now.Location()
-	endDate := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
-	validDates := make(map[string]struct{}, 7)
-	for i := 0; i < 7; i++ {
-		d := endDate.AddDate(0, 0, i-6)
-		validDates[d.Format("2006-01-02")] = struct{}{}
-	}
-
-	byTag := make(map[string]*TagSummary)
-	for _, r := range records {
-		if r.Phase != PhaseFocus || r.ActualSeconds <= 0 {
-			continue
-		}
-		t := r.EndedAt
-		if t.IsZero() {
-			t = r.StartedAt
-		}
-		key := t.In(loc).Format("2006-01-02")
-		if _, ok := validDates[key]; !ok {
-			continue
-		}
-		tag := NormalizeTag(r.Tag)
-		entry, exists := byTag[tag]
-		if !exists {
-			entry = &TagSummary{Tag: tag}
-			byTag[tag] = entry
-		}
-		entry.FocusSeconds += r.ActualSeconds
-		if r.Completed {
-			entry.CompletedRounds++
-		}
-	}
-
+func sortTagSummaries(byTag map[string]*TagSummary) []TagSummary {
 	if len(byTag) == 0 {
 		return []TagSummary{}
 	}
@@ -1314,48 +1596,7 @@ func SummarizeWeekTags(records []Record, now time.Time) []TagSummary {
 	return out
 }
 
-type bondTier struct {
-	level  int
-	minPts int
-	title  string
-}
-
-var bondTiers = []bondTier{
-	{level: 1, minPts: 0, title: "初次见面"},
-	{level: 2, minPts: 60, title: "默契搭档"},
-	{level: 3, minPts: 240, title: "贴心女仆"},
-	{level: 4, minPts: 720, title: "灵魂拍档"},
-	{level: 5, minPts: 1800, title: "心有灵犀"},
-}
-
-// SummarizeBond derives bond level, points, and consecutive focus-day streaks from all focus records.
-func SummarizeBond(records []Record, now time.Time) BondSummary {
-	loc := now.Location()
-	todayDate := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
-	todayKey := todayDate.Format("2006-01-02")
-	yesterdayKey := todayDate.AddDate(0, 0, -1).Format("2006-01-02")
-
-	var totalFocusSec int
-	var totalRounds int
-	activeDays := make(map[string]struct{})
-
-	for _, r := range records {
-		if r.Phase != PhaseFocus || r.ActualSeconds <= 0 {
-			continue
-		}
-		totalFocusSec += r.ActualSeconds
-		if r.Completed {
-			totalRounds++
-		}
-		if r.ActualSeconds >= 60 {
-			t := r.EndedAt
-			if t.IsZero() {
-				t = r.StartedAt
-			}
-			activeDays[t.In(loc).Format("2006-01-02")] = struct{}{}
-		}
-	}
-
+func finalizeBondSummary(totalFocusSec, totalRounds int, activeDays map[int]struct{}, todayNum int) BondSummary {
 	points := totalFocusSec/60 + totalRounds*5
 
 	tierIdx := 0
@@ -1370,49 +1611,43 @@ func SummarizeBond(records []Record, now time.Time) BondSummary {
 		nextPts = bondTiers[tierIdx+1].minPts
 	}
 
-	_, activeToday := activeDays[todayKey]
-	_, activeYesterday := activeDays[yesterdayKey]
+	_, activeToday := activeDays[todayNum]
+	_, activeYesterday := activeDays[todayNum-1]
 
 	// Compute current streak (forgiving: keeps streak alive through today if yesterday was active).
 	currentStreak := 0
 	if activeToday || activeYesterday {
-		cursor := todayDate
+		cursor := todayNum
 		if !activeToday {
-			cursor = todayDate.AddDate(0, 0, -1)
+			cursor = todayNum - 1
 		}
 		for {
-			if _, ok := activeDays[cursor.Format("2006-01-02")]; !ok {
+			if _, ok := activeDays[cursor]; !ok {
 				break
 			}
 			currentStreak++
-			cursor = cursor.AddDate(0, 0, -1)
+			cursor--
 		}
 	}
 
-	// Compute longest historical streak across sorted unique active dates.
+	// Compute longest historical streak across sorted unique active day numbers.
 	longestStreak := 0
 	if len(activeDays) > 0 {
-		dates := make([]time.Time, 0, len(activeDays))
-		for key := range activeDays {
-			if parsed, err := time.ParseInLocation("2006-01-02", key, loc); err == nil {
-				dates = append(dates, parsed)
-			}
+		nums := make([]int, 0, len(activeDays))
+		for dayNum := range activeDays {
+			nums = append(nums, dayNum)
 		}
-		sort.Slice(dates, func(i, j int) bool { return dates[i].Before(dates[j]) })
-		run := 0
-		for i, d := range dates {
-			if i == 0 {
-				run = 1
-			} else {
-				prevNext := dates[i-1].AddDate(0, 0, 1)
-				if prevNext.Year() == d.Year() && prevNext.Month() == d.Month() && prevNext.Day() == d.Day() {
-					run++
-				} else {
-					run = 1
+		slices.Sort(nums)
+		run := 1
+		longestStreak = 1
+		for i := 1; i < len(nums); i++ {
+			if nums[i] == nums[i-1]+1 {
+				run++
+				if run > longestStreak {
+					longestStreak = run
 				}
-			}
-			if run > longestStreak {
-				longestStreak = run
+			} else {
+				run = 1
 			}
 		}
 	}
@@ -1432,6 +1667,319 @@ func SummarizeBond(records []Record, now time.Time) BondSummary {
 		LongestStreak:   longestStreak,
 		ActiveToday:     activeToday,
 	}
+}
+
+// buildStatsSummary computes heatmap (91d), week (7d), today, week tags, bond summary,
+// and top-K recent records in a single pass over records.
+func buildStatsSummary(records []Record, now time.Time, recentLimit int) StatsSummary {
+	const heatmapDays = 91
+	loc := now.Location()
+	localNow := now.In(loc)
+	ny, nm, nd := localNow.Date()
+	endDate := time.Date(ny, nm, nd, 0, 0, 0, 0, loc)
+	startDate := endDate.AddDate(0, 0, -(heatmapDays - 1))
+	endExclusive := endDate.AddDate(0, 0, 1)
+
+	startUnix := startDate.Unix()
+	endUnix := endExclusive.Unix()
+	uniformDays := (endUnix - startUnix) == int64(heatmapDays)*86400
+	sy, sm, sd := startDate.Date()
+	startDayNum := civilDayNumber(sy, int(sm), sd)
+	todayNum := civilDayNumber(ny, int(nm), nd)
+
+	heatmap := make([]DaySummary, heatmapDays)
+	for i := 0; i < heatmapDays; i++ {
+		d := startDate.AddDate(0, 0, i)
+		dy, dm, dd := d.Date()
+		heatmap[i] = DaySummary{Date: formatCivilDate(dy, dm, dd)}
+	}
+
+	byTag := make(map[string]*TagSummary)
+	var totalFocusSec, totalRounds int
+	activeDays := make(map[int]struct{}, 64)
+
+	useTopK := recentLimit > 0 && recentLimit < len(records)
+	var recent []Record
+	if useTopK {
+		recent = make([]Record, 0, recentLimit)
+	}
+
+	for i := range records {
+		r := &records[i]
+		t := r.EndedAt
+		if t.IsZero() {
+			t = r.StartedAt
+		}
+		sec := t.Unix()
+
+		inHeatmap := sec >= startUnix && sec < endUnix
+		var idx int
+		if inHeatmap {
+			if uniformDays {
+				idx = int((sec - startUnix) / 86400)
+			} else {
+				ty, tm, td := t.In(loc).Date()
+				idx = civilDayNumber(ty, int(tm), td) - startDayNum
+			}
+			if idx >= 0 && idx < heatmapDays {
+				heatmap[idx].TotalRecords++
+				if r.Phase == PhaseFocus {
+					heatmap[idx].FocusSeconds += r.ActualSeconds
+					if r.Completed {
+						heatmap[idx].CompletedRounds++
+					}
+					if idx >= heatmapDays-7 && r.ActualSeconds > 0 {
+						tag := NormalizeTag(r.Tag)
+						entry, exists := byTag[tag]
+						if !exists {
+							entry = &TagSummary{Tag: tag}
+							byTag[tag] = entry
+						}
+						entry.FocusSeconds += r.ActualSeconds
+						if r.Completed {
+							entry.CompletedRounds++
+						}
+					}
+				}
+			} else {
+				inHeatmap = false
+			}
+		}
+
+		if r.Phase == PhaseFocus && r.ActualSeconds > 0 {
+			totalFocusSec += r.ActualSeconds
+			if r.Completed {
+				totalRounds++
+			}
+			if r.ActualSeconds >= 60 {
+				if inHeatmap {
+					activeDays[startDayNum+idx] = struct{}{}
+				} else {
+					ty, tm, td := t.In(loc).Date()
+					activeDays[civilDayNumber(ty, int(tm), td)] = struct{}{}
+				}
+			}
+		}
+
+		if useTopK {
+			n := len(recent)
+			if n < recentLimit {
+				recent = append(recent, *r)
+				j := n
+				for j > 0 && recent[j].EndedAt.After(recent[j-1].EndedAt) {
+					recent[j], recent[j-1] = recent[j-1], recent[j]
+					j--
+				}
+			} else if r.EndedAt.After(recent[n-1].EndedAt) {
+				recent[n-1] = *r
+				j := n - 1
+				for j > 0 && recent[j].EndedAt.After(recent[j-1].EndedAt) {
+					recent[j], recent[j-1] = recent[j-1], recent[j]
+					j--
+				}
+			}
+		}
+	}
+
+	if !useTopK {
+		recent = make([]Record, len(records))
+		copy(recent, records)
+		sort.Slice(recent, func(i, j int) bool {
+			return recent[i].EndedAt.After(recent[j].EndedAt)
+		})
+	}
+
+	week := append([]DaySummary(nil), heatmap[heatmapDays-7:]...)
+	today := week[len(week)-1]
+	tags := sortTagSummaries(byTag)
+	bond := finalizeBondSummary(totalFocusSec, totalRounds, activeDays, todayNum)
+
+	return StatsSummary{
+		Today:   today,
+		Week:    week,
+		Heatmap: heatmap,
+		Tags:    tags,
+		Bond:    bond,
+		Recent:  recent,
+	}
+}
+
+// SummarizeDay computes a DaySummary for the local calendar date of day.
+func SummarizeDay(records []Record, day time.Time) DaySummary {
+	loc := day.Location()
+	localDay := day.In(loc)
+	y, m, d := localDay.Date()
+	dayStart := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	dayEnd := dayStart.AddDate(0, 0, 1)
+	startUnix := dayStart.Unix()
+	endUnix := dayEnd.Unix()
+
+	sum := DaySummary{Date: formatCivilDate(y, m, d)}
+	for i := range records {
+		r := &records[i]
+		t := r.EndedAt
+		if t.IsZero() {
+			t = r.StartedAt
+		}
+		sec := t.Unix()
+		if sec < startUnix || sec >= endUnix {
+			continue
+		}
+		sum.TotalRecords++
+		if r.Phase == PhaseFocus {
+			sum.FocusSeconds += r.ActualSeconds
+			if r.Completed {
+				sum.CompletedRounds++
+			}
+		}
+	}
+	return sum
+}
+
+// SummarizeWeek computes 7 DaySummaries ending on now's local calendar date (oldest first).
+func SummarizeWeek(records []Record, now time.Time) []DaySummary {
+	return SummarizeDays(records, now, 7)
+}
+
+// SummarizeDays computes `days` consecutive DaySummaries ending on now's local calendar date (oldest first).
+func SummarizeDays(records []Record, now time.Time, days int) []DaySummary {
+	if days <= 0 {
+		return []DaySummary{}
+	}
+	loc := now.Location()
+	localNow := now.In(loc)
+	ny, nm, nd := localNow.Date()
+	endDate := time.Date(ny, nm, nd, 0, 0, 0, 0, loc)
+	startDate := endDate.AddDate(0, 0, -(days - 1))
+	endExclusive := endDate.AddDate(0, 0, 1)
+
+	startUnix := startDate.Unix()
+	endUnix := endExclusive.Unix()
+	uniformDays := (endUnix - startUnix) == int64(days)*86400
+	sy, sm, sd := startDate.Date()
+	startDayNum := civilDayNumber(sy, int(sm), sd)
+
+	out := make([]DaySummary, days)
+	for i := 0; i < days; i++ {
+		d := startDate.AddDate(0, 0, i)
+		dy, dm, dd := d.Date()
+		out[i] = DaySummary{Date: formatCivilDate(dy, dm, dd)}
+	}
+
+	for i := range records {
+		r := &records[i]
+		t := r.EndedAt
+		if t.IsZero() {
+			t = r.StartedAt
+		}
+		sec := t.Unix()
+		if sec < startUnix || sec >= endUnix {
+			continue
+		}
+		var idx int
+		if uniformDays {
+			idx = int((sec - startUnix) / 86400)
+		} else {
+			ty, tm, td := t.In(loc).Date()
+			idx = civilDayNumber(ty, int(tm), td) - startDayNum
+		}
+		if idx < 0 || idx >= days {
+			continue
+		}
+		out[idx].TotalRecords++
+		if r.Phase == PhaseFocus {
+			out[idx].FocusSeconds += r.ActualSeconds
+			if r.Completed {
+				out[idx].CompletedRounds++
+			}
+		}
+	}
+	return out
+}
+
+// SummarizeWeekTags aggregates focus records over the last 7 calendar days by tag (descending by FocusSeconds).
+func SummarizeWeekTags(records []Record, now time.Time) []TagSummary {
+	loc := now.Location()
+	localNow := now.In(loc)
+	ny, nm, nd := localNow.Date()
+	endDate := time.Date(ny, nm, nd, 0, 0, 0, 0, loc)
+	startUnix := endDate.AddDate(0, 0, -6).Unix()
+	endUnix := endDate.AddDate(0, 0, 1).Unix()
+
+	byTag := make(map[string]*TagSummary)
+	for i := range records {
+		r := &records[i]
+		if r.Phase != PhaseFocus || r.ActualSeconds <= 0 {
+			continue
+		}
+		t := r.EndedAt
+		if t.IsZero() {
+			t = r.StartedAt
+		}
+		sec := t.Unix()
+		if sec < startUnix || sec >= endUnix {
+			continue
+		}
+		tag := NormalizeTag(r.Tag)
+		entry, exists := byTag[tag]
+		if !exists {
+			entry = &TagSummary{Tag: tag}
+			byTag[tag] = entry
+		}
+		entry.FocusSeconds += r.ActualSeconds
+		if r.Completed {
+			entry.CompletedRounds++
+		}
+	}
+
+	return sortTagSummaries(byTag)
+}
+
+type bondTier struct {
+	level  int
+	minPts int
+	title  string
+}
+
+var bondTiers = []bondTier{
+	{level: 1, minPts: 0, title: "初次见面"},
+	{level: 2, minPts: 60, title: "默契搭档"},
+	{level: 3, minPts: 240, title: "贴心女仆"},
+	{level: 4, minPts: 720, title: "灵魂拍档"},
+	{level: 5, minPts: 1800, title: "心有灵犀"},
+}
+
+// SummarizeBond derives bond level, points, and consecutive focus-day streaks from all focus records.
+func SummarizeBond(records []Record, now time.Time) BondSummary {
+	loc := now.Location()
+	localNow := now.In(loc)
+	ny, nm, nd := localNow.Date()
+	todayNum := civilDayNumber(ny, int(nm), nd)
+
+	var totalFocusSec int
+	var totalRounds int
+	activeDays := make(map[int]struct{}, 64)
+
+	for i := range records {
+		r := &records[i]
+		if r.Phase != PhaseFocus || r.ActualSeconds <= 0 {
+			continue
+		}
+		totalFocusSec += r.ActualSeconds
+		if r.Completed {
+			totalRounds++
+		}
+		if r.ActualSeconds >= 60 {
+			t := r.EndedAt
+			if t.IsZero() {
+				t = r.StartedAt
+			}
+			ty, tm, td := t.In(loc).Date()
+			activeDays[civilDayNumber(ty, int(tm), td)] = struct{}{}
+		}
+	}
+
+	return finalizeBondSummary(totalFocusSec, totalRounds, activeDays, todayNum)
 }
 
 // ExportCSV writes all records in UTF-8 (with BOM for Excel compatibility) to w.

@@ -657,3 +657,101 @@ func TestBuildWeeklyReportCalendarAndWoW(t *testing.T) {
 		t.Fatalf("expected last week AvgDailySec=%d, got %d", 3000/7, repPrev.AvgDailySec)
 	}
 }
+
+func TestStoreCacheInvalidationIsolationAndEquivalence(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Date(2026, 12, 20, 22, 0, 0, 0, loc)
+
+	// Seed records across multiple days.
+	for i := 0; i < 40; i++ {
+		end := now.AddDate(0, 0, -(i % 10)).Add(-time.Duration(i) * time.Minute)
+		err := st.AppendRecord(Record{
+			ID:             "c-" + strconv.Itoa(i),
+			StartedAt:      end.Add(-25 * time.Minute),
+			EndedAt:        end,
+			Phase:          PhaseFocus,
+			PlannedSeconds: 1500,
+			ActualSeconds:  1500,
+			Completed:      true,
+			Tag:            "工作",
+			Note:           "note-" + strconv.Itoa(i),
+		})
+		if err != nil {
+			t.Fatalf("AppendRecord %d: %v", i, err)
+		}
+	}
+
+	// 1. Equivalence between single-pass buildStatsSummary and independent summarizers.
+	recs, err := st.LoadRecords()
+	if err != nil {
+		t.Fatalf("LoadRecords: %v", err)
+	}
+	stats, err := st.Stats(now, 10)
+	if err != nil {
+		t.Fatalf("Stats: %v", err)
+	}
+	wantHeatmap := SummarizeDays(recs, now, 91)
+	wantTags := SummarizeWeekTags(recs, now)
+	wantBond := SummarizeBond(recs, now)
+	if len(stats.Heatmap) != len(wantHeatmap) || stats.Today != wantHeatmap[len(wantHeatmap)-1] {
+		t.Fatalf("heatmap/today mismatch: got %+v vs %+v", stats.Today, wantHeatmap[len(wantHeatmap)-1])
+	}
+	if stats.Bond != wantBond {
+		t.Fatalf("bond mismatch: got %+v vs %+v", stats.Bond, wantBond)
+	}
+	if len(stats.Tags) != len(wantTags) || stats.Tags[0] != wantTags[0] {
+		t.Fatalf("tags mismatch: got %+v vs %+v", stats.Tags, wantTags)
+	}
+	if len(stats.Recent) != 10 || !stats.Recent[0].EndedAt.After(stats.Recent[9].EndedAt) {
+		t.Fatalf("unexpected recent top-K: len=%d", len(stats.Recent))
+	}
+
+	// 2. Caller mutation isolation on cached slices.
+	stats.Heatmap[len(stats.Heatmap)-1].FocusSeconds = -999
+	stats.Recent[0].Note = "mutated"
+	stats.Tags[0].FocusSeconds = -1
+	statsAgain, err := st.Stats(now, 10)
+	if err != nil {
+		t.Fatalf("Stats again: %v", err)
+	}
+	if statsAgain.Today.FocusSeconds < 0 || statsAgain.Recent[0].Note == "mutated" || statsAgain.Tags[0].FocusSeconds < 0 {
+		t.Fatalf("cache was polluted by caller mutation")
+	}
+
+	// 3. Different recentLimit & next-day rollover do not return stale cache.
+	stats5, err := st.Stats(now, 5)
+	if err != nil || len(stats5.Recent) != 5 {
+		t.Fatalf("Stats(limit=5) failed: len=%d err=%v", len(stats5.Recent), err)
+	}
+	tomorrow := now.AddDate(0, 0, 1)
+	statsTomorrow, err := st.Stats(tomorrow, 10)
+	if err != nil || statsTomorrow.Today.Date != "2026-12-21" || statsTomorrow.Today.FocusSeconds != 0 {
+		t.Fatalf("tomorrow rollover mismatch: %+v err=%v", statsTomorrow.Today, err)
+	}
+
+	// 4. Write-through invalidation on UpdateRecordNote & DeleteRecord.
+	ok, err := st.UpdateRecordNote("c-0", "updated-note")
+	if err != nil || !ok {
+		t.Fatalf("UpdateRecordNote: ok=%v err=%v", ok, err)
+	}
+	statsAfterNote, err := st.Stats(now, 10)
+	if err != nil || statsAfterNote.Recent[0].Note != "updated-note" {
+		t.Fatalf("expected updated note in cached stats, got %q err=%v", statsAfterNote.Recent[0].Note, err)
+	}
+
+	prevRounds := statsAfterNote.Bond.TotalRounds
+	ok, err = st.DeleteRecord("c-0")
+	if err != nil || !ok {
+		t.Fatalf("DeleteRecord: ok=%v err=%v", ok, err)
+	}
+	bondAfterDel, err := st.BondSummary(now)
+	if err != nil || bondAfterDel.TotalRounds != prevRounds-1 {
+		t.Fatalf("expected bond rounds %d after delete, got %d err=%v", prevRounds-1, bondAfterDel.TotalRounds, err)
+	}
+}
