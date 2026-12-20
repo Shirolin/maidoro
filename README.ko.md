@@ -12,6 +12,7 @@
 
   <p>
     <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
+    <a href="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml"><img src="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27%2B_·_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
@@ -38,9 +39,9 @@
 | :---: | :---: | :---: |
 | ![Focus Mode](docs/screenshots/focus.png) | ![Break Mode](docs/screenshots/break.png) | ![Mini Mode](docs/screenshots/mini.png) |
 
-| 설정 화면 (프레임리스 통합 UI) | 통계 및 회고 화면 |
-| :---: | :---: |
-| ![Settings](docs/screenshots/settings.png) | ![Stats](docs/screenshots/stats.png) |
+| 설정 화면 (프레임리스 통합 UI) | 동작 및 애니메이션 점검 | 통계 및 회고 화면 |
+| :---: | :---: | :---: |
+| ![Settings](docs/screenshots/settings.png) | ![Motion Inspector](docs/screenshots/motion.png) | ![Stats](docs/screenshots/stats.png) |
 
 ---
 
@@ -104,6 +105,18 @@ cd frontend && bun install && bun run dev
 - **Windows SmartScreen 경고**: 코드 서명이 없는 로컬 빌드 `maidoro.exe`는 처음 실행할 때 SmartScreen 경고가 표시될 수 있습니다(「추가 정보 → 실행」으로 실행).
 - **전역 단축키 충돌**: 다른 앱이나 OS가 이미 사용 중인 단축키는 등록에 실패하고 로그만 남기며 나머지 기능은 정상 동작합니다.
 - **WebView2 의존성**: 경량화 Windows 10 등 WebView2 Runtime이 없는 환경에서는 별도 설치가 필요합니다.
+
+---
+
+## 🤝 후원 및 지원
+
+Maidoro가 집중 시간을 조금 더 따뜻하고 편안하게 만들어 주었다면, 지속적인 유지보수에 힘을 보태 주세요:
+
+- **Afdian (爱发电)**: <https://ifdian.net/a/shirolin>
+- **Ko-fi**: <https://ko-fi.com/shirolin>
+- **GitHub Star**: [Shirolin/maidoro](https://github.com/Shirolin/maidoro) 오른쪽 상단의 ⭐ Star를 눌러 더 많은 분들이 발견할 수 있도록 응원해 주세요.
+
+Issue와 Pull Request도 언제든 환영합니다! 제출 전에 [CONTRIBUTING.md](CONTRIBUTING.md)를 확인해 주세요.
 
 ---
 

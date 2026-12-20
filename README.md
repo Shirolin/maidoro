@@ -12,6 +12,7 @@
 
   <p>
     <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
+    <a href="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml"><img src="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27%2B_%C2%B7_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
@@ -38,9 +39,9 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 | :---: | :---: | :---: |
 | ![Focus](docs/screenshots/focus.png) | ![Break](docs/screenshots/break.png) | ![Mini](docs/screenshots/mini.png) |
 
-| Settings & Theme Picker | Stats, Heatmap & Records |
-| :---: | :---: |
-| ![Settings](docs/screenshots/settings.png) | ![Stats](docs/screenshots/stats.png) |
+| Settings & Theme Picker | Motion & Animation Inspector | Stats, Heatmap & Records |
+| :---: | :---: | :---: |
+| ![Settings](docs/screenshots/settings.png) | ![Motion Inspector](docs/screenshots/motion.png) | ![Stats](docs/screenshots/stats.png) |
 
 ---
 
@@ -173,6 +174,18 @@ In `theme.json`, any state can optionally declare `transitions` (exact file matc
 - **Windows SmartScreen warning**: Unsigned local builds of `maidoro.exe` may trigger SmartScreen on another PC; choose **More info → Run anyway**.
 - **Global hotkey conflicts**: If a configured hotkey is claimed by the OS or another app, registration failure is logged without affecting the rest of the app.
 - **WebView2 Runtime**: Stripped-down Windows 10 installations without Evergreen WebView2 Runtime must install it from Microsoft first.
+
+---
+
+## 🤝 Support & Sponsorship
+
+If Maidoro makes your focus sessions a little warmer, consider supporting its ongoing maintenance:
+
+- **Afdian (爱发电)**: <https://ifdian.net/a/shirolin>
+- **Ko-fi**: <https://ko-fi.com/shirolin>
+- **GitHub Star**: Star [Shirolin/maidoro](https://github.com/Shirolin/maidoro) in the top-right corner to help others discover the project.
+
+Issues and Pull Requests are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting.
 
 ---
 

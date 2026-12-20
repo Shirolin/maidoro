@@ -12,6 +12,7 @@
 
   <p>
     <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
+    <a href="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml"><img src="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27%2B_%C2%B7_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
@@ -38,9 +39,9 @@
 | :---: | :---: | :---: |
 | ![Focus](docs/screenshots/focus.png) | ![Break](docs/screenshots/break.png) | ![Mini](docs/screenshots/mini.png) |
 
-| 设置与主题选择 | 统计、热力图与近期记录 |
-| :---: | :---: |
-| ![Settings](docs/screenshots/settings.png) | ![Stats](docs/screenshots/stats.png) |
+| 设置与主题选择 | 动作与动画调试台 | 统计、热力图与近期记录 |
+| :---: | :---: | :---: |
+| ![Settings](docs/screenshots/settings.png) | ![Motion Inspector](docs/screenshots/motion.png) | ![Stats](docs/screenshots/stats.png) |
 
 ---
 
@@ -173,6 +174,18 @@ my-theme/
 - **Windows SmartScreen 提示**：未进行代码签名的本地构建 `maidoro.exe` 首次在他人电脑运行可能触发 SmartScreen 拦截，点击「更多信息 → 仍要运行」即可。
 - **全局快捷键冲突**：若快捷键已被系统或其他应用占用，注册失败会记录日志且不影响其他功能，可在设置页更换或清空。
 - **WebView2 依赖**：精简版 Windows 10 如未安装 Evergreen WebView2 Runtime，请先从微软官网安装。
+
+---
+
+## 🤝 赞助与支持
+
+如果 Maidoro 让你的专注时光更温暖高效，欢迎支持项目的持续维护：
+
+- **爱发电 (Afdian)**：<https://ifdian.net/a/shirolin>
+- **Ko-fi**：<https://ko-fi.com/shirolin>
+- **GitHub Star**：在 [Shirolin/maidoro](https://github.com/Shirolin/maidoro) 点亮右上角 ⭐ Star，帮助更多人发现它。
+
+欢迎提交 Issue 或 Pull Request 参与贡献！提交前请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ---
 
