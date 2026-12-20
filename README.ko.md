@@ -14,7 +14,7 @@
     <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
     <a href="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml"><img src="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
-    <img src="https://img.shields.io/badge/Go-1.27%2B_·_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
+    <img src="https://img.shields.io/badge/Go-1.27%2B_%C2%B7_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
   </p>
 
@@ -27,7 +27,7 @@
 
 ## 개요
 
-**Maidoro**는 `github.com/egoist/mygo`(`v1.0.0-beta.14`)와 React + TypeScript + Vite로 제작된 Windows 데스크톱 펫 뽀모도로 타이머입니다. 시스템에 내장된 Edge WebView2 런타임을 활용하여 CGO나 MSVC 툴체인 없이 단일 실행 파일(`dist/maidoro.exe`)로 컴파일할 수 있습니다.
+**Maidoro**는 `github.com/egoist/mygo`와 React + TypeScript + Vite로 제작된 Windows 데스크톱 펫 뽀모도로 타이머입니다. 시스템에 내장된 Edge WebView2 런타임을 활용하여 CGO나 MSVC 툴체인 없이 단일 실행 파일(`dist/maidoro.exe`)로 컴파일할 수 있습니다.
 
 모든 데이터, 오디오 합성, 애니메이션, 설정은 100% 로컬에서 동작하며 로그인이나 외부 서버 통신이 없습니다.
 

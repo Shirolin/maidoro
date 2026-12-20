@@ -103,10 +103,10 @@ function makeMockSpriteSvg(label: string, accent: string, mood: "happy" | "focus
 function createMockThemes(): { list: ThemeSummary[]; manifests: Record<string, ThemeManifest> } {
   const pinkMaid: ThemeManifest = {
     id: "pink-maid",
-    name: "章鱼女仆（默认）",
-    author: "Maidoro",
-    version: "0.2.0",
-    description: "粉发章鱼触手卷 + 藏青连帽开衫女仆陪伴主题",
+    name: "Pink Maid（章鱼女仆）",
+    author: "希落凛",
+    version: "0.3.8",
+    description: "默认陪伴主题：粉发章鱼女仆装扮，配有完整状态过渡动画与专属泡茶陪伴台词",
     vfxEnabled: true,
     colors: {
       primary: "#F27B9B",
@@ -138,10 +138,10 @@ function createMockThemes(): { list: ThemeSummary[]; manifests: Record<string, T
 
   const pinkCasual: ThemeManifest = {
     id: "pink-casual",
-    name: "日常装",
-    author: "Maidoro",
-    version: "0.2.0",
-    description: "轻盈舒适的粉系日常陪伴装扮",
+    name: "Pink Casual（日常装）",
+    author: "希落凛",
+    version: "0.3.3",
+    description: "轻盈舒适的日常便服主题：藏青卫衣搭米色针织衫，风格更轻松自在",
     vfxEnabled: true,
     colors: {
       primary: "#F27B9B",
@@ -299,14 +299,14 @@ function computeMockTagStats(records: RecordItem[]): TagStat[] {
 }
 
 const MOCK_DIALOGUES: Record<string, string[]> = {
-  focusStart: ["主人，这 25 分钟我陪你一起。", "准备好啦，我们专心完成这一轮吧！"],
-  focusHalf: ["已经过半啦，保持这个节奏~", "专注中的主人最帅气了。"],
-  focusEnd: ["快好了，再坚持一下下。", "最后 60 秒冲刺，加油加油！"],
-  breakStart: ["时间到啦，起来活动活动，我给你倒茶。", "辛苦啦，先喝口水放松眼睛吧。"],
-  breakEnd: ["休息结束，准备进入下一轮吗？"],
-  complete: ["太棒了！这一轮完美达成！", "叮咚~ 又收集到一颗番茄！"],
-  paused: ["先暂停一下，等你准备好再继续。"],
-  poke: ["欸？！专心啦。", "别戳啦，会痒的啦~", "主人，我在好好看着时间呢！"],
+  focusStart: ["主人，这一轮专注我陪你一起。", "计时开始啦，我在桌角安静守着你。"],
+  focusHalf: ["已经过半啦，主人的节奏很稳呢。", "我给主人续杯热茶，后半段继续加油。"],
+  focusEnd: ["快到终点啦，再坚持一下下。", "最后一分钟，漂亮收尾吧！"],
+  breakStart: ["时间到啦，起来活动活动，我给你倒茶。", "休息时间到，给眼睛也放个小假吧。"],
+  breakEnd: ["休息结束啦，随时准备好就可以继续。"],
+  complete: ["完成一轮！主人今天超棒的。", "叮咚~ 又替主人收下一颗饱满的番茄！"],
+  paused: ["先暂停一下，忙完手头的事我再等你回来。"],
+  poke: ["欸？！主人快专心啦。", "呀，会痒的啦~ 我在认真帮你看时间呢！", "戳我也要先把这一轮做完哦。"],
 };
 
 class MockBackend {

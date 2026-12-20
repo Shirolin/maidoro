@@ -69,7 +69,7 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 
 #### 🎧 Ambient Mixer, Focus Tags & Gentle Focus Guard
 - **Focus Tags & Notes**: Manage tags, quick-switch from the pet's floating pill, attach optional focus notes (auto-archived on finish, hover read-only preview card on the pet capsule, inline editing in Stats), plus **manual record backfill** and **2-step inline delete**.
-- **Zero-dependency 5-track Web Audio Ambient Mixer**: Procedural Rain, Fireplace, Forest Wind, Quiet Café, and Pink Noise with 3 scene presets, auto fade-in on focus and fade-out on break/pause, hosted by the pet window.
+- **Zero-dependency 5-track Web Audio Ambient Mixer**: Procedural Rain, Fireplace, Forest Wind, Café Ambience, and Soft Pink Noise with 3 scene presets, auto fade-in on focus and fade-out on break/pause, hosted by the pet window.
 - **Bond Lv.1–5, Streak & Time-of-Day Dialogues**: Derived from local history, unlocking morning/afternoon/evening/late-night greetings, bond-level lines, and gentle break wellness reminders (20-20-20 eye rest, water, stretch).
 - **Gentle Focus Guard** (`internal/guard`): Zero-CGO Windows foreground window check (**off by default**, strictly in-memory, never persisted or uploaded). Includes grace/cooldown timers, "skip this round" exemption, and a live open-window picker.
 

@@ -165,7 +165,7 @@ export const MOTION_SCENARIOS: Record<
     ],
   },
   "poke-mid": {
-    label: "过渡中途戳",
+    label: "过渡中途戳一戳",
     steps: [
       { state: "idle", delayMs: 0, label: "idle" },
       { state: "focus", delayMs: 500, label: "idle → focus (enter)" },

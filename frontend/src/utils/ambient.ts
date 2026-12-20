@@ -8,11 +8,11 @@ export interface AmbientTrackMeta {
 }
 
 export const AMBIENT_TRACK_META: AmbientTrackMeta[] = [
-  { id: "rain", label: "细雨绵绵", desc: "柔和窗外雨声，抚平思绪" },
-  { id: "fireplace", label: "暖炉壁炉", desc: "温暖低频火焰与轻柔柴火声" },
-  { id: "wind", label: "林间微风", desc: "缓慢起伏的自然风声呼吸感" },
-  { id: "cafe", label: "静谧咖啡馆", desc: "远处温和的人声环境底噪" },
-  { id: "pink", label: "护耳粉红噪", desc: "纯净低高频衰减遮噪底音" },
+  { id: "rain", label: "细雨绵绵", desc: "柔和窗外雨声，轻柔抚平思绪" },
+  { id: "fireplace", label: "壁炉柴火", desc: "温暖低频火焰与轻柔柴火噼啪声" },
+  { id: "wind", label: "林间微风", desc: "缓慢起伏的自然风声，轻柔舒缓" },
+  { id: "cafe", label: "咖啡馆氛围", desc: "远处温和的人声与空间环境底噪" },
+  { id: "pink", label: "柔和粉红噪", desc: "柔和宽频底噪，轻柔隔绝环境杂音" },
 ];
 
 export interface AmbientPreset {

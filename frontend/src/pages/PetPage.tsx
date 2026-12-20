@@ -445,7 +445,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
           ok: false,
           runId: cmd.runId,
           scenario: cmd.scenario,
-          reason: "桌宠处于迷你模式，请先切回普通视图后再演练",
+          reason: "桌宠处于迷你模式，请先退出迷你模式后再演练",
         }).catch(() => {});
         return;
       }
@@ -454,7 +454,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
           ok: false,
           runId: cmd.runId,
           scenario: cmd.scenario,
-          reason: "桌宠窗口当前隐藏，请先显示桌宠后再演练",
+          reason: "桌宠当前已隐藏，请先显示桌宠后再演练",
         }).catch(() => {});
         return;
       }
@@ -1615,7 +1615,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                   <button
                     type="button"
                     className="pet-ctrl-btn is-finish"
-                    title="完成心流并结算（满 1 分钟记为完成）"
+                    title="完成心流并结算（满 1 分钟计入完成）"
                     aria-label="完成心流并结算"
                     onClick={() => void TimerFinish().catch(() => {})}
                   >
@@ -1625,8 +1625,8 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 <button
                   type="button"
                   className="pet-ctrl-btn"
-                  title="跳过本阶段"
-                  aria-label="跳过本阶段"
+                  title="跳过当前阶段"
+                  aria-label="跳过当前阶段"
                   onClick={() => void TimerSkip().catch(() => {})}
                 >
                   <SkipIcon />
@@ -1655,11 +1655,11 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                   title={
                     ambient.enabled
                       ? ambient.followFocus && timer.state !== "focus"
-                        ? "环境白噪音已开启（开始专注后自动淡入）"
-                        : "关闭环境白噪音"
-                      : "开启环境白噪音"
+                        ? "白噪音已开启（专注时自动淡入）"
+                        : "关闭白噪音"
+                      : "开启白噪音"
                   }
-                  aria-label={ambient.enabled ? "关闭环境白噪音" : "开启环境白噪音"}
+                  aria-label={ambient.enabled ? "关闭白噪音" : "开启白噪音"}
                   onClick={handleToggleAmbient}
                 >
                   <AmbientIcon />

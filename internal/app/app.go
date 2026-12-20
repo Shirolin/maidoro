@@ -397,7 +397,7 @@ func (c *Controller) createTray() {
 		},
 	}
 	skipItem := &mygo.MenuItem{
-		Label: "跳过本轮",
+		Label: "跳过当前阶段",
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			c.engine.Skip()
 		},
@@ -426,7 +426,7 @@ func (c *Controller) createTray() {
 		},
 	}
 	settingsItem := &mygo.MenuItem{
-		Label: "设置与统计...",
+		Label: "设置与统计…",
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			c.openSettings()
 		},
@@ -714,7 +714,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	case timer.EventBreakEnd:
 		dialogue = makeDialogue("breakEnd")
 		sound = makeSound("complete")
-		c.sendNotification("Maidoro · 休息结束", dialogueTextOr(dialogue, "休息时间到啦，准备好就可以开始下一轮。"), soundEnabled)
+		c.sendNotification("Maidoro · 休息结束", dialogueTextOr(dialogue, "休息结束啦，随时准备好就可以开始下一轮。"), soundEnabled)
 	case timer.EventComplete:
 		c.guardEval.ClearSnooze()
 		if levelUp != nil {
@@ -728,14 +728,14 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 			dialogue = &DialogueEvent{
 				ID:        c.nextID("dlg"),
 				Trigger:   "complete",
-				Text:      fmt.Sprintf("今日 %d 分钟专注目标达成啦！主人今天超棒~", dailyGoalMinutes),
+				Text:      fmt.Sprintf("今日 %d 分钟专注目标达成啦，今天超棒！", dailyGoalMinutes),
 				Timestamp: time.Now().UnixMilli(),
 			}
 		} else {
 			dialogue = makeDialogue("complete")
 		}
 		sound = makeSound("complete")
-		c.sendNotification("Maidoro · 专注完成", dialogueTextOr(dialogue, "太棒啦！这一轮番茄圆满完成。"), soundEnabled)
+		c.sendNotification("Maidoro · 专注完成", dialogueTextOr(dialogue, "太棒啦，这一轮专注圆满完成。"), soundEnabled)
 	case timer.EventPaused:
 		c.guardEval.ResetTracking()
 		dialogue = makeDialogue("paused")
@@ -791,7 +791,7 @@ func (c *Controller) sampleFocusGuard(now time.Time) {
 		BondLevel: bondLevel,
 	})
 	if text == "" {
-		text = "抓到啦！主人是不是偷偷去摸鱼了？"
+		text = "抓到啦，是不是偷偷分心了？"
 	}
 
 	if !petVisible {
@@ -1502,7 +1502,7 @@ func (a *AppRPC) ImportThemeZip() ImportThemeResult {
 
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent: parent,
-		Title:  "导入 Maidoro 主题包 (.zip)",
+		Title:  "导入 Maidoro 主题包（.zip）",
 		Filters: []mygo.FileFilter{
 			{Name: "主题包 (*.zip)", Extensions: []string{"zip"}},
 		},
@@ -1547,7 +1547,7 @@ func (a *AppRPC) ExportCSV() ExportCSVResult {
 	defaultName := fmt.Sprintf("maidoro-records-%s.csv", time.Now().Format("20060102"))
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      parent,
-		Title:       "导出番茄记录 CSV",
+		Title:       "导出专注记录（CSV）",
 		DefaultPath: defaultName,
 		Filters: []mygo.FileFilter{
 			{Name: "CSV 文件", Extensions: []string{"csv"}},
@@ -1562,7 +1562,7 @@ func (a *AppRPC) ExportCSV() ExportCSVResult {
 	if err := a.c.store.ExportCSVToFile(path); err != nil {
 		return ExportCSVResult{Ok: false, Message: err.Error()}
 	}
-	return ExportCSVResult{Ok: true, Path: path, Message: "已导出 CSV"}
+	return ExportCSVResult{Ok: true, Path: path, Message: "已导出专注记录 CSV"}
 }
 
 func (a *AppRPC) ExportBackupJSON() BackupResult {
@@ -1573,7 +1573,7 @@ func (a *AppRPC) ExportBackupJSON() BackupResult {
 	defaultName := fmt.Sprintf("maidoro-backup-%s.json", time.Now().Format("20060102"))
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      parent,
-		Title:       "导出 Maidoro 备份 (.json)",
+		Title:       "导出 Maidoro 备份（.json）",
 		DefaultPath: defaultName,
 		Filters: []mygo.FileFilter{
 			{Name: "Maidoro 备份 (*.json)", Extensions: []string{"json"}},
@@ -1606,9 +1606,9 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	prevCfg := a.c.settings
 	a.c.mu.Unlock()
 
-	title := "合并恢复 Maidoro 备份 (.json)"
+	title := "合并恢复 Maidoro 备份（.json）"
 	if mode == "replace" {
-		title = "覆盖恢复 Maidoro 备份 (.json)"
+		title = "覆盖恢复 Maidoro 备份（.json）"
 	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent: parent,
@@ -1721,10 +1721,10 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 		label string
 		value float64
 	}{
-		{"小 (75%)", 0.75},
-		{"标准 (100%)", 1.0},
-		{"大 (125%)", 1.25},
-		{"特大 (150%)", 1.5},
+		{"小（75%）", 0.75},
+		{"标准（100%）", 1.0},
+		{"大（125%）", 1.25},
+		{"特大（150%）", 1.5},
 	}
 	scaleSubmenu := make([]*mygo.MenuItem, 0, len(scalePresets)+2)
 	for _, p := range scalePresets {
@@ -1739,7 +1739,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	scaleSubmenu = append(scaleSubmenu,
 		mygo.Separator(),
 		&mygo.MenuItem{
-			Label: fmt.Sprintf("恢复默认大小 (%d%%)", int(math.Round(defaultScale*100))),
+			Label: fmt.Sprintf("恢复默认大小（%d%%）", int(math.Round(defaultScale*100))),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.SetScale(defaultScale) },
 		},
 	)
@@ -1777,11 +1777,11 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	}
 	items = append(items,
 		&mygo.MenuItem{
-			Label: "跳过本轮",
+			Label: "跳过当前阶段",
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Skip() },
 		},
 		&mygo.MenuItem{
-			Label: "重置本轮",
+			Label: "重置当前阶段",
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Reset() },
 		},
 		mygo.Separator(),
@@ -1849,11 +1849,11 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.c.toggleMiniMode() },
 		},
 		&mygo.MenuItem{
-			Label:   fmt.Sprintf("人物大小 (%d%%)", int(math.Round(curScale*100))),
+			Label:   fmt.Sprintf("桌宠大小（%d%%）", int(math.Round(curScale*100))),
 			Submenu: scaleSubmenu,
 		},
 		&mygo.MenuItem{
-			Label: "重置位置到右下角",
+			Label: "重置桌宠位置",
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.resetPetPosition() },
 		},
 		&mygo.MenuItem{
@@ -1864,11 +1864,11 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 		},
 		mygo.Separator(),
 		&mygo.MenuItem{
-			Label: "设置与统计...",
+			Label: "设置与统计…",
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.openSettings() },
 		},
 		&mygo.MenuItem{
-			Label: "打开主题文件夹",
+			Label: "打开主题目录",
 			Click: func(*mygo.MenuItem, *mygo.Window) { _ = a.OpenThemesDir() },
 		},
 		&mygo.MenuItem{

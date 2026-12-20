@@ -1104,9 +1104,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   ]);
 
   const hotkeyRows: Array<{ field: HotkeyField; name: string; desc: string }> = [
-    { field: "hotkeyToggle", name: "开始 / 暂停", desc: "全局切换番茄钟运行或暂停" },
+    { field: "hotkeyToggle", name: "开始 / 暂停", desc: "全局开始或暂停当前计时" },
     { field: "hotkeyVisibility", name: "显示 / 隐藏", desc: "快速呼出或隐藏桌宠悬浮窗" },
-    { field: "hotkeyClickThrough", name: "点击穿透", desc: "开启后桌宠半透明并穿透鼠标点击" },
+    { field: "hotkeyClickThrough", name: "点击穿透", desc: "开启后桌宠半透明，鼠标点击将直接穿透" },
   ];
 
   const renderHotkeyRow = (row: { field: HotkeyField; name: string; desc: string }) => {
@@ -1265,7 +1265,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 },
                 {
                   id: "ambient",
-                  label: "专注白噪音",
+                  label: "环境白噪音",
                   dot: ambient.enabled ? "is-cyan" : "",
                   icon: (
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1346,7 +1346,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <span className="card-dot" />
                   番茄钟节奏
                 </h2>
-                <span className="card-hint">修改即时保存生效</span>
+                <span className="card-hint">修改后自动保存生效</span>
               </div>
 
               {/* Mode Switcher */}
@@ -1369,8 +1369,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </div>
                 <span className="mode-hint">
                   {isStopwatchMode
-                    ? "从 00:00 向上计时，随时点「完成」结算并进入休息倒计时"
-                    : "按下方预设或自定义时长倒数，自动串联短休与长休"}
+                    ? "从 00:00 向上计时，随时点击「完成」结算并进入休息"
+                    : "按预设或自定义时长倒计时，自动衔接短休与长休"}
                 </span>
               </div>
 
@@ -1423,7 +1423,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 />
                 <NumberStepper
                   label="长休轮次"
-                  unit="每完成 N 轮触发长休"
+                  unit="每完成几轮进入长休"
                   value={settings.roundsBeforeLongBreak}
                   min={1}
                   max={12}
@@ -1559,7 +1559,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="active-note-box">
                 <div className="active-note-head">
                   <label className="active-note-label" htmlFor="active-focus-note">
-                    当前专注小记（可选，本轮专注结算时自动归档）
+                    当前专注小记（可选，结算时自动归档）
                   </label>
                   <span className="active-note-count tabular-nums">
                     {activeNoteDraft.length}/120
@@ -1571,7 +1571,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     type="text"
                     className="tag-add-input"
                     maxLength={120}
-                    placeholder="记一句这轮想完成的事（如：重构设置页导航、读完第 3 章）…"
+                    placeholder="记一句这轮想完成的事（如：读完第 3 章、整理周报）…"
                     value={activeNoteDraft}
                     onChange={(e) => setActiveNoteDraft(e.target.value)}
                     onBlur={handleCommitActiveNote}
@@ -1622,7 +1622,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">启用环境白噪音</span>
-                    <span className="setting-desc">零依赖无缝合成，多轨自由叠加营造沉浸氛围</span>
+                    <span className="setting-desc">纯本地实时合成，自由混搭多轨沉浸氛围</span>
                   </div>
                   <Switch
                     label="启用环境白噪音"
@@ -1641,7 +1641,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">仅专注时自动播放</span>
-                    <span className="setting-desc">开始专注自动平滑淡入，进入休息或暂停自动淡出</span>
+                    <span className="setting-desc">开始专注时平滑淡入，休息或暂停时自动淡出</span>
                   </div>
                   <Switch
                     label="仅专注时自动播放"
@@ -1653,7 +1653,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">主音量</span>
-                    <span className="setting-desc">统一控制全部环境音轨道的输出响度</span>
+                    <span className="setting-desc">统一调节所有白噪音轨道的音量</span>
                   </div>
                   <div className="inline-controls">
                     <input
@@ -1755,7 +1755,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </h2>
                 <span className="card-hint">
                   {!focusGuard.enabled
-                    ? "未开启 · 仅本地内存比对，不落盘"
+                    ? "未开启 · 仅本地实时比对，不保存记录"
                     : state.guardSnoozed
                       ? "本轮已暂不提醒"
                       : "专注期间自动守护"}
@@ -1767,7 +1767,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <div className="setting-info">
                     <span className="setting-name">启用温和防分心</span>
                     <span className="setting-desc">
-                      专注时停留摸鱼窗口超过宽限时间，女仆轻抖吐槽提醒（不锁机、不记录历史）
+                      专注时停留在分心窗口超过宽限时间，桌宠会轻轻提醒（不锁屏、不记录历史）
                     </span>
                   </div>
                   <Switch
@@ -1780,7 +1780,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">分心时附带轻提示音</span>
-                    <span className="setting-desc">默认静默气泡提醒，开启后同时播放柔和提示音</span>
+                    <span className="setting-desc">默认仅气泡提醒，开启后附带柔和提示音</span>
                   </div>
                   <Switch
                     label="分心时附带轻提示音"
@@ -1856,8 +1856,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         return (
                           <div className="guard-window-empty">
                             {openWindows.length === 0
-                              ? "暂无可识别的桌面窗口"
-                              : "没有匹配的窗口，试试换个关键词"}
+                              ? "暂未检测到其他桌面窗口"
+                              : "未找到匹配窗口，试试换个关键词"}
                           </div>
                         );
                       }
@@ -1908,7 +1908,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               {/* Distracting Processes */}
               <div className="guard-block">
                 <div className="guard-block-head">
-                  <span className="guard-section-label">摸鱼应用（进程名）</span>
+                  <span className="guard-section-label">分心应用（进程名）</span>
                   <div className="guard-quick-row">
                     {QUICK_GUARD_PROCESSES.map((item) => {
                       const exists = focusGuard.processes.some(
@@ -2062,7 +2062,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">休息期健康微提醒</span>
-                    <span className="setting-desc">进入休息时，女仆提醒 20-20-20 护眼、喝水与活动肩颈</span>
+                    <span className="setting-desc">进入休息时，桌宠提醒 20-20-20 护眼、喝水与活动肩颈</span>
                   </div>
                   <Switch
                     label="休息期健康微提醒"
@@ -2073,7 +2073,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">开机自启</span>
-                    <span className="setting-desc">登录系统时自动在桌面召唤女仆陪伴</span>
+                    <span className="setting-desc">登录系统时自动启动桌宠陪伴</span>
                   </div>
                   <Switch
                     label="开机自启"
@@ -2091,7 +2091,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <span className="card-dot is-cyan" />
                   全局快捷键
                 </h2>
-                <span className="card-hint">点击输入框录制，Esc 取消</span>
+                <span className="card-hint">点击按钮录制，按 Esc 取消、Backspace 清空</span>
               </div>
               <div className="setting-list">{hotkeyRows.map(renderHotkeyRow)}</div>
             </section>
@@ -2109,7 +2109,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">导出 JSON 备份</span>
-                    <span className="setting-desc">生成单个便携备份文件，方便换机或重装前存档</span>
+                    <span className="setting-desc">导出单个备份文件，方便换机或重装前留档</span>
                   </div>
                   <button
                     type="button"
@@ -2123,7 +2123,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">从 JSON 备份恢复</span>
-                    <span className="setting-desc">合并恢复保留现有记录；覆盖恢复会替换全部历史</span>
+                    <span className="setting-desc">合并恢复会保留现有记录；覆盖恢复将替换全部历史</span>
                   </div>
                   <div className="inline-controls is-nowrap">
                     <button
@@ -2156,7 +2156,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot" />
-                  提示音与外观主题
+                  外观与提示音
                 </h2>
               </div>
               <div className="setting-list">
@@ -2188,14 +2188,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row pet-size-row">
                   <div className="pet-size-head">
                     <div className="setting-info">
-                      <span className="setting-name">人物大小</span>
+                      <span className="setting-name">桌宠大小</span>
                       <span className="setting-desc">
                         {windowState?.miniMode
                           ? "当前处于迷你模式，退出迷你模式后按此比例显示"
-                          : "调节桌面女仆缩放比例（60%–180%），实时生效"}
+                          : "调节桌宠缩放比例（60%–180%），实时生效"}
                       </span>
                     </div>
-                    <div className="pet-size-presets" role="group" aria-label="人物大小预设">
+                    <div className="pet-size-presets" role="group" aria-label="桌宠大小预设">
                       {(
                         [
                           { label: "小 75%", value: 0.75 },
@@ -2221,7 +2221,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <div className="pet-size-slider-bar">
                     <input
                       type="range"
-                      aria-label="人物大小滑块"
+                      aria-label="桌宠大小滑块"
                       className="volume-slider pet-size-slider"
                       min={60}
                       max={180}
@@ -2239,7 +2239,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       disabled={Math.abs(petScale - defaultPetScale) < 0.015}
                       onClick={() => void handleSetPetScale(defaultPetScale, true)}
                     >
-                      重置 ({defaultPetScalePct}%)
+                      重置（{defaultPetScalePct}%）
                     </button>
                   </div>
                 </div>
@@ -2247,7 +2247,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">桌宠不透明度</span>
-                    <span className="setting-desc">调节悬浮窗透明度（60%–100%），减少遮挡</span>
+                    <span className="setting-desc">调节桌宠不透明度（60%–100%），减少画面遮挡</span>
                   </div>
                   <div className="inline-controls is-nowrap">
                     <input
@@ -2294,7 +2294,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row">
                   <div className="setting-info">
                     <span className="setting-name">滚轮缩放桌宠</span>
-                    <span className="setting-desc">防误触缩放；锁定位置时自动暂停</span>
+                    <span className="setting-desc">用滚轮调节桌宠大小；锁定位置时自动禁用</span>
                   </div>
                   <div className="mode-segment is-nowrap" role="group" aria-label="滚轮缩放桌宠">
                     {(
@@ -2361,7 +2361,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <div className="theme-picker-head">
                     <div className="setting-info">
                       <span className="setting-name">角色主题包</span>
-                      <span className="setting-desc">点击卡片切换，支持 .zip 导入与热加载</span>
+                      <span className="setting-desc">点击卡片切换，支持导入 .zip 并即时生效</span>
                     </div>
                     <div className="inline-controls">
                       <button
@@ -2599,7 +2599,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot" />
-                  本周 7 天专注趋势
+                  近 7 天专注趋势
                 </h2>
                 <span className="card-hint">单位：分钟</span>
               </div>
@@ -2674,9 +2674,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <button
                     type="button"
                     className="btn"
+                    title="复制 Markdown 格式专注周报"
                     onClick={() => void handleCopyWeeklyMarkdown()}
                   >
-                    复制周报 MD
+                    复制周报
                   </button>
                 </div>
               </div>
@@ -2774,7 +2775,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     </div>
                     {weeklyReport.notes.length === 0 ? (
                       <div className="weekly-notes-empty">
-                        该周还没有填写专注小记，可在「专注标签」或「近期记录」中补充~
+                        {weekOffset === 0 ? "本周" : "上周"}还没有专注小记，可在「专注与标签」或「近期记录」中补充。
                       </div>
                     ) : (
                       <ul className="weekly-notes-list">
@@ -2951,16 +2952,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <button
                     type="button"
                     className="btn"
+                    title="复制 Markdown 格式今日专注日报"
                     onClick={() => void handleCopyDailyMarkdown()}
                   >
-                    日报 MD
+                    复制日报
                   </button>
                   <button
                     type="button"
                     className="btn"
+                    title="复制 Markdown 格式专注周报"
                     onClick={() => void handleCopyWeeklyMarkdown()}
                   >
-                    周报 MD
+                    复制周报
                   </button>
                   <button
                     type="button"
@@ -3061,7 +3064,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     className={`record-filter-pill${effectiveRecordTagFilter === "__all__" ? " is-active" : ""}`}
                     onClick={() => setRecordTagFilter("__all__")}
                   >
-                    全部 ({recentRecords.length})
+                    全部（{recentRecords.length}）
                   </button>
                   {recordFilterOptions.map((opt) => (
                     <button
@@ -3072,14 +3075,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         setRecordTagFilter((prev) => (prev === opt.key ? "__all__" : opt.key))
                       }
                     >
-                      {opt.label} ({opt.count})
+                      {opt.label}（{opt.count}）
                     </button>
                   ))}
                 </div>
               )}
 
               {recentRecords.length === 0 ? (
-                <div className="empty-state">还没有番茄记录，去开始第一轮专注吧~</div>
+                <div className="empty-state">还没有专注记录，去开启第一轮专注吧。</div>
               ) : filteredRecentRecords.length === 0 ? (
                 <div className="empty-state">该标签下暂无近期记录</div>
               ) : (

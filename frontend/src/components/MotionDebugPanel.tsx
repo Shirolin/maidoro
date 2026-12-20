@@ -611,7 +611,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
       themeVersion,
       generatedAt: new Date().toISOString(),
       tuningPreviewOnly: { dissolve, blendMs },
-      alignmentNote: "近似值，精确返修清单请跑 CLI: node scripts/audit-transitions.mjs",
+      alignmentNote: "浏览器端为近似采样，精确返修清单请运行 CLI: node scripts/audit-transitions.mjs",
       alignment: alignResults,
       previewProbe: previewProbeReport,
       petProbe: petProbeReport,
@@ -700,7 +700,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
           </div>
         </div>
       ) : (
-        <span className="card-hint">点击上方演练按钮采集运行时采样指标</span>
+        <span className="card-hint">点击上方演练按钮采集运行时指标</span>
       )}
     </div>
   );
@@ -933,7 +933,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               <>
                 <div>
                   <div className="motion-subhead">
-                    <span>10 个 visualState（E=enter, X=exit）</span>
+                    <span>10 个视觉状态（E = 进场，X = 出场）</span>
                     <span className="card-hint">当前：{transition.displayState}</span>
                   </div>
                   <div className="motion-state-grid">
@@ -955,9 +955,9 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                           </span>
                           {(hasEnter || hasExit) && (
                             <span className="motion-tr-badges" aria-label="包含过渡片段">
-                              {hasEnter && <span className="motion-tr-badge" title="有 enter 过渡">E</span>}
+                              {hasEnter && <span className="motion-tr-badge" title="包含 enter 进场过渡">E</span>}
                               {hasExit && (
-                                <span className="motion-tr-badge is-exit" title="有 exit 过渡">
+                                <span className="motion-tr-badge is-exit" title="包含 exit 出场过渡">
                                   X
                                 </span>
                               )}
@@ -1114,7 +1114,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
         <div className="card-header">
           <h2 className="card-title">
             <span className="card-dot" />
-            溶化参数临时调节
+            叠化参数临时调节
           </h2>
           <span className="card-hint">仅作用于预览台与桌宠演练</span>
         </div>
@@ -1122,14 +1122,14 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
         <div className="motion-tuning-grid">
           <div className="motion-tuning-row">
             <div className="setting-info">
-              <span className="setting-name">溶化时长（blendMs）</span>
-              <span className="setting-desc">控制过渡拼接边界的淡入/淡出总时长，0ms 等同硬切</span>
+              <span className="setting-name">叠化时长（blendMs）</span>
+              <span className="setting-desc">控制过渡拼接边界的淡入与淡出总时长，0 ms 等同硬切</span>
             </div>
             <div className="motion-tuning-slider-wrap">
               <input
                 type="range"
                 className="motion-tuning-slider"
-                aria-label="溶化时长"
+                aria-label="叠化时长"
                 min={0}
                 max={200}
                 step={5}
@@ -1142,23 +1142,23 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
 
           <div className="motion-tuning-row">
             <div className="setting-info">
-              <span className="setting-name">溶化模式（dissolve）</span>
-              <span className="setting-desc">对比分段溶化与旧版线性交叉的 alpha 叠加差异</span>
+              <span className="setting-name">叠化模式（dissolve）</span>
+              <span className="setting-desc">对比分段叠化与线性交叉在切换边界的透明度叠加差异</span>
             </div>
-            <div className="mode-segment" role="group" aria-label="溶化模式">
+            <div className="mode-segment" role="group" aria-label="叠化模式">
               <button
                 type="button"
                 className={`mode-seg-btn${dissolve === "staggered" ? " is-active" : ""}`}
                 onClick={() => setDissolve("staggered")}
               >
-                分段溶化 (防闪白)
+                分段叠化（防闪白）
               </button>
               <button
                 type="button"
                 className={`mode-seg-btn${dissolve === "linear" ? " is-active" : ""}`}
                 onClick={() => setDissolve("linear")}
               >
-                线性交叉 (复现旧闪白)
+                线性交叉（复现闪白）
               </button>
             </div>
           </div>
@@ -1262,7 +1262,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
           <>
             <div className="motion-subhead">
               <span>素材首尾对齐扫描结果（{alignResults.length} 个拼接点）</span>
-              <span className="motion-grade-badge is-warn">近似值，精确返修清单请跑 CLI</span>
+              <span className="motion-grade-badge is-warn">近似采样，精确返修清单请运行 CLI</span>
             </div>
             {alignResults.length === 0 ? (
               <div className="motion-banner">当前主题没有配置 enter/exit 过渡片段。</div>
@@ -1317,7 +1317,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               </div>
             )}
             <div className="motion-diag-footnote">
-              近似值，精确返修清单请跑 CLI：<code>node scripts/audit-transitions.mjs</code>（输出至{" "}
+              浏览器端为近似采样，精确返修清单请运行 CLI：<code>node scripts/audit-transitions.mjs</code>（输出至{" "}
               <code>.tmp/transition-audit/asset-fix-list.md</code>）。点击任意行可在单片段检视模式中打开对应片段并开启 idle 洋葱皮对比。
             </div>
           </>
