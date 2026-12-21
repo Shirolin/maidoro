@@ -17,6 +17,7 @@ import {
   isMyGoRuntime,
   onMotionCommand,
 } from "../bridge";
+import { OctopusMark } from "../components/OctopusMark";
 import { PetMediaCrossfade, type MediaDebugOptions } from "../components/PetMediaCrossfade";
 import { PetVfxLayer, type VfxBurstEvent, type VfxBurstKind } from "../components/PetVfxLayer";
 import type { AppStatePayload, InputRect, PetVisualState, ThemeVariant } from "../types";
@@ -100,15 +101,13 @@ function OctopusProgressBadge({
         transform="rotate(-90 15 15)"
         style={{ transition: "stroke-dashoffset 280ms ease, stroke 200ms ease" }}
       />
-      <g fill={ringColor}>
-        <circle cx="15" cy="13.2" r="5.1" />
-        <circle cx="11.2" cy="18.2" r="1.45" />
-        <circle cx="13.7" cy="19.1" r="1.45" />
-        <circle cx="16.3" cy="19.1" r="1.45" />
-        <circle cx="18.8" cy="18.2" r="1.45" />
-      </g>
-      <circle cx="13.3" cy="13.1" r="0.95" fill="#FFFFFF" />
-      <circle cx="16.7" cy="13.1" r="0.95" fill="#FFFFFF" />
+      <OctopusMark
+        x={6.6}
+        y={6.8}
+        width={16.8}
+        height={16.8}
+        style={{ color: ringColor, transition: "color 200ms ease" }}
+      />
     </svg>
   );
 }

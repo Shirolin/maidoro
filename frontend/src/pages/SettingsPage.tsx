@@ -18,6 +18,7 @@ import {
   UpdateSettings,
   isMyGoRuntime,
 } from "../bridge";
+import { OctopusMark } from "../components/OctopusMark";
 import type {
   AmbientSettings,
   AmbientTrackId,
@@ -1237,15 +1238,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       >
         <div className="settings-brand">
           <div className="settings-logo" aria-hidden="true">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
-              <circle cx="12" cy="11" r="6.2" />
-              <circle cx="7.4" cy="17.2" r="1.7" />
-              <circle cx="10.4" cy="18.3" r="1.7" />
-              <circle cx="13.6" cy="18.3" r="1.7" />
-              <circle cx="16.6" cy="17.2" r="1.7" />
-              <circle cx="9.8" cy="10.8" r="1.15" fill="#263056" />
-              <circle cx="14.2" cy="10.8" r="1.15" fill="#263056" />
-            </svg>
+            <OctopusMark width={20} height={20} />
           </div>
           <div className="settings-brand-text">
             <h1 className="settings-title">Maidoro</h1>
