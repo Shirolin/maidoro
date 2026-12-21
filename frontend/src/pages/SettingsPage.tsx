@@ -2664,8 +2664,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             <section className="stats-cards">
               <div className="metric-card">
                 <span className="metric-label">今日完成轮数</span>
-                <span className="metric-value is-pink tabular-nums">{todayRounds}</span>
-                <span className="metric-sub">稳步积累每一颗番茄</span>
+                <span className="metric-value tabular-nums">{todayRounds}</span>
+                <span className="metric-sub tabular-nums">
+                  {todayRounds > 0
+                    ? `平均 ${formatDurationZh(Math.round(todayFocusSeconds / todayRounds))} / 轮`
+                    : "今日尚未完成"}
+                </span>
               </div>
               <div className="metric-card metric-card-goal">
                 <div className="metric-goal-text">
@@ -2708,10 +2712,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               </div>
               <div className="metric-card">
                 <span className="metric-label">近 7 天专注总时长</span>
-                <span className="metric-value is-cyan tabular-nums">
+                <span className="metric-value tabular-nums">
                   {formatDurationZh(weeklyTotalSeconds)}
                 </span>
-                <span className="metric-sub">最近 7 日累计投入</span>
+                <span className="metric-sub tabular-nums">
+                  日均 {formatDurationZh(Math.round(weeklyTotalSeconds / 7))}
+                </span>
               </div>
             </section>
 
@@ -2832,7 +2838,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
                     <div className="weekly-kpi-box">
                       <span className="weekly-kpi-label">完成轮数 · 日均</span>
-                      <span className="weekly-kpi-value is-pink tabular-nums">
+                      <span className="weekly-kpi-value tabular-nums">
                         {weeklyReport.completedRounds} 轮
                       </span>
                       <span className="weekly-kpi-sub tabular-nums">
@@ -2845,7 +2851,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
                     <div className="weekly-kpi-box">
                       <span className="weekly-kpi-label">活跃天数 · 峰值</span>
-                      <span className="weekly-kpi-value is-cyan tabular-nums">
+                      <span className="weekly-kpi-value tabular-nums">
                         {weeklyReport.activeDays} / 7 天
                       </span>
                       <span className="weekly-kpi-sub tabular-nums">
@@ -3290,8 +3296,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             </td>
                             <td>
                               <span
-                                className={`badge ${rec.completed ? "badge-done" : "badge-incomplete"}`}
+                                className={`record-status${rec.completed ? " is-done" : ""}`}
                               >
+                                <span className="record-status-dot" aria-hidden="true" />
                                 {rec.completed ? "已完成" : "未完成"}
                               </span>
                             </td>
