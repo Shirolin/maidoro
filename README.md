@@ -60,7 +60,7 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 - **Foot-anchored ground shadow**: `.pet-shadow` binds directly to `canvas.anchor` (default `50% 92%`) so the elliptical shadow hugs the character's shoes across scales.
 
 #### 🔬 Built-in Motion & Animation Inspector
-- Permanent **`#/settings` → Motion & Animation** section reusing the real `usePetTransition` + `PetMediaCrossfade` codepath:
+- Collapsible **`#/settings` → Hotkeys & Advanced → Theme Developer Tools** panel reusing the real `usePetTransition` + `PetMediaCrossfade` codepath:
   - Interactive stage with **checkerboard / white** backgrounds and toggles for **foot-anchor crosshair `(50%, 92%)`**, **live bounding box**, and **`idle` onion-skin overlay**.
   - **Dual modes**: state-switching (10 `visualState` buttons with `E`/`X` badges + 4 scripted scenarios) and single-clip inspector (all `loop`/`enter`/`exit` clips, `0.25x`/`0.5x`/`1x` speed, `±1 frame` step at 24fps, timeline scrubber).
   - **Preview-only tuning bar** (`blendMs` 0–200ms, `staggered` vs `linear` dissolve — never modifies `settings.json`).
@@ -68,14 +68,14 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
   - **CLI audit tool**: `node scripts/audit-transitions.mjs` uses `ffmpeg` (`libvpx-vp9` RGBA) for exact first/last frame alignment fix lists plus headless Edge CDP transparent screencast verification.
 
 #### 🎧 Ambient Mixer, Focus Tags & Gentle Focus Guard
-- **Focus Tags & Notes**: Manage tags, quick-switch from the pet's floating pill, attach optional focus notes (auto-archived on finish, hover read-only preview card on the pet capsule, inline editing in Stats), plus **manual record backfill** and **2-step inline delete**.
-- **Zero-dependency 5-track Web Audio Ambient Mixer**: Procedural Rain, Fireplace, Forest Wind, Café Ambience, and Soft Pink Noise with 3 scene presets, auto fade-in on focus and fade-out on break/pause, hosted by the pet window.
+- **Focus Tags & Notes**: Manage the reusable tag library in Settings, quick-switch tags from the pet's floating pill, and write optional focus notes in a native focusable flyout (`/#/note`, auto-archived on finish, hover read-only preview card on the pet capsule, inline editing in Stats), plus **manual record backfill** and **2-step inline delete**.
+- **Zero-dependency 5-track Web Audio Ambient Mixer**: Procedural Rain, Fireplace, Forest Wind, Café Ambience, and Soft Pink Noise with 3 scene presets (collapsible 5-track fine-tuning under Sound & Focus Guard), auto fade-in on focus and fade-out on break/pause, hosted by the pet window.
 - **Bond Lv.1–5, Streak & Time-of-Day Dialogues**: Derived from local history, unlocking morning/afternoon/evening/late-night greetings, bond-level lines, and gentle break wellness reminders (20-20-20 eye rest, water, stretch).
 - **Gentle Focus Guard** (`internal/guard`): Zero-CGO Windows foreground window check (**off by default**, strictly in-memory, never persisted or uploaded). Includes grace/cooldown timers, "skip this round" exemption, and a live open-window picker.
 
 #### 🖥️ Frameless Pet, Unified Settings & Stats
 - **Pet Window (`#/pet`)**: Transparent always-on-top overlay, foot-anchor switching, drag/poke physics, wheel scaling (`0.6x–1.8x` with `Ctrl + Wheel` default), **opacity slider (`60%–100%`)**, one-click **reset position** (tray, right-click menu, Settings), mini capsule mode, lock, click-through, and dynamic DIP input-region sync.
-- **Settings & Stats Window (`#/settings`)**: Custom frameless titlebar with light/dark/system sync, theme card picker, Snackbar feedback, **portable JSON backup & restore** (merge/replace, ≤ 32 MB validation), daily goal ring, 7-day bar chart, **weekly WoW review** (Mon–Sun with full notes), **90-day heatmap**, tag-linked record filtering, **Markdown daily/weekly report copy**, and **UTF-8 BOM CSV** export.
+- **Settings & Stats Window (`#/settings`)**: Streamlined into 4 clear sections (*Focus Rhythm*, *Sound & Focus Guard*, *Appearance & Pet*, *Hotkeys & Advanced*) with custom frameless titlebar, light/dark/system sync, theme card picker, default value hints & reset actions, Snackbar feedback, isolated **Maintenance & Danger Zone** (2-step confirmation for full reset and overwrite restore), **portable JSON backup & restore** (merge/replace, ≤ 32 MB validation), daily goal ring, 7-day bar chart, **weekly WoW review** (Mon–Sun with full notes), **90-day heatmap**, tag-linked record filtering, **Markdown daily/weekly report copy**, and **UTF-8 BOM CSV** export.
 - **Built-in Synthetic Sounds** (`internal/audio`): Pure Go synthesized `start` / `break` / `complete` WAV chimes used automatically when a theme omits custom sounds.
 
 ---
@@ -136,7 +136,7 @@ Open `/#/pet` or `/#/settings` in a browser to preview the UI without the native
 
 ## Theme Packs & `transitions` Schema
 
-Click **Import `.zip`** in Settings → Appearance & Themes to validate and extract custom theme packs into `%APPDATA%\Maidoro\themes\` (protected against Zip Slip path traversal, 256 MiB cap). Supported zip layouts: root `theme.json`, `<theme-id>/theme.json`, or `themes/<theme-id>/theme.json`.
+Click **Import `.zip`** in Settings → Appearance & Pet to validate and extract custom theme packs into `%APPDATA%\Maidoro\themes\` (protected against Zip Slip path traversal, 256 MiB cap). Supported zip layouts: root `theme.json`, `<theme-id>/theme.json`, or `themes/<theme-id>/theme.json`.
 
 ```text
 my-theme/
