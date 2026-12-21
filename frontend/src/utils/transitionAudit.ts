@@ -90,6 +90,7 @@ export interface RuntimeProbeSummary {
   maxFootJumpPx: number;
   maxFootJumpAt: number | null;
   maxSpliceLagMs: number;
+  rewindCount?: number;
   swaps: RuntimeSwapRecord[];
   samples: RuntimeFrameSample[];
   grade: AuditGrade;
@@ -492,6 +493,8 @@ export function createRuntimeProbe(
   let maxFootJumpPx = 0;
   let maxFootJumpAt: number | null = null;
   let maxSpliceLagMs = 0;
+  let rewindCount = 0;
+  const maxVideoTimeByEl = new WeakMap<HTMLVideoElement, number>();
 
   let stopped = false;
   let rafId: number | null = null;
@@ -531,6 +534,19 @@ export function createRuntimeProbe(
       const zRaw = Number.parseInt(slotStyle.zIndex, 10);
       const zIndex = Number.isFinite(zRaw) ? zRaw : 0;
       const src = media.currentSrc || media.getAttribute("src") || "";
+
+      // Regression guard: non-looping videos (enter/exit/one-shot clips) must never rewind
+      // back to frame 0 while still visible (e.g. calling play() on an ended video).
+      if (media instanceof HTMLVideoElement && !media.loop && opacity > 0.05) {
+        const ct = media.currentTime;
+        const prevMax = maxVideoTimeByEl.get(media) ?? -1;
+        if (prevMax > 0.25 && ct < prevMax - 0.15) {
+          rewindCount++;
+        }
+        if (ct > prevMax) {
+          maxVideoTimeByEl.set(media, ct);
+        }
+      }
 
       layers.push({ media, src, opacity, zIndex, domOrder });
     });
@@ -695,7 +711,7 @@ export function createRuntimeProbe(
       const finalMaxJump = Math.round(maxFootJumpPx * 10) / 10;
 
       let grade: AuditGrade = "ok";
-      if (blankFrames > 0 || finalMinAlpha < 0.9) {
+      if (blankFrames > 0 || rewindCount > 0 || finalMinAlpha < 0.9) {
         grade = "fail";
       } else if (finalMinAlpha < 0.95 || finalMaxJump > 16) {
         grade = "warn";
@@ -713,6 +729,7 @@ export function createRuntimeProbe(
         maxFootJumpPx: finalMaxJump,
         maxFootJumpAt,
         maxSpliceLagMs,
+        rewindCount,
         swaps,
         samples: keepSamples ? samples : [],
         grade,

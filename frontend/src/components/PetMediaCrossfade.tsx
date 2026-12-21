@@ -94,6 +94,7 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
     debugRef.current = debug;
     const pausedRef = useRef(paused);
     pausedRef.current = paused;
+    const wasPausedRef = useRef(paused);
 
     const phase1TimerRef = useRef<number | null>(null);
     const commitTimerRef = useRef<number | null>(null);
@@ -540,8 +541,14 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
       setSlots(nextSlots);
     }, [nextSrc, activeIdx, dissolve.stage]);
 
-    // Pause/resume mounted slot <video> decoding when host window is hidden
+    // Pause mounted slot <video> decoding when host window is hidden, and resume non-ended
+    // videos only when returning from hidden -> visible (never call play() on ended one-shot
+    // transition clips, which would rewind them to frame 0 per HTMLMediaElement spec).
     useEffect(() => {
+      const wasPaused = wasPausedRef.current;
+      wasPausedRef.current = paused;
+      if (!paused && !wasPaused) return;
+
       ([0, 1] as const).forEach((idx) => {
         const video = videoElsRef.current[idx];
         const slot = slots[idx];
@@ -550,7 +557,7 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
           if (!video.paused) {
             video.pause();
           }
-        } else if (!slot.prewarm && video.paused) {
+        } else if (!slot.prewarm && video.paused && !video.ended) {
           void video.play().catch(() => {});
         }
       });
@@ -643,7 +650,7 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
             onCanPlay={(e) => {
               if (slot.prewarm || pausedRef.current) return;
               const video = e.currentTarget;
-              if (video.paused) {
+              if (video.paused && !video.ended) {
                 void video.play().catch(() => {});
               }
               if (isIncomingLayer && video.readyState >= 2 && !video.paused) {

@@ -1140,7 +1140,7 @@ async function runCompositedAudit(baseUrl, themesPayload, opts) {
       );
       if (res.modelReport?.summary) {
         console.log(
-          `  -> model:      frames=${res.modelReport.summary.totalFrames}, minCoreAlpha=${res.modelReport.summary.minCoreAlpha}, blank=${res.modelReport.summary.blankFrames}, maxJump=${res.modelReport.summary.maxFootJumpPx}px, maxLag=${res.modelReport.summary.maxSpliceLagMs}ms`,
+          `  -> model:      frames=${res.modelReport.summary.totalFrames}, minCoreAlpha=${res.modelReport.summary.minCoreAlpha}, blank=${res.modelReport.summary.blankFrames}, rewinds=${res.modelReport.summary.rewindCount ?? 0}, maxJump=${res.modelReport.summary.maxFootJumpPx}px, maxLag=${res.modelReport.summary.maxSpliceLagMs}ms`,
         );
       } else {
         console.log(`  -> model:      (no MotionDebugReport received within timeout)`);
@@ -1245,6 +1245,9 @@ async function main() {
         }
         if (run.composited.totalFrames === 0) {
           failures.push(`${run.scenarioId} composited totalFrames=0`);
+        }
+        if ((run.modelReport?.summary?.rewindCount ?? 0) > 0) {
+          failures.push(`${run.scenarioId} model rewindCount=${run.modelReport.summary.rewindCount}`);
         }
       }
     }
