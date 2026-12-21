@@ -2586,65 +2586,77 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         <div className="settings-scroll">
           <main className="settings-content">
           <>
-            {/* Companion Bond & Streak Hero Card */}
+            {/* Companion Bond & Streak Card */}
             <section className="settings-card bond-card">
-              <div className="bond-grid">
-                <div className="bond-main">
-                  <div className="bond-title-row">
-                    <span className="bond-level-badge tabular-nums">Lv.{bond.level}</span>
-                    <div className="bond-title-text">
-                      <span className="bond-name">{bond.title}</span>
-                      <span className="bond-sub">
-                        累计专注 {formatDurationZh(bond.totalFocusSec)} · 共 {bond.totalRounds} 轮
-                      </span>
-                    </div>
+              <div className="bond-top">
+                <div className="bond-identity">
+                  <div className="bond-heading-row">
+                    <span className="bond-name">{bond.title}</span>
+                    <span className="bond-level-tag tabular-nums">Lv.{bond.level}</span>
                   </div>
-
-                  <div className="bond-progress-block">
-                    <div className="bond-progress-meta tabular-nums">
-                      <span>羁绊值 {bond.points}</span>
-                      <span>
-                        {isMaxBond
-                          ? "已达满级 · 全部专属台词已解锁"
-                          : `距离 Lv.${bond.level + 1} 还差 ${Math.max(0, bond.nextLevelPts - bond.points)} 点`}
-                      </span>
-                    </div>
-                    <div className="bond-progress-track">
-                      <div className="bond-progress-fill" style={{ width: `${bondProgressPct}%` }} />
-                    </div>
-                  </div>
+                  <span className="bond-sub tabular-nums">
+                    累计专注 {formatDurationZh(bond.totalFocusSec)} · 共 {bond.totalRounds} 轮
+                  </span>
                 </div>
 
-                <div className="bond-streak-box">
+                <div className="bond-streak">
                   <div className="bond-streak-top">
                     <span className="bond-streak-label">连续专注</span>
-                    <span className={`badge ${bond.activeToday ? "badge-done" : "badge-incomplete"}`}>
+                    <span className={`bond-checkin${bond.activeToday ? " is-done" : ""}`}>
+                      <span className="bond-checkin-dot" aria-hidden="true" />
                       {bond.activeToday ? "今日已打卡" : "今日待打卡"}
                     </span>
                   </div>
-                  <div className="bond-streak-val tabular-nums">
-                    {bond.currentStreak}
-                    <span className="bond-streak-unit">天</span>
+                  <div className="bond-streak-row tabular-nums">
+                    <div className="bond-streak-val">
+                      {bond.currentStreak}
+                      <span className="bond-streak-unit">天</span>
+                    </div>
+                    <span className="bond-streak-best">最长 {bond.longestStreak} 天</span>
                   </div>
-                  <span className="bond-streak-best tabular-nums">
-                    历史最长 {bond.longestStreak} 天
-                  </span>
                 </div>
               </div>
 
-              <div className="bond-unlocks">
-                <span className="bond-unlock-pill is-unlocked">全时段问候（早/午/晚/深夜）</span>
-                {[2, 3, 4, 5].map((lv) => {
-                  const unlocked = bond.level >= lv;
-                  return (
-                    <span
-                      key={lv}
-                      className={`bond-unlock-pill${unlocked ? " is-unlocked" : ""}`}
-                    >
-                      {unlocked ? `Lv.${lv} 彩蛋台词` : `Lv.${lv} 未解锁`}
-                    </span>
-                  );
-                })}
+              <div className="bond-progress-block">
+                <div className="bond-progress-meta tabular-nums">
+                  <span className="bond-points">
+                    羁绊值 <strong>{bond.points}</strong>
+                    {!isMaxBond && <span className="bond-points-target"> / {bond.nextLevelPts}</span>}
+                  </span>
+                  <span className="bond-next-hint">
+                    {isMaxBond
+                      ? "已达满级 · 全部专属台词已解锁"
+                      : `距离 Lv.${bond.level + 1} 还差 ${Math.max(0, bond.nextLevelPts - bond.points)} 点`}
+                  </span>
+                </div>
+                <div className="bond-progress-track">
+                  <div className="bond-progress-fill" style={{ width: `${bondProgressPct}%` }} />
+                </div>
+
+                <div className="bond-milestones" role="list" aria-label="羁绊等级解锁进度">
+                  {[
+                    { lv: 1, label: "全时段问候" },
+                    { lv: 2, label: "彩蛋台词" },
+                    { lv: 3, label: "彩蛋台词" },
+                    { lv: 4, label: "彩蛋台词" },
+                    { lv: 5, label: "专属台词" },
+                  ].map(({ lv, label }) => {
+                    const unlocked = bond.level >= lv;
+                    const isCurrent = bond.level === lv;
+                    return (
+                      <span
+                        key={lv}
+                        role="listitem"
+                        className={`bond-milestone${unlocked ? " is-unlocked" : ""}${isCurrent ? " is-current" : ""}`}
+                        title={unlocked ? `Lv.${lv} 已解锁：${label}` : `达到 Lv.${lv} 解锁：${label}`}
+                      >
+                        <span className="bond-milestone-dot" aria-hidden="true" />
+                        <span className="bond-milestone-lv tabular-nums">Lv.{lv}</span>
+                        <span className="bond-milestone-label">{label}</span>
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
             </section>
 
