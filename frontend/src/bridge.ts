@@ -1099,6 +1099,14 @@ export function OpenSettings(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("OpenSettings") : mockBackend.openSettings();
 }
 
+export function OpenNoteFlyout(anchor: InputRect): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("OpenNoteFlyout", anchor) : Promise.resolve();
+}
+
+export function CloseNoteFlyout(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("CloseNoteFlyout") : Promise.resolve();
+}
+
 export function SettingsMinimize(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("SettingsMinimize") : Promise.resolve();
 }
@@ -1287,6 +1295,8 @@ export const bridge = {
   ToggleClickThrough,
   ResetPetPosition,
   OpenSettings,
+  OpenNoteFlyout,
+  CloseNoteFlyout,
   SettingsMinimize,
   SettingsToggleMaximize,
   SettingsClose,

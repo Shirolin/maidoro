@@ -654,6 +654,158 @@
   color: rgba(38, 48, 86, 0.62);
 }
 
+.pet-popover-note-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  border: 1px dashed rgba(38, 48, 86, 0.16);
+  background: rgba(247, 238, 242, 0.52);
+  color: rgba(38, 48, 86, 0.66);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.pet-popover-note-btn:hover {
+  border-color: var(--pet-primary);
+  background: rgba(242, 123, 155, 0.1);
+  color: var(--pet-secondary);
+}
+
+.pet-popover-note-btn.has-note {
+  border-style: solid;
+  border-color: rgba(242, 123, 155, 0.34);
+  background: rgba(242, 123, 155, 0.1);
+  color: var(--pet-secondary);
+  font-weight: 600;
+}
+
+.pet-popover-note-icon {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--pet-primary);
+}
+
+.pet-popover-note-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Native Focusable Note Flyout (/#/note) */
+.note-flyout-shell {
+  width: 100vw;
+  height: 100vh;
+  padding: 4px;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  background: transparent;
+  --nf-bg: #ffffff;
+  --nf-subtle: #f7eef2;
+  --nf-text: #263056;
+  --nf-muted: #7a83a2;
+  --nf-border: rgba(38, 48, 86, 0.12);
+}
+
+.note-flyout-shell[data-appearance="dark"] {
+  --nf-bg: #1c2237;
+  --nf-subtle: #252d47;
+  --nf-text: #f2f4fb;
+  --nf-muted: #9aa4c2;
+  --nf-border: rgba(255, 255, 255, 0.12);
+}
+
+.note-flyout-card {
+  width: 100%;
+  height: 100%;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--nf-bg);
+  border: 1.5px solid var(--pet-bubble-border, var(--nf-border));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.note-flyout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.note-flyout-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--nf-text);
+}
+
+.note-flyout-count {
+  font-size: 10.5px;
+  color: var(--nf-muted);
+}
+
+.note-flyout-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.note-flyout-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--nf-border);
+  background: var(--nf-subtle);
+  color: var(--nf-text);
+  font-size: 12px;
+  outline: none;
+  transition: border-color 140ms ease;
+}
+
+.note-flyout-input:focus {
+  border-color: var(--pet-primary, #f27b9b);
+}
+
+.note-flyout-btn {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--nf-border);
+  background: var(--nf-subtle);
+  color: var(--nf-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.note-flyout-btn:hover {
+  border-color: var(--pet-primary, #f27b9b);
+}
+
+.note-flyout-btn.is-primary {
+  border-color: var(--pet-primary, #f27b9b);
+  background: var(--pet-primary, #f27b9b);
+  color: #ffffff;
+}
+
+.note-flyout-hint {
+  font-size: 10.5px;
+  color: var(--nf-muted);
+}
+
 .pet-capsule {
   display: flex;
   align-items: center;

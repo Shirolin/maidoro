@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   MotionDebugReport,
   MoveWindowBy,
+  OpenNoteFlyout,
   OpenSettings,
   Poke,
   SetInputRegions,
@@ -192,6 +193,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const actionWrapRef = useRef<HTMLDivElement | null>(null);
   const mediaStackRef = useRef<HTMLDivElement | null>(null);
   const shadowRef = useRef<HTMLDivElement | null>(null);
+  const capsuleRef = useRef<HTMLDivElement | null>(null);
 
   // Live rehearsal session driven by Settings -> Motion Debug panel (zero overhead when null)
   const [rehearsal, setRehearsal] = useState<{
@@ -351,6 +353,20 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const handleSwitchMode = useCallback((mode: "countdown" | "stopwatch") => {
     setTagPickerOpen(false);
     void UpdateSettings({ timerMode: mode }).catch(() => {});
+  }, []);
+
+  const handleOpenNoteFlyout = useCallback(() => {
+    setTagPickerOpen(false);
+    const rect = capsuleRef.current?.getBoundingClientRect();
+    const anchor: InputRect = rect
+      ? {
+          x: Math.round(rect.left),
+          y: Math.round(rect.top),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        }
+      : { x: 40, y: 180, width: 160, height: 46 };
+    void OpenNoteFlyout(anchor).catch(() => {});
   }, []);
 
   const visualState: PetVisualState = useMemo(() => {
@@ -1715,6 +1731,17 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                       管理…
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    className={`pet-popover-note-btn${activeNote ? " has-note" : ""}`}
+                    title={activeNote ? `编辑本轮小记：${activeNote}` : "写一句本轮专注小记"}
+                    onClick={handleOpenNoteFlyout}
+                  >
+                    <span className="pet-popover-note-icon" aria-hidden="true">✎</span>
+                    <span className="pet-popover-note-text">
+                      {activeNote || "写一句本轮专注小记…"}
+                    </span>
+                  </button>
                 </div>
               )}
 
@@ -1726,6 +1753,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
               )}
 
               <div
+                ref={capsuleRef}
                 className={`pet-capsule${capsuleMoodClass}`}
                 data-input-region="true"
                 onMouseEnter={() => setCapsuleHovered(true)}

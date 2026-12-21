@@ -142,6 +142,7 @@ type Controller struct {
 
 	petWin      *mygo.Window
 	settingsWin *mygo.Window
+	noteFlyout  *mygo.Window
 
 	tray            *mygo.Tray
 	trayToggleItem  *mygo.MenuItem
@@ -887,7 +888,11 @@ func (c *Controller) togglePetVisibility() {
 		win.Hide()
 		c.mu.Lock()
 		c.petVisible = false
+		nf := c.noteFlyout
 		c.mu.Unlock()
+		if nf != nil && !nf.IsDestroyed() {
+			nf.Hide()
+		}
 	} else {
 		win.Show()
 		c.mu.Lock()
@@ -1026,6 +1031,71 @@ func (c *Controller) openSettings() {
 	c.mu.Lock()
 	c.settingsWin = win
 	c.mu.Unlock()
+}
+
+func (c *Controller) openNoteFlyout(anchor InputRect) {
+	c.mu.Lock()
+	petWin := c.petWin
+	win := c.noteFlyout
+	c.mu.Unlock()
+
+	if petWin == nil || petWin.IsDestroyed() {
+		return
+	}
+
+	rect := mygo.Rectangle{
+		X:      int(math.Floor(anchor.X)),
+		Y:      int(math.Floor(anchor.Y)),
+		Width:  max(1, int(math.Ceil(anchor.Width))),
+		Height: max(1, int(math.Ceil(anchor.Height))),
+	}
+
+	if win != nil && !win.IsDestroyed() {
+		win.SetAnchor(rect)
+		win.Show()
+		win.Focus()
+		c.broadcast(nil, nil)
+		return
+	}
+
+	win = mygo.NewFlyout(mygo.FlyoutOptions{
+		Parent:       petWin,
+		Anchor:       rect,
+		Placement:    mygo.PlacementTop,
+		Gap:          8,
+		Width:        276,
+		Height:       108,
+		Focusable:    true,
+		Shadow:       true,
+		Hidden:       true,
+		CornerRadius: 14,
+		URL:          "/#/note",
+	})
+
+	win.OnReadyToShow(func() {
+		win.Show()
+		win.Focus()
+		c.broadcast(nil, nil)
+	})
+	win.OnClose(func(e *mygo.CloseEvent) {
+		if !e.Quitting {
+			e.PreventDefault()
+			win.Hide()
+		}
+	})
+
+	c.mu.Lock()
+	c.noteFlyout = win
+	c.mu.Unlock()
+}
+
+func (c *Controller) closeNoteFlyout() {
+	c.mu.Lock()
+	win := c.noteFlyout
+	c.mu.Unlock()
+	if win != nil && !win.IsDestroyed() {
+		win.Hide()
+	}
 }
 
 func (c *Controller) scheduleWindowStateSave() {
@@ -1459,6 +1529,14 @@ func (a *AppRPC) ResetPetPosition() {
 
 func (a *AppRPC) OpenSettings() {
 	a.c.openSettings()
+}
+
+func (a *AppRPC) OpenNoteFlyout(anchor InputRect) {
+	a.c.openNoteFlyout(anchor)
+}
+
+func (a *AppRPC) CloseNoteFlyout() {
+	a.c.closeNoteFlyout()
 }
 
 func (a *AppRPC) SettingsMinimize() {
