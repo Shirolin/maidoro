@@ -4,12 +4,13 @@ import (
 	"archive/zip"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"maidoro/internal/i18n"
 )
 
 const maxImportTotalBytes = 256 << 20 // 256 MiB safety cap
@@ -27,23 +28,28 @@ type zipThemeRoot struct {
 //  2. <id>/theme.json
 //  3. themes/<id>/theme.json
 func (m *Manager) ImportThemeZip(zipPath string) ([]string, error) {
+	return m.ImportThemeZipLocalized(zipPath, i18n.ZhCN)
+}
+
+// ImportThemeZipLocalized extracts theme packs and returns localized error messages.
+func (m *Manager) ImportThemeZipLocalized(zipPath, locale string) ([]string, error) {
 	if m.userThemesDir == "" {
-		return nil, errors.New("未配置用户主题目录")
+		return nil, errors.New(i18n.T(locale, "theme.err.noUserDir"))
 	}
 	if err := os.MkdirAll(m.userThemesDir, 0o755); err != nil {
-		return nil, fmt.Errorf("创建用户主题目录失败：%w", err)
+		return nil, errors.New(i18n.T(locale, "theme.err.mkdirUserDir", err))
 	}
 
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return nil, fmt.Errorf("无法打开主题压缩包：%w", err)
+		return nil, errors.New(i18n.T(locale, "theme.err.openZip", err))
 	}
 	defer zr.Close()
 
 	// Pass 1: validate every entry against Zip Slip and discover theme roots.
 	rootsByPrefix := make(map[string]zipThemeRoot)
 	for _, f := range zr.File {
-		norm, skip, err := normalizeZipEntry(f.Name)
+		norm, skip, err := normalizeZipEntry(f.Name, locale)
 		if err != nil {
 			return nil, err
 		}
@@ -59,11 +65,11 @@ func (m *Manager) ImportThemeZip(zipPath string) ([]string, error) {
 		// Validate theme.json is valid JSON.
 		raw, err := readZipEntryBytes(f, 4<<20)
 		if err != nil {
-			return nil, fmt.Errorf("读取 %s 失败：%w", norm, err)
+			return nil, errors.New(i18n.T(locale, "theme.err.readEntry", norm, err))
 		}
 		var parsed rawManifest
 		if err := json.Unmarshal(raw, &parsed); err != nil {
-			return nil, fmt.Errorf("%s 的 JSON 格式无效：%w", norm, err)
+			return nil, errors.New(i18n.T(locale, "theme.err.invalidJSON", norm, err))
 		}
 
 		var prefix, tid string
@@ -94,13 +100,13 @@ func (m *Manager) ImportThemeZip(zipPath string) ([]string, error) {
 
 		tid = sanitizeThemeID(tid)
 		if tid == "" {
-			return nil, fmt.Errorf("无法从 %q 生成有效的主题 ID", norm)
+			return nil, errors.New(i18n.T(locale, "theme.err.invalidID", norm))
 		}
 		rootsByPrefix[prefix] = zipThemeRoot{prefix: prefix, themeID: tid}
 	}
 
 	if len(rootsByPrefix) == 0 {
-		return nil, errors.New("压缩包中未找到有效的 theme.json")
+		return nil, errors.New(i18n.T(locale, "theme.err.noManifest"))
 	}
 
 	roots := make([]zipThemeRoot, 0, len(rootsByPrefix))
@@ -113,7 +119,7 @@ func (m *Manager) ImportThemeZip(zipPath string) ([]string, error) {
 
 	absUserDir, err := filepath.Abs(m.userThemesDir)
 	if err != nil {
-		return nil, fmt.Errorf("解析用户主题目录失败：%w", err)
+		return nil, errors.New(i18n.T(locale, "theme.err.resolveUserDir", err))
 	}
 
 	// Pass 2: extract files belonging to each discovered theme root.
@@ -121,14 +127,14 @@ func (m *Manager) ImportThemeZip(zipPath string) ([]string, error) {
 	for _, root := range roots {
 		targetRoot := filepath.Join(absUserDir, root.themeID)
 		if !isSubPath(absUserDir, targetRoot) {
-			return nil, fmt.Errorf("检测到不安全的主题目标路径：%q", root.themeID)
+			return nil, errors.New(i18n.T(locale, "theme.err.unsafeTarget", root.themeID))
 		}
 		if err := os.MkdirAll(targetRoot, 0o755); err != nil {
-			return nil, fmt.Errorf("创建主题目录 %q 失败：%w", targetRoot, err)
+			return nil, errors.New(i18n.T(locale, "theme.err.mkdirTheme", targetRoot, err))
 		}
 
 		for _, f := range zr.File {
-			norm, skip, err := normalizeZipEntry(f.Name)
+			norm, skip, err := normalizeZipEntry(f.Name, locale)
 			if err != nil {
 				return nil, err
 			}
@@ -151,14 +157,14 @@ func (m *Manager) ImportThemeZip(zipPath string) ([]string, error) {
 
 			destPath := filepath.Join(targetRoot, filepath.FromSlash(rel))
 			if !isSubPath(targetRoot, destPath) {
-				return nil, fmt.Errorf("压缩包包含不安全的路径：%q", f.Name)
+				return nil, errors.New(i18n.T(locale, "theme.err.unsafeEntry", f.Name))
 			}
 
 			if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
-				return nil, fmt.Errorf("创建目录失败：%w", err)
+				return nil, errors.New(i18n.T(locale, "theme.err.mkdirDest", err))
 			}
 
-			n, err := extractZipFile(f, destPath, maxImportTotalBytes-totalWritten)
+			n, err := extractZipFile(f, destPath, maxImportTotalBytes-totalWritten, locale)
 			if err != nil {
 				return nil, err
 			}
@@ -175,14 +181,14 @@ func (m *Manager) ImportThemeZip(zipPath string) ([]string, error) {
 	return importedIDs, nil
 }
 
-func normalizeZipEntry(raw string) (norm string, skip bool, err error) {
+func normalizeZipEntry(raw, locale string) (norm string, skip bool, err error) {
 	s := strings.ReplaceAll(raw, "\\", "/")
 	if strings.HasPrefix(s, "/") || (len(s) >= 2 && s[1] == ':') {
-		return "", false, fmt.Errorf("压缩包包含不安全的绝对路径：%q", raw)
+		return "", false, errors.New(i18n.T(locale, "theme.err.absPath", raw))
 	}
 	for _, seg := range strings.Split(s, "/") {
 		if seg == ".." {
-			return "", false, fmt.Errorf("压缩包包含不安全的跨目录路径：%q", raw)
+			return "", false, errors.New(i18n.T(locale, "theme.err.traversal", raw))
 		}
 	}
 	s = strings.Trim(s, "/")
@@ -231,28 +237,28 @@ func readZipEntryBytes(f *zip.File, limit int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(rc, limit))
 }
 
-func extractZipFile(f *zip.File, destPath string, remaining int64) (int64, error) {
+func extractZipFile(f *zip.File, destPath string, remaining int64, locale string) (int64, error) {
 	if remaining <= 0 {
-		return 0, errors.New("主题压缩包解压后体积超出上限（256 MB）")
+		return 0, errors.New(i18n.T(locale, "theme.err.sizeLimit"))
 	}
 	rc, err := f.Open()
 	if err != nil {
-		return 0, fmt.Errorf("读取压缩包条目 %q 失败：%w", f.Name, err)
+		return 0, errors.New(i18n.T(locale, "theme.err.openEntry", f.Name, err))
 	}
 	defer rc.Close()
 
 	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
-		return 0, fmt.Errorf("写入文件 %q 失败：%w", destPath, err)
+		return 0, errors.New(i18n.T(locale, "theme.err.writeFile", destPath, err))
 	}
 	defer out.Close()
 
 	n, err := io.Copy(out, io.LimitReader(rc, remaining+1))
 	if err != nil {
-		return n, fmt.Errorf("解压文件 %q 失败：%w", f.Name, err)
+		return n, errors.New(i18n.T(locale, "theme.err.extractFile", f.Name, err))
 	}
 	if n > remaining {
-		return n, errors.New("主题压缩包解压后体积超出上限（256 MB）")
+		return n, errors.New(i18n.T(locale, "theme.err.sizeLimit"))
 	}
 	return n, nil
 }

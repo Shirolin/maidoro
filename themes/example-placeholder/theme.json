@@ -1,6 +1,13 @@
 {
   "id": "example-placeholder",
   "name": "几何占位示例（验收用）",
+  "nameI18n": {
+    "en": "Geometric Placeholder (Demo)",
+    "zh-CN": "几何占位示例（验收用）",
+    "zh-TW": "幾何佔位範例（驗收用）",
+    "ja": "ジオメトリ・プレースホルダー（検証用）",
+    "ko": "기하학 플레이스홀더 (검증용)"
+  },
   "author": "Maidoro",
   "version": "1.0.0",
   "colors": {

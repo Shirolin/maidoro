@@ -1,8 +1,22 @@
 {
   "name": "Pink Casual（日常装）",
+  "nameI18n": {
+    "en": "Pink Casual",
+    "zh-CN": "Pink Casual（日常装）",
+    "zh-TW": "Pink Casual（日常裝）",
+    "ja": "Pink Casual（普段着）",
+    "ko": "Pink Casual (일상복)"
+  },
   "author": "希落凛",
   "version": "0.3.3",
   "description": "轻盈舒适的日常便服主题：藏青卫衣搭米色针织衫，风格更轻松自在",
+  "descriptionI18n": {
+    "en": "Breezy everyday outfit theme: navy hoodie over a cream knit sweater with a relaxed, laid-back vibe.",
+    "zh-CN": "轻盈舒适的日常便服主题：藏青卫衣搭米色针织衫，风格更轻松自在",
+    "zh-TW": "輕盈舒適的日常便服主題：藏青帽 T 搭米色針織衫，風格更輕鬆自在",
+    "ja": "軽やかで心地よい普段着テーマ：ネイビーのパーカーにベージュニットを合わせたリラックススタイル。",
+    "ko": "가볍고 편안한 일상복 테마: 네이비 후드와 베이지 니트 조합의 여유롭고 친근한 분위기예요."
+  },
   "vfxEnabled": true,
   "colors": {
     "primary": "#F27B9B",

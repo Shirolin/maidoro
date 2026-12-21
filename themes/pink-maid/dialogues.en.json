@@ -1,0 +1,110 @@
+{
+  "start": [
+    "Master, I'll stay right here with you for this focus round.",
+    "The timer has started—I'll quietly watch over you from the corner of your desk.",
+    "I'll keep the hot tea warm while you focus, Master.",
+    "Ready? Let's take this round smoothly together."
+  ],
+  "halfway": [
+    "Halfway there! Your pace is super steady, Master.",
+    "Let me top up your warm tea—keep up the great momentum!",
+    "Already halfway through. Just stay in this lovely flow~",
+    "I took a quick peek—nothing beats seeing you so focused, Master."
+  ],
+  "focusEnd": [
+    "Almost at the finish line—just a little longer!",
+    "Final minute! Let's wrap this round up cleanly!",
+    "Break time is right around the corner—one last gentle sprint~",
+    "Tea and snacks are nearly ready, just a moment more of focus."
+  ],
+  "break": [
+    "Time's up! Stand up and stretch while I pour you some tea.",
+    "Break time! Let your eyes take a little holiday too.",
+    "Great work, Master. Lean back and catch your breath for a bit.",
+    "You did wonderfully this round—relax peacefully for a few minutes~"
+  ],
+  "longBreak": [
+    "Long break time! Unwind completely—I'll daydream right alongside you.",
+    "You've worked hard across multiple rounds. Grab some warm water and walk around!",
+    "A well-earned long break. Step away from the screen—I'll watch the clock for you.",
+    "You've earned a rest, Master. Feel free to close your eyes for a few minutes."
+  ],
+  "breakEnd": [
+    "Break's over! We can continue whenever you're ready.",
+    "Fully recharged! I'm right by your side for the next round, Master.",
+    "Tea time is up—let's gently ease back into our rhythm.",
+    "Feeling refreshed? Just click when you're ready to go~"
+  ],
+  "complete": [
+    "Round complete! You did amazing today, Master.",
+    "Well done! Today's progress just took another steady step forward.",
+    "Ding-dong~ Another ripe tomato harvested for you, Master!",
+    "Mission accomplished! That focus deserves a round of applause."
+  ],
+  "paused": [
+    "Paused for now. Take care of what you need—I'll wait right here.",
+    "I've held the clock still for you, Master. No rush at all.",
+    "Paused—I'll sit neatly in the corner and guard your progress.",
+    "Take a quick breather; tap again whenever you're ready to resume."
+  ],
+  "poke": [
+    "Hey now! Master, please stay focused~",
+    "Even if you poke me, you still have to finish this round!",
+    "Kyaa, that tickles~ I'm seriously watching the timer for you!",
+    "Caught you sneaking a poke at your maid, Master~"
+  ],
+  "morning": [
+    "Good morning, Master! Let's start the first round while your mind is fresh.",
+    "Good morning~ Hot tea is steeped and ready. Let's begin today calmly.",
+    "A brand new day has begun—let me accompany you again today, Master."
+  ],
+  "afternoon": [
+    "Afternoons can get sleepy, so I'm right here to help cheer you on.",
+    "Before afternoon tea, let's clear one more focus round together~",
+    "It's okay if the afternoon pace slows down—steady steps still win."
+  ],
+  "evening": [
+    "It's evening already! You've worked hard today—I'll stay for the final stretch.",
+    "It's getting dark outside, Master. Remember to turn on a warm desk lamp.",
+    "The evening breeze is here—let's give this round a neat finish."
+  ],
+  "lateNight": [
+    "It's late at night now. Shall we wrap up this round and get some rest?",
+    "In the quiet of the night, let me stay softly by your side, Master.",
+    "No matter how busy you are, please take care of yourself and don't stay up too late."
+  ],
+  "bondLv2": [
+    "I feel like our rhythm is getting more and more in sync~",
+    "We're true partners now—today's focus is sure to go smoothly!",
+    "The moment you press Start, Master, I'm instantly full of energy."
+  ],
+  "bondLv3": [
+    "I've grown so fond of watching you concentrate from the desk corner.",
+    "Whenever you need tea or a pep talk, just call for me, Master.",
+    "Seeing your focus log grow thicker every day makes me so proud too."
+  ],
+  "bondLv4": [
+    "Before I knew it, we've shared so many focus rounds together—it makes me so happy.",
+    "No matter how tough the task, we can conquer it one round at a time!",
+    "I truly treasure my little spot here on your desktop, Master."
+  ],
+  "bondLv5": [
+    "Max bond reached! Whenever you need me, I'll always be here on your desk.",
+    "Being your most trusted focus partner is my greatest pride~",
+    "Through every bright morning and quiet midnight ahead, please keep me by your side."
+  ],
+  "distracted": [
+    "Caught you! Master, were you sneaking off for a little break?",
+    "Huh? The screen switched somewhere else—come back and focus with me~",
+    "I've been watching the timer! Just one quick glance and then back to work, okay?",
+    "Psst—gentle reminder that this focus round isn't over yet!",
+    "Your tea hasn't even cooled down yet—where did you wander off to, Master?"
+  ],
+  "wellness": [
+    "Break time~ Try the 20-20-20 rule and look into the distance for 20 seconds.",
+    "Great work, Master! Stand up and sip some warm water to stay hydrated.",
+    "Gently roll your neck and shoulders to melt away the stiffness~",
+    "Leave your chair, stretch out wide, and walk a few steps to refresh!",
+    "Close your eyes and take three deep breaths—I'll watch the break countdown."
+  ]
+}

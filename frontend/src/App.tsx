@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { GetBootstrap, onStateUpdate } from "./bridge";
+import React, { useEffect, useMemo, useState } from "react";
+import { GetBootstrap, onStateUpdate, onTimerTick } from "./bridge";
+import { I18nProvider, resolveLocale, translate } from "./i18n";
 import { NoteFlyoutPage } from "./pages/NoteFlyoutPage";
 import { PetPage } from "./pages/PetPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -24,13 +25,23 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
+  const locale = useMemo(
+    () => resolveLocale(state?.settings?.language, state?.effectiveLanguage),
+    [state?.settings?.language, state?.effectiveLanguage],
+  );
+
   useEffect(() => {
     const isTransparentRoute = route === "pet" || route === "note";
     document.documentElement.classList.toggle("route-pet", isTransparentRoute);
     document.body.classList.toggle("route-pet", isTransparentRoute);
+    document.documentElement.lang = locale;
     document.title =
-      route === "settings" ? "Maidoro 设置与统计" : route === "note" ? "Maidoro 专注小记" : "Maidoro";
-  }, [route]);
+      route === "settings"
+        ? translate(locale, "app.title.settings")
+        : route === "note"
+          ? translate(locale, "app.title.note")
+          : translate(locale, "app.title.pet");
+  }, [route, locale]);
 
   useEffect(() => {
     let active = true;
@@ -38,6 +49,11 @@ export const App: React.FC = () => {
     const unsubscribe = onStateUpdate((payload) => {
       if (!active || !payload) return;
       setState(payload);
+    });
+
+    const unsubscribeTick = onTimerTick((snapshot) => {
+      if (!active || !snapshot) return;
+      setState((prev) => (prev ? { ...prev, timer: snapshot } : prev));
     });
 
     void GetBootstrap()
@@ -53,6 +69,7 @@ export const App: React.FC = () => {
     return () => {
       active = false;
       unsubscribe();
+      unsubscribeTick();
     };
   }, []);
 
@@ -60,7 +77,15 @@ export const App: React.FC = () => {
     return null;
   }
 
-  if (route === "settings") return <SettingsPage state={state} />;
-  if (route === "note") return <NoteFlyoutPage state={state} />;
-  return <PetPage state={state} />;
+  return (
+    <I18nProvider locale={locale}>
+      {route === "settings" ? (
+        <SettingsPage state={state} />
+      ) : route === "note" ? (
+        <NoteFlyoutPage state={state} />
+      ) : (
+        <PetPage state={state} />
+      )}
+    </I18nProvider>
+  );
 };

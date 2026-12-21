@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MotionDebugCommand, onMotionReport } from "../bridge";
+import { useI18n, type Messages } from "../i18n";
 import type { PetVisualState, ThemeManifest } from "../types";
 import {
   MOTION_SCENARIOS,
@@ -44,18 +45,25 @@ interface ClipItem {
   durationMs?: number;
 }
 
-const ALL_STATES: Array<{ id: PetVisualState; label: string }> = [
-  { id: "idle", label: "待机" },
-  { id: "focus", label: "专注" },
-  { id: "focus-end", label: "临近结束" },
-  { id: "break", label: "短休" },
-  { id: "long-break", label: "长休" },
-  { id: "paused", label: "已暂停" },
-  { id: "celebrate", label: "庆祝" },
-  { id: "drag", label: "拖拽" },
-  { id: "poke", label: "戳一戳" },
-  { id: "mini", label: "迷你" },
+const ALL_STATES: Array<{ id: PetVisualState; labelKey: keyof Messages }> = [
+  { id: "idle", labelKey: "motion.state.idle" },
+  { id: "focus", labelKey: "motion.state.focus" },
+  { id: "focus-end", labelKey: "motion.state.focus-end" },
+  { id: "break", labelKey: "motion.state.break" },
+  { id: "long-break", labelKey: "motion.state.long-break" },
+  { id: "paused", labelKey: "motion.state.paused" },
+  { id: "celebrate", labelKey: "motion.state.celebrate" },
+  { id: "drag", labelKey: "motion.state.drag" },
+  { id: "poke", labelKey: "motion.state.poke" },
+  { id: "mini", labelKey: "motion.state.mini" },
 ];
+
+const SCENARIO_LABEL_KEYS: Record<MotionScenarioId, keyof Messages> = {
+  "full-cycle": "motion.scenario.full-cycle",
+  rapid: "motion.scenario.rapid",
+  "pause-resume": "motion.scenario.pause-resume",
+  "poke-mid": "motion.scenario.poke-mid",
+};
 
 const SCENARIO_ORDER: MotionScenarioId[] = [
   "full-cycle",
@@ -69,9 +77,9 @@ const FRAME_STEP_SEC = 1 / CLIP_FPS;
 const SPEED_OPTIONS = [0.25, 0.5, 1] as const;
 const PROBE_SAMPLE_SIZE = 160;
 
-function extractFileName(url: string): string {
+function extractFileName(url: string, inlineLabel: string): string {
   if (!url) return "—";
-  if (url.startsWith("data:")) return "(内联预览图)";
+  if (url.startsWith("data:")) return inlineLabel;
   const clean = url.split(/[?#]/)[0];
   const parts = clean.split("/");
   return decodeURIComponent(parts[parts.length - 1] || clean);
@@ -93,12 +101,6 @@ function parseAnchorPercent(anchorOrigin: string): { x: number; y: number } {
   };
 }
 
-function formatGradeLabel(grade: AuditGrade): string {
-  if (grade === "ok") return "通过";
-  if (grade === "warn") return "警告";
-  return "异常";
-}
-
 function formatSecondsCompact(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "0.00s";
   return `${sec.toFixed(2)}s`;
@@ -109,7 +111,7 @@ function computeScenarioTotalMs(scenarioId: MotionScenarioId): number {
   return def.steps.reduce((sum, step) => sum + step.delayMs, 0);
 }
 
-function collectThemeClips(theme: ThemeManifest, version: number): ClipItem[] {
+function collectThemeClips(theme: ThemeManifest, version: number, inlineLabel: string): ClipItem[] {
   const items: ClipItem[] = [];
   for (const { id: state } of ALL_STATES) {
     const media = resolveStateMedia(theme, state, version);
@@ -118,7 +120,7 @@ function collectThemeClips(theme: ThemeManifest, version: number): ClipItem[] {
         id: `${state}:loop`,
         state,
         kind: "loop",
-        file: extractFileName(media.url),
+        file: extractFileName(media.url, inlineLabel),
         url: media.url,
         isVideo: media.isVideo,
       });
@@ -129,7 +131,7 @@ function collectThemeClips(theme: ThemeManifest, version: number): ClipItem[] {
         id: `${state}:enter`,
         state,
         kind: "enter",
-        file: extractFileName(tr.enter.url),
+        file: extractFileName(tr.enter.url, inlineLabel),
         url: tr.enter.url,
         isVideo: tr.enter.isVideo,
         durationMs: tr.enter.durationMs,
@@ -140,7 +142,7 @@ function collectThemeClips(theme: ThemeManifest, version: number): ClipItem[] {
         id: `${state}:exit`,
         state,
         kind: "exit",
-        file: extractFileName(tr.exit.url),
+        file: extractFileName(tr.exit.url, inlineLabel),
         url: tr.exit.url,
         isVideo: tr.exit.isVideo,
         durationMs: tr.exit.durationMs,
@@ -155,6 +157,20 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
   themeVersion,
   onToast,
 }) => {
+  const { t } = useI18n();
+  const inlinePreviewLabel = t("motion.inlinePreview");
+  const formatGradeLabel = useCallback(
+    (grade: AuditGrade): string => {
+      if (grade === "ok") return t("motion.grade.ok");
+      if (grade === "warn") return t("motion.grade.warn");
+      return t("motion.grade.fail");
+    },
+    [t],
+  );
+  const scenarioLabel = useCallback(
+    (id: MotionScenarioId): string => t(SCENARIO_LABEL_KEYS[id]),
+    [t],
+  );
   // Stage presentation
   const [stageBg, setStageBg] = useState<StageBg>("checker");
   const [showCrosshair, setShowCrosshair] = useState(true);
@@ -174,8 +190,8 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
 
   // Single-clip inspector state
   const clips = useMemo(
-    () => collectThemeClips(activeTheme, themeVersion),
-    [activeTheme, themeVersion],
+    () => collectThemeClips(activeTheme, themeVersion, inlinePreviewLabel),
+    [activeTheme, themeVersion, inlinePreviewLabel],
   );
   const [selectedClipId, setSelectedClipId] = useState<string>("");
   const [clipPlaying, setClipPlaying] = useState(true);
@@ -332,7 +348,9 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
       if (!report.ok) {
         setPetRehearsalBanner({
           kind: "error",
-          text: `桌宠演练未执行：${report.reason || "桌宠当前不可用（可能已隐藏或处于迷你模式）"}`,
+          text: t("motion.rehearsalFailed", {
+            reason: report.reason || t("motion.rehearsalUnavailable"),
+          }),
         });
         return;
       }
@@ -340,7 +358,12 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
         if (report.summary) setPetProbeReport(report.summary);
         setPetRehearsalBanner({
           kind: "warn",
-          text: `桌宠演练已中止：${report.reason === "user-interaction" ? "检测到拖拽/戳一戳交互" : report.reason || "已手动中止"}`,
+          text: t("motion.rehearsalAborted", {
+            reason:
+              report.reason === "user-interaction"
+                ? t("motion.rehearsalAbortedInteraction")
+                : report.reason || t("motion.rehearsalAbortedManual"),
+          }),
         });
         return;
       }
@@ -348,17 +371,21 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
         setPetProbeReport(report.summary);
         setPetRehearsalBanner({
           kind: report.summary.grade === "fail" ? "error" : report.summary.grade === "warn" ? "warn" : "ok",
-          text: `桌宠演练完成（${formatGradeLabel(report.summary.grade)}）：minCoreAlpha=${report.summary.minCoreAlpha.toFixed(3)}，blankFrames=${report.summary.blankFrames}`,
+          text: t("motion.rehearsalDone", {
+            grade: formatGradeLabel(report.summary.grade),
+            minAlpha: report.summary.minCoreAlpha.toFixed(3),
+            blanks: report.summary.blankFrames,
+          }),
         });
       } else {
         setPetRehearsalBanner({
           kind: "ok",
-          text: "桌宠演练已完成。",
+          text: t("motion.rehearsalDoneSimple"),
         });
       }
     });
     return unsub;
-  }, []);
+  }, [formatGradeLabel, t]);
 
   const handleToggleClipPlay = useCallback(() => {
     const v = clipVideoRef.current;
@@ -488,7 +515,11 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
     setPetRehearsalBusy(true);
     setPetRehearsalBanner({
       kind: "info",
-      text: `正在向桌宠发送演练指令「${MOTION_SCENARIOS[selectedScenario].label}」（dissolve=${dissolve}, blendMs=${blendMs}ms）…`,
+      text: t("motion.sendingCommand", {
+        scenario: scenarioLabel(selectedScenario),
+        dissolve,
+        blendMs,
+      }),
     });
 
     const timeoutMs = Math.max(18000, computeScenarioTotalMs(selectedScenario) + 10000);
@@ -499,7 +530,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
       setPetRehearsalBusy(false);
       setPetRehearsalBanner({
         kind: "warn",
-        text: "等待桌宠演练报告超时：请确认桌宠窗口已打开、未隐藏且未处于迷你模式。",
+        text: t("motion.timeout"),
       });
     }, timeoutMs);
 
@@ -521,11 +552,13 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
         setPetRehearsalBusy(false);
         setPetRehearsalBanner({
           kind: "error",
-          text: `发送演练指令失败：${err instanceof Error ? err.message : String(err)}`,
+          text: t("motion.sendFailed", {
+            err: err instanceof Error ? err.message : String(err),
+          }),
         });
       }
     }
-  }, [blendMs, dissolve, petRehearsalBusy, selectedScenario]);
+  }, [blendMs, dissolve, petRehearsalBusy, scenarioLabel, selectedScenario, t]);
 
   const handleAbortPetRehearsal = useCallback(async () => {
     const runId = petRunIdRef.current;
@@ -542,7 +575,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
     if (scanningAlign) return;
     setScanningAlign(true);
     setAlignError(null);
-    setAlignProgress({ done: 0, total: 1, label: "准备扫描…" });
+    setAlignProgress({ done: 0, total: 1, label: t("motion.scanPreparing") });
     try {
       const results = await auditThemeTransitionsApprox(
         activeTheme,
@@ -553,7 +586,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
       );
       setAlignResults(results);
       if (results.length === 0) {
-        notify("当前主题未配置 enter/exit 过渡片段，无需对齐扫描");
+        notify(t("motion.noTransitionsToScan"));
       }
     } catch (err) {
       setAlignError(err instanceof Error ? err.message : String(err));
@@ -561,12 +594,12 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
       setScanningAlign(false);
       setAlignProgress(null);
     }
-  }, [activeTheme, notify, scanningAlign, themeVersion]);
+  }, [activeTheme, notify, scanningAlign, t, themeVersion]);
 
   const handleInspectBoundaryRow = useCallback(
     (row: AlignmentBoundaryResult) => {
-      const toName = extractFileName(row.toClip);
-      const fromName = extractFileName(row.fromClip);
+      const toName = extractFileName(row.toClip, inlinePreviewLabel);
+      const fromName = extractFileName(row.fromClip, inlinePreviewLabel);
       const match =
         clips.find((c) => c.file === toName) ??
         clips.find((c) => c.file === fromName) ??
@@ -576,14 +609,14 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
         setControlMode("clip");
         setSelectedClipId(match.id);
         setShowOnionSkin(true);
-        notify(`已切到单片段「${match.file}」并开启 idle 洋葱皮对比`);
+        notify(t("motion.switchedToClip", { file: match.file }));
       } else {
         setControlMode("state");
         setTargetState(row.toState);
         setShowOnionSkin(true);
       }
     },
-    [clearPreviewRun, clips, notify],
+    [clearPreviewRun, clips, inlinePreviewLabel, notify, t],
   );
 
   const handleCopyReportJson = useCallback(async () => {
@@ -592,13 +625,13 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
       themeVersion,
       generatedAt: new Date().toISOString(),
       tuningPreviewOnly: { dissolve, blendMs },
-      alignmentNote: "浏览器端为近似采样，精确返修清单请运行 CLI: node scripts/audit-transitions.mjs",
+      alignmentNote: "Browser sampling is approximate; run CLI: node scripts/audit-transitions.mjs",
       alignment: alignResults,
       previewProbe: previewProbeReport,
       petProbe: petProbeReport,
     };
     const ok = await copyTextToClipboard(JSON.stringify(payload, null, 2));
-    notify(ok ? "已复制诊断 JSON 到剪贴板" : "复制失败，请检查剪贴板权限", !ok);
+    notify(ok ? t("motion.jsonCopied") : t("toast.copyFailed"), !ok);
   }, [
     activeTheme.id,
     alignResults,
@@ -607,6 +640,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
     notify,
     petProbeReport,
     previewProbeReport,
+    t,
     themeVersion,
   ]);
 
@@ -623,7 +657,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
   );
 
   const stateMedia = transition.displayMedia;
-  const activeClipName = extractFileName(stateMedia.url);
+  const activeClipName = extractFileName(stateMedia.url, inlinePreviewLabel);
   const currentFrameIdx = Math.round(clipTime * CLIP_FPS);
   const totalFrameCount = clipDuration > 0 ? Math.max(1, Math.round(clipDuration * CLIP_FPS)) : 0;
 
@@ -648,7 +682,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
             {formatGradeLabel(report.grade)} · {report.source}
           </span>
         ) : (
-          <span className="motion-tag-pill">未采样</span>
+          <span className="motion-tag-pill">{t("motion.unsampled")}</span>
         )}
       </div>
       {report ? (
@@ -674,14 +708,17 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
             <span className="motion-metric-val">{Math.round(report.maxSpliceLagMs)} ms</span>
           </div>
           <div className="motion-metric-cell">
-            <span className="motion-metric-label">参数</span>
+            <span className="motion-metric-label">{t("motion.paramsLabel")}</span>
             <span className="motion-metric-val">
-              {report.dissolve === "staggered" ? "分段" : "线性"} · {report.blendMs}ms
+              {report.dissolve === "staggered"
+                ? t("motion.dissolveStaggeredShort")
+                : t("motion.dissolveLinearShort")}{" "}
+              · {report.blendMs}ms
             </span>
           </div>
         </div>
       ) : (
-        <span className="card-hint">点击上方演练按钮采集运行时指标</span>
+        <span className="card-hint">{t("motion.probeEmptyHint")}</span>
       )}
     </div>
   );
@@ -693,7 +730,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
         <div className="card-header">
           <h2 className="card-title">
             <span className="card-dot is-cyan" />
-            动作与过渡预览台
+            {t("motion.stageTitle")}
           </h2>
           <div className="motion-card-meta">
             <span className="motion-tag-pill">{activeTheme.name}</span>
@@ -702,13 +739,13 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
         </div>
 
         <div className="motion-stage-toolbar">
-          <div className="mode-segment" role="group" aria-label="控制模式">
+          <div className="mode-segment" role="group" aria-label={t("motion.controlModeAria")}>
             <button
               type="button"
               className={`mode-seg-btn${controlMode === "state" ? " is-active" : ""}`}
               onClick={() => setControlMode("state")}
             >
-              状态切换模式
+              {t("motion.modeState")}
             </button>
             <button
               type="button"
@@ -718,37 +755,37 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                 setControlMode("clip");
               }}
             >
-              单片段检视模式
+              {t("motion.modeClip")}
             </button>
           </div>
 
-          <div className="mode-segment" role="group" aria-label="舞台背景">
+          <div className="mode-segment" role="group" aria-label={t("motion.stageBgAria")}>
             <button
               type="button"
               className={`mode-seg-btn${stageBg === "checker" ? " is-active" : ""}`}
               onClick={() => setStageBg("checker")}
             >
-              棋盘格
+              {t("motion.bgChecker")}
             </button>
             <button
               type="button"
               className={`mode-seg-btn${stageBg === "white" ? " is-active" : ""}`}
               onClick={() => setStageBg("white")}
             >
-              亮白底
+              {t("motion.bgWhite")}
             </button>
           </div>
         </div>
 
         <div className="motion-stage-toolbar">
-          <div className="motion-overlay-toggles" role="group" aria-label="辅助叠加层">
+          <div className="motion-overlay-toggles" role="group" aria-label={t("motion.overlaysAria")}>
             <button
               type="button"
               className={`motion-chip-toggle${showCrosshair ? " is-active" : ""}`}
               aria-pressed={showCrosshair}
               onClick={() => setShowCrosshair((v) => !v)}
             >
-              脚底锚点十字线 ({anchorPct.x}%, {anchorPct.y}%)
+              {t("motion.crosshairToggle", { x: anchorPct.x, y: anchorPct.y })}
             </button>
             <button
               type="button"
@@ -756,7 +793,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               aria-pressed={showBbox}
               onClick={() => setShowBbox((v) => !v)}
             >
-              实时包围盒框线
+              {t("motion.bboxToggle")}
             </button>
             <button
               type="button"
@@ -764,7 +801,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               aria-pressed={showOnionSkin}
               onClick={() => setShowOnionSkin((v) => !v)}
             >
-              idle 基准帧洋葱皮
+              {t("motion.onionToggle")}
             </button>
           </div>
         </div>
@@ -780,7 +817,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                 <img
                   className="motion-onion-layer"
                   src={idleOnionUrl}
-                  alt="idle 基准帧洋葱皮"
+                  alt={t("motion.onionToggle")}
                   draggable={false}
                 />
               )}
@@ -874,7 +911,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                   <span className="motion-status-value">{transition.transitionMode}</span>
                 </div>
                 <div className="motion-status-item">
-                  <span className="motion-status-label">当前片段</span>
+                  <span className="motion-status-label">{t("motion.currentClip")}</span>
                   <span className="motion-status-value" title={activeClipName}>
                     {activeClipName}
                   </span>
@@ -887,21 +924,21 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
             ) : (
               <div className="motion-status-bar tabular-nums">
                 <div className="motion-status-item">
-                  <span className="motion-status-label">片段类型</span>
+                  <span className="motion-status-label">{t("motion.clipKind")}</span>
                   <span className="motion-status-value">{activeClip?.kind || "—"}</span>
                 </div>
                 <div className="motion-status-item">
-                  <span className="motion-status-label">所属状态</span>
+                  <span className="motion-status-label">{t("motion.clipState")}</span>
                   <span className="motion-status-value">{activeClip?.state || "—"}</span>
                 </div>
                 <div className="motion-status-item">
-                  <span className="motion-status-label">文件名</span>
+                  <span className="motion-status-label">{t("motion.fileName")}</span>
                   <span className="motion-status-value" title={activeClip?.file}>
                     {activeClip?.file || "—"}
                   </span>
                 </div>
                 <div className="motion-status-item">
-                  <span className="motion-status-label">帧率基准</span>
+                  <span className="motion-status-label">{t("motion.fpsBase")}</span>
                   <span className="motion-status-value">{CLIP_FPS} fps</span>
                 </div>
               </div>
@@ -914,8 +951,8 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               <>
                 <div>
                   <div className="motion-subhead">
-                    <span>10 个视觉状态（E = 进场，X = 出场）</span>
-                    <span className="card-hint">当前：{transition.displayState}</span>
+                    <span>{t("motion.statesSubhead")}</span>
+                    <span className="card-hint">{t("motion.currentState", { state: transition.displayState })}</span>
                   </div>
                   <div className="motion-state-grid">
                     {ALL_STATES.map((st) => {
@@ -931,14 +968,14 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                           onClick={() => handleSelectState(st.id)}
                         >
                           <span className="motion-state-btn-text">
-                            <span>{st.label}</span>
+                            <span>{t(st.labelKey)}</span>
                             <span className="motion-state-code">{st.id}</span>
                           </span>
                           {(hasEnter || hasExit) && (
-                            <span className="motion-tr-badges" aria-label="包含过渡片段">
-                              {hasEnter && <span className="motion-tr-badge" title="包含 enter 进场过渡">E</span>}
+                            <span className="motion-tr-badges" aria-label={t("motion.hasTransitionsAria")}>
+                              {hasEnter && <span className="motion-tr-badge" title={t("motion.enterTitle")}>E</span>}
                               {hasExit && (
-                                <span className="motion-tr-badge is-exit" title="包含 exit 出场过渡">
+                                <span className="motion-tr-badge is-exit" title={t("motion.exitTitle")}>
                                   X
                                 </span>
                               )}
@@ -952,22 +989,21 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
 
                 <div>
                   <div className="motion-subhead">
-                    <span>预设演练脚本</span>
+                    <span>{t("motion.scenariosSubhead")}</span>
                     {isPreviewRunning ? (
                       <button
                         type="button"
                         className="btn btn-ghost"
                         onClick={() => clearPreviewRun(true)}
                       >
-                        停止
+                        {t("common.stop")}
                       </button>
                     ) : (
-                      <span className="card-hint">点击直接在预览台回放</span>
+                      <span className="card-hint">{t("motion.scenariosHint")}</span>
                     )}
                   </div>
                   <div className="motion-scenario-grid">
                     {SCENARIO_ORDER.map((id) => {
-                      const item = MOTION_SCENARIOS[id];
                       const isSelected = selectedScenario === id;
                       return (
                         <button
@@ -976,7 +1012,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                           className={`motion-scenario-btn${isSelected ? " is-active" : ""}`}
                           onClick={() => startPreviewScenario(id, false)}
                         >
-                          <span>{item.label}</span>
+                          <span>{scenarioLabel(id)}</span>
                           <span className="motion-state-code tabular-nums">
                             {Math.round(computeScenarioTotalMs(id) / 100) / 10}s
                           </span>
@@ -986,7 +1022,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                   </div>
                   {isPreviewRunning && runningScenarioLabel && (
                     <div className="motion-scenario-running-note" style={{ marginTop: 6 }}>
-                      正在回放：{runningScenarioLabel}
+                      {t("motion.replaying", { label: runningScenarioLabel })}
                     </div>
                   )}
                 </div>
@@ -995,10 +1031,10 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               <>
                 <div>
                   <div className="motion-subhead">
-                    <span>当前主题全部片段（{clips.length}）</span>
+                    <span>{t("motion.allClipsSubhead", { count: clips.length })}</span>
                     <span className="card-hint">loop / enter / exit</span>
                   </div>
-                  <div className="motion-clip-list" role="listbox" aria-label="选择动画片段">
+                  <div className="motion-clip-list" role="listbox" aria-label={t("motion.selectClipAria")}>
                     {clips.map((clip) => (
                       <button
                         key={clip.id}
@@ -1026,9 +1062,9 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                         className="btn"
                         disabled={!activeClip?.isVideo}
                         onClick={() => handleStepFrame(-1)}
-                        title="上一帧 (-1/24s)"
+                        title={t("motion.prevFrameTitle")}
                       >
-                        -1 帧
+                        {t("motion.prevFrameBtn")}
                       </button>
                       <button
                         type="button"
@@ -1036,20 +1072,20 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                         disabled={!activeClip?.isVideo}
                         onClick={handleToggleClipPlay}
                       >
-                        {clipPlaying ? "暂停" : "播放"}
+                        {clipPlaying ? t("common.pause") : t("common.play")}
                       </button>
                       <button
                         type="button"
                         className="btn"
                         disabled={!activeClip?.isVideo}
                         onClick={() => handleStepFrame(1)}
-                        title="下一帧 (+1/24s)"
+                        title={t("motion.nextFrameTitle")}
                       >
-                        +1 帧
+                        {t("motion.nextFrameBtn")}
                       </button>
                     </div>
 
-                    <div className="mode-segment" role="group" aria-label="播放倍速">
+                    <div className="mode-segment" role="group" aria-label={t("motion.speedAria")}>
                       {SPEED_OPTIONS.map((spd) => (
                         <button
                           key={spd}
@@ -1066,7 +1102,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                   <input
                     type="range"
                     className="motion-scrubber"
-                    aria-label="片段时间轴"
+                    aria-label={t("motion.scrubberAria")}
                     disabled={!activeClip?.isVideo || clipDuration <= 0}
                     min={0}
                     max={clipDuration > 0 ? clipDuration : 1}
@@ -1077,7 +1113,10 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
 
                   <div className="motion-time-row tabular-nums">
                     <span>
-                      第 {currentFrameIdx} 帧{totalFrameCount > 0 ? ` / ${totalFrameCount}` : ""}
+                      {t("motion.frameCounter", {
+                        cur: currentFrameIdx,
+                        total: totalFrameCount > 0 ? ` / ${totalFrameCount}` : "",
+                      })}
                     </span>
                     <span>
                       {formatSecondsCompact(clipTime)} / {formatSecondsCompact(clipDuration)}
@@ -1095,22 +1134,22 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
         <div className="card-header">
           <h2 className="card-title">
             <span className="card-dot" />
-            叠化参数临时调节
+            {t("motion.tuningTitle")}
           </h2>
-          <span className="card-hint">仅作用于预览台与桌宠演练</span>
+          <span className="card-hint">{t("motion.tuningHint")}</span>
         </div>
 
         <div className="motion-tuning-grid">
           <div className="motion-tuning-row">
             <div className="setting-info">
-              <span className="setting-name">叠化时长（blendMs）</span>
-              <span className="setting-desc">控制过渡拼接边界的淡入与淡出总时长，0 ms 等同硬切</span>
+              <span className="setting-name">{t("motion.blendMsName")}</span>
+              <span className="setting-desc">{t("motion.blendMsDesc")}</span>
             </div>
             <div className="motion-tuning-slider-wrap">
               <input
                 type="range"
                 className="motion-tuning-slider"
-                aria-label="叠化时长"
+                aria-label={t("motion.blendMsAria")}
                 min={0}
                 max={200}
                 step={5}
@@ -1123,30 +1162,28 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
 
           <div className="motion-tuning-row">
             <div className="setting-info">
-              <span className="setting-name">叠化模式（dissolve）</span>
-              <span className="setting-desc">对比分段叠化与线性交叉在切换边界的透明度叠加差异</span>
+              <span className="setting-name">{t("motion.dissolveName")}</span>
+              <span className="setting-desc">{t("motion.dissolveDesc")}</span>
             </div>
-            <div className="mode-segment" role="group" aria-label="叠化模式">
+            <div className="mode-segment" role="group" aria-label={t("motion.dissolveAria")}>
               <button
                 type="button"
                 className={`mode-seg-btn${dissolve === "staggered" ? " is-active" : ""}`}
                 onClick={() => setDissolve("staggered")}
               >
-                分段叠化（防闪白）
+                {t("motion.dissolveStaggered")}
               </button>
               <button
                 type="button"
                 className={`mode-seg-btn${dissolve === "linear" ? " is-active" : ""}`}
                 onClick={() => setDissolve("linear")}
               >
-                线性交叉（复现闪白）
+                {t("motion.dissolveLinear")}
               </button>
             </div>
           </div>
 
-          <div className="motion-tuning-note">
-            以上参数不会写入 <code>settings.json</code>，仅在当前调试面板预览台及「在桌宠上演练」时生效。
-          </div>
+          <div className="motion-tuning-note">{t("motion.tuningNote")}</div>
         </div>
       </section>
 
@@ -1155,9 +1192,11 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
         <div className="card-header">
           <h2 className="card-title">
             <span className="card-dot is-amber" />
-            自动诊断与演练采样
+            {t("motion.diagTitle")}
           </h2>
-          <span className="card-hint">当前脚本：{MOTION_SCENARIOS[selectedScenario].label}</span>
+          <span className="card-hint">
+            {t("motion.currentScenario", { label: scenarioLabel(selectedScenario) })}
+          </span>
         </div>
 
         <div className="motion-diag-actions">
@@ -1168,8 +1207,10 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
             onClick={() => void handleRunAlignmentScan()}
           >
             {scanningAlign
-              ? `扫描中 ${alignProgress ? `${alignProgress.done}/${alignProgress.total}` : "…"}`
-              : "素材首尾对齐扫描"}
+              ? t("motion.scanning", {
+                  progress: alignProgress ? `${alignProgress.done}/${alignProgress.total}` : "…",
+                })
+              : t("motion.scanBtn")}
           </button>
           <button
             type="button"
@@ -1177,7 +1218,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
             disabled={isPreviewRunning}
             onClick={() => startPreviewScenario(selectedScenario, true)}
           >
-            {isPreviewRunning ? "预览演练中…" : "预览舞台演练采样"}
+            {isPreviewRunning ? t("motion.previewRunning") : t("motion.previewRunBtn")}
           </button>
           {!petRehearsalBusy ? (
             <button
@@ -1185,7 +1226,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               className="btn"
               onClick={() => void handleRunPetRehearsal()}
             >
-              在桌宠上演练
+              {t("motion.petRunBtn")}
             </button>
           ) : (
             <button
@@ -1193,11 +1234,11 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               className="btn btn-danger-ghost"
               onClick={() => void handleAbortPetRehearsal()}
             >
-              中止桌宠演练
+              {t("motion.petAbortBtn")}
             </button>
           )}
           <button type="button" className="btn btn-ghost" onClick={() => void handleCopyReportJson()}>
-            复制诊断 JSON
+            {t("motion.copyJsonBtn")}
           </button>
         </div>
 
@@ -1223,40 +1264,40 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               className="btn btn-ghost"
               onClick={() => setPetRehearsalBanner(null)}
             >
-              关闭
+              {t("common.close")}
             </button>
           </div>
         )}
 
         {alignError && (
           <div className="motion-banner is-error">
-            <span>素材对齐扫描失败：{alignError}</span>
+            <span>{t("motion.scanError", { err: alignError })}</span>
           </div>
         )}
 
         <div className="motion-probe-grid">
-          {renderProbeCard("预览舞台演练报告", previewProbeReport)}
-          {renderProbeCard("桌宠实窗演练报告", petProbeReport)}
+          {renderProbeCard(t("motion.previewReportTitle"), previewProbeReport)}
+          {renderProbeCard(t("motion.petReportTitle"), petProbeReport)}
         </div>
 
         {alignResults && (
           <>
             <div className="motion-subhead">
-              <span>素材首尾对齐扫描结果（{alignResults.length} 个拼接点）</span>
-              <span className="motion-grade-badge is-warn">近似采样，精确返修清单请运行 CLI</span>
+              <span>{t("motion.alignResultsHead", { count: alignResults.length })}</span>
+              <span className="motion-grade-badge is-warn">{t("motion.alignApproxBadge")}</span>
             </div>
             {alignResults.length === 0 ? (
-              <div className="motion-banner">当前主题没有配置 enter/exit 过渡片段。</div>
+              <div className="motion-banner">{t("motion.alignNoTransitions")}</div>
             ) : (
               <div className="motion-table-wrap">
                 <table className="motion-align-table">
                   <thead>
                     <tr>
-                      <th>拼接点</th>
+                      <th>{t("motion.colBoundary")}</th>
                       <th>dx</th>
                       <th>dy</th>
                       <th>IoU</th>
-                      <th>分级</th>
+                      <th>{t("motion.colGrade")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1264,13 +1305,14 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                       <tr
                         key={row.id}
                         className="motion-align-row"
-                        title="点击切换到该片段并开启 idle 洋葱皮"
+                        title={t("motion.alignRowTitle")}
                         onClick={() => handleInspectBoundaryRow(row)}
                       >
                         <td>
                           <span className="motion-align-boundary">{row.label}</span>
                           <span className="motion-align-sub">
-                            {extractFileName(row.fromClip)} → {extractFileName(row.toClip)}
+                            {extractFileName(row.fromClip, inlinePreviewLabel)} →{" "}
+                            {extractFileName(row.toClip, inlinePreviewLabel)}
                           </span>
                         </td>
                         <td className="tabular-nums">
@@ -1288,7 +1330,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                               {formatGradeLabel(row.comparison.grade)}
                             </span>
                           ) : (
-                            <span className="motion-grade-badge is-fail">失败</span>
+                            <span className="motion-grade-badge is-fail">{t("motion.alignFailed")}</span>
                           )}
                         </td>
                       </tr>
@@ -1297,10 +1339,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                 </table>
               </div>
             )}
-            <div className="motion-diag-footnote">
-              浏览器端为近似采样，精确返修清单请运行 CLI：<code>node scripts/audit-transitions.mjs</code>（输出至{" "}
-              <code>.tmp/transition-audit/asset-fix-list.md</code>）。点击任意行可在单片段检视模式中打开对应片段并开启 idle 洋葱皮对比。
-            </div>
+            <div className="motion-diag-footnote">{t("motion.alignFootnote")}</div>
           </>
         )}
       </section>

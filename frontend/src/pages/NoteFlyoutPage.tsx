@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CloseNoteFlyout, UpdateSettings, isMyGoRuntime } from "../bridge";
+import { useI18n } from "../i18n";
 import type { AppStatePayload, AppearanceMode } from "../types";
 import { resolveThemeColors } from "../utils/theme";
 import "../styles/pet.css";
@@ -9,6 +10,7 @@ interface NoteFlyoutPageProps {
 }
 
 export const NoteFlyoutPage: React.FC<NoteFlyoutPageProps> = ({ state }) => {
+  const { t } = useI18n();
   const { settings, activeTheme } = state;
   const [draft, setDraft] = useState(settings.activeNote ?? "");
   const [systemDark, setSystemDark] = useState<boolean>(
@@ -116,7 +118,7 @@ export const NoteFlyoutPage: React.FC<NoteFlyoutPageProps> = ({ state }) => {
     >
       <form className="note-flyout-card" onSubmit={handleSubmit}>
         <div className="note-flyout-head">
-          <span className="note-flyout-title">本轮专注小记</span>
+          <span className="note-flyout-title">{t("note.title")}</span>
           <span className="note-flyout-count tabular-nums">{draft.length}/120</span>
         </div>
         <div className="note-flyout-row">
@@ -125,7 +127,7 @@ export const NoteFlyoutPage: React.FC<NoteFlyoutPageProps> = ({ state }) => {
             type="text"
             className="note-flyout-input"
             maxLength={120}
-            placeholder="记一句这轮想完成的事…"
+            placeholder={t("note.placeholder")}
             value={draft}
             onChange={(e) => handleChange(e.target.value)}
             onBlur={() => commit()}
@@ -141,7 +143,7 @@ export const NoteFlyoutPage: React.FC<NoteFlyoutPageProps> = ({ state }) => {
             <button
               type="button"
               className="note-flyout-btn"
-              title="清空小记"
+              title={t("note.clearTitle")}
               onClick={() => {
                 if (debounceRef.current !== null) {
                   window.clearTimeout(debounceRef.current);
@@ -152,14 +154,14 @@ export const NoteFlyoutPage: React.FC<NoteFlyoutPageProps> = ({ state }) => {
                 focusInput();
               }}
             >
-              清空
+              {t("common.clear")}
             </button>
           )}
           <button type="submit" className="note-flyout-btn is-primary">
-            完成
+            {t("common.done")}
           </button>
         </div>
-        <div className="note-flyout-hint">结算时自动归档 · 回车保存并关闭</div>
+        <div className="note-flyout-hint">{t("note.hint")}</div>
       </form>
     </div>
   );

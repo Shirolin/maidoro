@@ -1,0 +1,618 @@
+export type Locale = "en" | "zh-CN" | "zh-TW" | "ja" | "ko";
+
+export type LanguageSetting = "system" | Locale;
+
+export const SUPPORTED_LOCALES: Locale[] = ["en", "zh-CN", "zh-TW", "ja", "ko"];
+
+export interface Messages {
+  // App & window titles
+  "app.title.pet": string;
+  "app.title.settings": string;
+  "app.title.note": string;
+  "app.subtitle": string;
+
+  // Language names
+  "lang.system": string;
+  "lang.en": string;
+  "lang.zh-CN": string;
+  "lang.zh-TW": string;
+  "lang.ja": string;
+  "lang.ko": string;
+
+  // Common actions
+  "common.cancel": string;
+  "common.confirm": string;
+  "common.clear": string;
+  "common.done": string;
+  "common.close": string;
+  "common.reset": string;
+  "common.resetDefault": string;
+  "common.delete": string;
+  "common.expand": string;
+  "common.collapse": string;
+  "common.stop": string;
+  "common.play": string;
+  "common.pause": string;
+  "common.start": string;
+  "common.saving": string;
+  "common.saved": string;
+  "common.saveFailed": string;
+  "common.processing": string;
+  "common.untagged": string;
+  "common.noTag": string;
+  "common.all": string;
+  "common.minutesShort": string;
+
+  // Phase & status labels
+  "phase.focus": string;
+  "phase.flow": string;
+  "phase.shortBreak": string;
+  "phase.longBreak": string;
+  "phase.paused": string;
+
+  // Duration & calendar
+  "duration.hoursMinutes": string; // "{h}h {m}m"
+  "duration.hours": string; // "{h}h"
+  "duration.minutes": string; // "{m}m"
+  "duration.seconds": string; // "{s}s"
+  "weekday.0": string; // Sun
+  "weekday.1": string; // Mon
+  "weekday.2": string; // Tue
+  "weekday.3": string; // Wed
+  "weekday.4": string; // Thu
+  "weekday.5": string; // Fri
+  "weekday.6": string; // Sat
+  "weekday.short.1": string; // Mon
+  "weekday.short.3": string; // Wed
+  "weekday.short.5": string; // Fri
+  "weekday.short.0": string; // Sun
+  "month.1": string;
+  "month.2": string;
+  "month.3": string;
+  "month.4": string;
+  "month.5": string;
+  "month.6": string;
+  "month.7": string;
+  "month.8": string;
+  "month.9": string;
+  "month.10": string;
+  "month.11": string;
+  "month.12": string;
+
+  // Bond titles
+  "bond.title.1": string;
+  "bond.title.2": string;
+  "bond.title.3": string;
+  "bond.title.4": string;
+  "bond.title.5": string;
+
+  // PetPage
+  "pet.capsuleTitle": string;
+  "pet.capsuleTitleWithNote": string; // {note}
+  "pet.bubbleDismiss": string;
+  "pet.snoozeRound": string;
+  "pet.finishFlowTitle": string;
+  "pet.finishFlowAria": string;
+  "pet.skipPhase": string;
+  "pet.resetPhase": string;
+  "pet.toggleTagMode": string;
+  "pet.ambientOnFollowFocus": string;
+  "pet.ambientOff": string;
+  "pet.ambientOn": string;
+  "pet.modeCountdownShort": string;
+  "pet.modeStopwatch": string;
+  "pet.manageTags": string;
+  "pet.editNoteTitle": string; // {note}
+  "pet.addNoteTitle": string;
+  "pet.addNotePlaceholder": string;
+  "pet.roundsAria": string; // {done}, {total}
+  "pet.switchTagTitle": string;
+  "pet.lockedTitle": string;
+  "pet.rehearsalMiniBlocked": string;
+  "pet.rehearsalHiddenBlocked": string;
+  "pet.rehearsalUnknownScenario": string;
+
+  // NoteFlyoutPage
+  "note.title": string;
+  "note.placeholder": string;
+  "note.clearTitle": string;
+  "note.hint": string;
+
+  // SettingsPage: Header & Nav
+  "settings.tabsAria": string;
+  "settings.tabSettings": string;
+  "settings.tabStats": string;
+  "settings.winControlsAria": string;
+  "settings.winMinimize": string;
+  "settings.winMaximize": string;
+  "settings.winClose": string;
+  "settings.sidebarAria": string;
+  "settings.navFocus": string;
+  "settings.navAudio": string;
+  "settings.navAppearance": string;
+  "settings.navAdvanced": string;
+  "settings.stepperDecrease": string; // {label}
+  "settings.stepperIncrease": string; // {label}
+
+  // SettingsPage: Focus Rhythm
+  "settings.rhythm.title": string;
+  "settings.rhythm.hintActive": string;
+  "settings.rhythm.hintAutoSave": string;
+  "settings.rhythm.activeNotice": string;
+  "settings.rhythm.modeAria": string;
+  "settings.rhythm.modeCountdown": string;
+  "settings.rhythm.modeStopwatch": string;
+  "settings.rhythm.modeHintStopwatch": string;
+  "settings.rhythm.modeHintCountdown": string;
+  "settings.rhythm.presetClassic": string;
+  "settings.rhythm.presetClassicSub": string;
+  "settings.rhythm.presetDeep": string;
+  "settings.rhythm.presetDeepSub": string;
+  "settings.rhythm.presetFlow": string;
+  "settings.rhythm.presetFlowSub": string;
+  "settings.rhythm.focusLabel": string;
+  "settings.rhythm.focusUnitStopwatch": string;
+  "settings.rhythm.focusUnitCountdown": string;
+  "settings.rhythm.shortBreakLabel": string;
+  "settings.rhythm.shortBreakUnit": string;
+  "settings.rhythm.longBreakLabel": string;
+  "settings.rhythm.longBreakUnit": string;
+  "settings.rhythm.roundsLabel": string;
+  "settings.rhythm.roundsUnit": string;
+  "settings.rhythm.dailyGoalLabel": string;
+  "settings.rhythm.dailyGoalUnit": string;
+  "settings.rhythm.dailyGoalDec": string;
+  "settings.rhythm.dailyGoalInc": string;
+  "settings.rhythm.autoBreakName": string;
+  "settings.rhythm.autoBreakDesc": string;
+  "settings.rhythm.autoFocusName": string;
+  "settings.rhythm.autoFocusDesc": string;
+
+  // SettingsPage: Tags
+  "settings.tags.title": string;
+  "settings.tags.countHint": string; // {count}
+  "settings.tags.empty": string;
+  "settings.tags.removeAria": string; // {tag}
+  "settings.tags.removeTitle": string;
+  "settings.tags.placeholder": string;
+  "settings.tags.addBtn": string;
+
+  // SettingsPage: Sound
+  "settings.sound.title": string;
+  "settings.sound.statusOn": string;
+  "settings.sound.statusMuted": string;
+  "settings.sound.enableName": string;
+  "settings.sound.enableDesc": string;
+  "settings.sound.volumeName": string;
+  "settings.sound.volumeDescOn": string;
+  "settings.sound.volumeDescOff": string;
+  "settings.sound.previewBtn": string;
+
+  // SettingsPage: Ambient
+  "settings.ambient.title": string;
+  "settings.ambient.statusOff": string;
+  "settings.ambient.statusFollowFocus": string;
+  "settings.ambient.statusPlaying": string;
+  "settings.ambient.enableName": string;
+  "settings.ambient.enableDesc": string;
+  "settings.ambient.followFocusName": string;
+  "settings.ambient.followFocusDesc": string;
+  "settings.ambient.masterName": string;
+  "settings.ambient.masterDesc": string;
+  "settings.ambient.masterAria": string;
+  "settings.ambient.customTracksToggle": string;
+  "settings.ambient.muteTrack": string; // {label}
+  "settings.ambient.unmuteTrack": string; // {label}
+  "settings.ambient.trackVolumeAria": string; // {label}
+  "ambient.track.rain.label": string;
+  "ambient.track.rain.desc": string;
+  "ambient.track.fireplace.label": string;
+  "ambient.track.fireplace.desc": string;
+  "ambient.track.wind.label": string;
+  "ambient.track.wind.desc": string;
+  "ambient.track.cafe.label": string;
+  "ambient.track.cafe.desc": string;
+  "ambient.track.pink.label": string;
+  "ambient.track.pink.desc": string;
+  "ambient.preset.rainyStudy.label": string;
+  "ambient.preset.rainyStudy.desc": string;
+  "ambient.preset.cozyCabin.label": string;
+  "ambient.preset.cozyCabin.desc": string;
+  "ambient.preset.quietCafe.label": string;
+  "ambient.preset.quietCafe.desc": string;
+
+  // SettingsPage: Focus Guard
+  "settings.guard.title": string;
+  "settings.guard.statusOff": string;
+  "settings.guard.statusSnoozed": string;
+  "settings.guard.statusActive": string;
+  "settings.guard.enableName": string;
+  "settings.guard.enableDesc": string;
+  "settings.guard.pickerHint": string;
+  "settings.guard.loadingWindows": string;
+  "settings.guard.refreshWindows": string;
+  "settings.guard.readWindows": string;
+  "settings.guard.searchPlaceholder": string;
+  "settings.guard.noWindows": string;
+  "settings.guard.noMatchingWindows": string;
+  "settings.guard.procAdded": string;
+  "settings.guard.addProcShort": string;
+  "settings.guard.titleAdded": string;
+  "settings.guard.addTitleShort": string;
+  "settings.guard.procsLabel": string;
+  "settings.guard.removeProcAria": string; // {proc}
+  "settings.guard.procPlaceholder": string;
+  "settings.guard.addProcBtn": string;
+  "settings.guard.keywordsLabel": string;
+  "settings.guard.removeKwAria": string; // {kw}
+  "settings.guard.kwPlaceholder": string;
+  "settings.guard.addKwBtn": string;
+  "settings.guard.advancedSummary": string; // {grace}, {cooldown}
+  "settings.guard.graceLabel": string;
+  "settings.guard.graceUnit": string;
+  "settings.guard.cooldownLabel": string;
+  "settings.guard.cooldownUnit": string;
+  "settings.guard.soundAlertName": string;
+  "settings.guard.soundAlertDescOn": string;
+  "settings.guard.soundAlertDescOff": string;
+  "settings.guard.quickProc.wechat": string;
+  "settings.guard.quickProc.wechatLegacy": string;
+  "settings.guard.quickProc.cloudmusic": string;
+
+  // SettingsPage: Appearance & Pet
+  "settings.appearance.title": string;
+  "settings.appearance.languageName": string;
+  "settings.appearance.languageDesc": string;
+  "settings.appearance.languageAria": string;
+  "settings.appearance.themeModeName": string;
+  "settings.appearance.themeModeDesc": string;
+  "settings.appearance.themeModeAria": string;
+  "settings.appearance.system": string;
+  "settings.appearance.light": string;
+  "settings.appearance.dark": string;
+  "settings.appearance.petSizeName": string;
+  "settings.appearance.petSizeDescMini": string; // {pct}
+  "settings.appearance.petSizeDescNormal": string; // {pct}
+  "settings.appearance.petSizeSliderAria": string;
+  "settings.appearance.petOpacityName": string;
+  "settings.appearance.petOpacityDesc": string;
+  "settings.appearance.petOpacitySliderAria": string;
+  "settings.appearance.themePacksName": string;
+  "settings.appearance.themePacksDesc": string;
+  "settings.appearance.importing": string;
+  "settings.appearance.importZip": string;
+  "settings.appearance.themesDir": string;
+  "settings.appearance.themePickerAria": string;
+  "settings.appearance.badgeActive": string;
+  "settings.appearance.badgeCustom": string;
+  "settings.appearance.badgeBuiltin": string;
+  "settings.appearance.themeFallbackDesc": string;
+
+  // SettingsPage: Advanced
+  "settings.hotkeys.title": string;
+  "settings.hotkeys.hint": string;
+  "settings.hotkeys.toggleName": string;
+  "settings.hotkeys.toggleDesc": string;
+  "settings.hotkeys.visibilityName": string;
+  "settings.hotkeys.visibilityDesc": string;
+  "settings.hotkeys.clickThroughName": string;
+  "settings.hotkeys.clickThroughDesc": string;
+  "settings.hotkeys.defaultSuffix": string; // {val}
+  "settings.hotkeys.recording": string;
+  "settings.hotkeys.unset": string;
+  "settings.backup.title": string;
+  "settings.backup.hint": string;
+  "settings.backup.openAtLoginName": string;
+  "settings.backup.openAtLoginDesc": string;
+  "settings.backup.exportName": string;
+  "settings.backup.exportDesc": string;
+  "settings.backup.exportBtn": string;
+  "settings.backup.mergeName": string;
+  "settings.backup.mergeDesc": string;
+  "settings.backup.mergeBtn": string;
+  "settings.devTool.title": string;
+  "settings.devTool.collapse": string;
+  "settings.devTool.expand": string;
+  "settings.devTool.desc": string;
+  "settings.danger.title": string;
+  "settings.danger.hint": string;
+  "settings.danger.resetPosName": string;
+  "settings.danger.resetPosDesc": string;
+  "settings.danger.resetPosBtn": string;
+  "settings.danger.resetAllName": string;
+  "settings.danger.resetAllDesc": string;
+  "settings.danger.resetAllConfirm": string;
+  "settings.danger.resetAllBtn": string;
+  "settings.danger.replaceBackupName": string;
+  "settings.danger.replaceBackupDesc": string;
+  "settings.danger.replaceBackupConfirm": string;
+  "settings.danger.replaceBackupBtn": string;
+
+  // SettingsPage: Toasts
+  "toast.saveFailed": string; // {err}
+  "toast.ambientPresetApplied": string; // {label}
+  "toast.guardProcExists": string; // {val}
+  "toast.guardProcLimit": string;
+  "toast.guardKwExists": string; // {val}
+  "toast.guardKwLimit": string;
+  "toast.readWindowsFailed": string; // {err}
+  "toast.presetAppliedNext": string; // {label}
+  "toast.presetApplied": string; // {label}
+  "toast.rhythmResetNext": string;
+  "toast.rhythmReset": string;
+  "toast.hotkeysReset": string;
+  "toast.tagExists": string; // {tag}
+  "toast.tagLimit": string;
+  "toast.hotkeyCleared": string;
+  "toast.hotkeyUpdated": string; // {combo}
+  "toast.openThemesDirFailed": string; // {err}
+  "toast.importThemeSuccess": string; // {names}
+  "toast.importThemeFailed": string;
+  "toast.importThemeFailedErr": string; // {err}
+  "toast.noteSaved": string;
+  "toast.noteCleared": string;
+  "toast.noteSaveFailed": string; // {err}
+  "toast.manualRangeError": string;
+  "toast.manualAdded": string; // {mins}
+  "toast.manualFailed": string; // {err}
+  "toast.recordDeleted": string;
+  "toast.deleteFailed": string; // {err}
+  "toast.backupExported": string;
+  "toast.backupExportFailed": string;
+  "toast.backupExportFailedErr": string; // {err}
+  "toast.backupRestored": string;
+  "toast.backupRestoreFailed": string;
+  "toast.backupRestoreFailedErr": string; // {err}
+  "toast.csvExportedPath": string; // {path}
+  "toast.csvExported": string;
+  "toast.csvExportFailed": string;
+  "toast.csvExportFailedErr": string; // {err}
+  "toast.resetAllDone": string;
+  "toast.resetPosDone": string;
+  "toast.resetPosFailed": string; // {err}
+  "toast.scaleUpdated": string; // {pct}
+  "toast.scaleFailed": string; // {err}
+  "toast.dailyMdCopied": string;
+  "toast.weeklyMdCopied": string; // {weekTitle}
+  "toast.copyFailed": string;
+  "toast.weeklyFetchFailed": string;
+
+  // Stats Page
+  "stats.bond.totalSub": string; // {duration}, {rounds}
+  "stats.bond.streakLabel": string;
+  "stats.bond.checkedToday": string;
+  "stats.bond.uncheckedToday": string;
+  "stats.bond.dayUnit": string;
+  "stats.bond.longest": string; // {days}
+  "stats.bond.points": string;
+  "stats.bond.maxHint": string;
+  "stats.bond.nextHint": string; // {level}, {points}
+  "stats.bond.milestonesAria": string;
+  "stats.bond.milestone1": string;
+  "stats.bond.milestone2": string;
+  "stats.bond.milestone5": string;
+  "stats.bond.milestoneUnlocked": string; // {lv}, {label}
+  "stats.bond.milestoneLocked": string; // {lv}, {label}
+
+  "stats.metric.todayRounds": string;
+  "stats.metric.avgPerRound": string; // {duration}
+  "stats.metric.noRoundsToday": string;
+  "stats.metric.todayFocusGoal": string;
+  "stats.metric.goalReached": string;
+  "stats.metric.goalTarget": string; // {mins}
+  "stats.metric.goalRingAria": string; // {pct}
+  "stats.metric.weekTotal": string;
+  "stats.metric.dailyAvg": string; // {duration}
+
+  "stats.trend.title": string;
+  "stats.trend.unit": string;
+  "stats.trend.empty": string;
+  "stats.trend.barTooltip": string; // {date}, {duration}, {rounds}
+
+  "stats.weekly.title": string;
+  "stats.weekly.switchAria": string;
+  "stats.weekly.thisWeek": string;
+  "stats.weekly.lastWeek": string;
+  "stats.weekly.weekOf": string; // {date}
+  "stats.weekly.copyBtn": string;
+  "stats.weekly.copyTitle": string;
+  "stats.weekly.kpiTotal": string;
+  "stats.weekly.wowNoPrev": string;
+  "stats.weekly.wowFlat": string;
+  "stats.weekly.wowDelta": string; // {sign}, {duration}, {pct}
+  "stats.weekly.kpiRoundsAvg": string;
+  "stats.weekly.roundsVal": string; // {rounds}
+  "stats.weekly.avgSub": string; // {duration}
+  "stats.weekly.roundsDelta": string; // {delta}
+  "stats.weekly.kpiActivePeak": string;
+  "stats.weekly.activeDaysVal": string; // {days}
+  "stats.weekly.peakSub": string; // {weekday}, {duration}
+  "stats.weekly.noFocusInWeek": string;
+  "stats.weekly.tagDistTitle": string;
+  "stats.weekly.notesTitle": string; // {count}
+  "stats.weekly.expandAllNotes": string; // {count}
+  "stats.weekly.notesEmpty": string; // {weekLabel}
+
+  "stats.heatmap.title": string;
+  "stats.heatmap.activeDays": string; // {days}
+  "stats.heatmap.less": string;
+  "stats.heatmap.more": string;
+  "stats.heatmap.empty": string;
+
+  "stats.tags.title": string;
+  "stats.tags.hint": string;
+  "stats.tags.empty": string;
+  "stats.tags.clearFilterTitle": string;
+  "stats.tags.filterTitle": string; // {label}
+  "stats.tags.rowMeta": string; // {duration}, {rounds}, {pct}
+
+  "stats.records.title": string;
+  "stats.records.collapseManual": string;
+  "stats.records.addManual": string;
+  "stats.records.copyDailyBtn": string;
+  "stats.records.copyDailyTitle": string;
+  "stats.records.exportingCsv": string;
+  "stats.records.exportCsvBtn": string;
+  "stats.records.manualEndedAt": string;
+  "stats.records.manualMinutes": string;
+  "stats.records.manualMode": string;
+  "stats.records.manualModeCountdown": string;
+  "stats.records.manualModeStopwatch": string;
+  "stats.records.manualTag": string;
+  "stats.records.manualNotePlaceholder": string;
+  "stats.records.saveManual": string;
+  "stats.records.filterAria": string;
+  "stats.records.filterAll": string; // {count}
+  "stats.records.filterItem": string; // {label}, {count}
+  "stats.records.empty": string;
+  "stats.records.emptyFiltered": string;
+  "stats.records.colPhase": string;
+  "stats.records.colTag": string;
+  "stats.records.colNote": string;
+  "stats.records.colStart": string;
+  "stats.records.colDuration": string;
+  "stats.records.colStatus": string;
+  "stats.records.colActions": string;
+  "stats.records.noteInputPlaceholder": string;
+  "stats.records.editNoteTitle": string; // {note}
+  "stats.records.addNoteTitle": string;
+  "stats.records.addNoteBtn": string;
+  "stats.records.flowDuration": string; // {duration}
+  "stats.records.statusDone": string;
+  "stats.records.statusIncomplete": string;
+  "stats.records.deleteConfirmAria": string;
+  "stats.records.deleteAria": string;
+
+  // Markdown export templates
+  "md.daily.heading": string; // {date}
+  "md.daily.summary": string; // {rounds}, {duration}, {goalMins}, {goalStatus}
+  "md.daily.goalReached": string;
+  "md.daily.streakBond": string; // {streak}, {level}, {title}
+  "md.daily.detailsHeading": string;
+  "md.modeFlowTag": string;
+  "md.incompleteTag": string;
+  "md.weekly.heading": string; // {weekTitle}, {range}
+  "md.weekly.total": string; // {duration}, {wow}
+  "md.weekly.rounds": string; // {rounds}, {roundsDelta}, {avg}
+  "md.weekly.roundsDeltaUp": string; // {delta}
+  "md.weekly.roundsDeltaDown": string; // {delta}
+  "md.weekly.roundsDeltaFlat": string;
+  "md.weekly.activeDays": string; // {days}, {peak}
+  "md.weekly.peakPart": string; // {date}, {weekday}, {duration}
+  "md.weekly.streakBond": string; // {streak}, {longest}, {level}, {title}
+  "md.weekly.dailyHeading": string;
+  "md.weekly.dayItem": string; // {date}, {weekday}, {rounds}, {duration}
+  "md.weekly.tagsHeading": string;
+  "md.weekly.tagItem": string; // {name}, {duration}, {rounds}, {pct}
+  "md.weekly.notesHeading": string; // {weekTitle}, {count}
+
+  // MotionDebugPanel
+  "motion.inlinePreview": string;
+  "motion.grade.ok": string;
+  "motion.grade.warn": string;
+  "motion.grade.fail": string;
+  "motion.state.idle": string;
+  "motion.state.focus": string;
+  "motion.state.focus-end": string;
+  "motion.state.break": string;
+  "motion.state.long-break": string;
+  "motion.state.paused": string;
+  "motion.state.celebrate": string;
+  "motion.state.drag": string;
+  "motion.state.poke": string;
+  "motion.state.mini": string;
+  "motion.scenario.full-cycle": string;
+  "motion.scenario.rapid": string;
+  "motion.scenario.pause-resume": string;
+  "motion.scenario.poke-mid": string;
+  "motion.rehearsalFailed": string; // {reason}
+  "motion.rehearsalUnavailable": string;
+  "motion.rehearsalAborted": string; // {reason}
+  "motion.rehearsalAbortedInteraction": string;
+  "motion.rehearsalAbortedManual": string;
+  "motion.rehearsalDone": string; // {grade}, {minAlpha}, {blanks}
+  "motion.rehearsalDoneSimple": string;
+  "motion.sendingCommand": string; // {scenario}, {dissolve}, {blendMs}
+  "motion.timeout": string;
+  "motion.sendFailed": string; // {err}
+  "motion.scanPreparing": string;
+  "motion.noTransitionsToScan": string;
+  "motion.switchedToClip": string; // {file}
+  "motion.jsonCopied": string;
+  "motion.unsampled": string;
+  "motion.paramsLabel": string;
+  "motion.dissolveStaggeredShort": string;
+  "motion.dissolveLinearShort": string;
+  "motion.probeEmptyHint": string;
+  "motion.stageTitle": string;
+  "motion.controlModeAria": string;
+  "motion.modeState": string;
+  "motion.modeClip": string;
+  "motion.stageBgAria": string;
+  "motion.bgChecker": string;
+  "motion.bgWhite": string;
+  "motion.overlaysAria": string;
+  "motion.crosshairToggle": string; // {x}, {y}
+  "motion.bboxToggle": string;
+  "motion.onionToggle": string;
+  "motion.currentClip": string;
+  "motion.clipKind": string;
+  "motion.clipState": string;
+  "motion.fileName": string;
+  "motion.fpsBase": string;
+  "motion.statesSubhead": string;
+  "motion.currentState": string; // {state}
+  "motion.hasTransitionsAria": string;
+  "motion.enterTitle": string;
+  "motion.exitTitle": string;
+  "motion.scenariosSubhead": string;
+  "motion.scenariosHint": string;
+  "motion.replaying": string; // {label}
+  "motion.allClipsSubhead": string; // {count}
+  "motion.selectClipAria": string;
+  "motion.prevFrameTitle": string;
+  "motion.prevFrameBtn": string;
+  "motion.nextFrameTitle": string;
+  "motion.nextFrameBtn": string;
+  "motion.speedAria": string;
+  "motion.scrubberAria": string;
+  "motion.frameCounter": string; // {cur}, {total}
+  "motion.tuningTitle": string;
+  "motion.tuningHint": string;
+  "motion.blendMsName": string;
+  "motion.blendMsDesc": string;
+  "motion.blendMsAria": string;
+  "motion.dissolveName": string;
+  "motion.dissolveDesc": string;
+  "motion.dissolveAria": string;
+  "motion.dissolveStaggered": string;
+  "motion.dissolveLinear": string;
+  "motion.tuningNote": string;
+  "motion.diagTitle": string;
+  "motion.currentScenario": string; // {label}
+  "motion.scanning": string; // {progress}
+  "motion.scanBtn": string;
+  "motion.previewRunning": string;
+  "motion.previewRunBtn": string;
+  "motion.petRunBtn": string;
+  "motion.petAbortBtn": string;
+  "motion.copyJsonBtn": string;
+  "motion.scanError": string; // {err}
+  "motion.previewReportTitle": string;
+  "motion.petReportTitle": string;
+  "motion.alignResultsHead": string; // {count}
+  "motion.alignApproxBadge": string;
+  "motion.alignNoTransitions": string;
+  "motion.colBoundary": string;
+  "motion.colGrade": string;
+  "motion.alignRowTitle": string;
+  "motion.alignFailed": string;
+  "motion.alignFootnote": string;
+
+  // Mock preview messages
+  "mock.importTheme": string;
+  "mock.exportCsv": string; // {count}
+  "mock.exportBackup": string; // {count}
+  "mock.importBackupReplace": string; // {count}
+  "mock.importBackupMerge": string; // {count}
+}

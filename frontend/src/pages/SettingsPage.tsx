@@ -25,11 +25,13 @@ import type {
   AppearanceMode,
   AppStatePayload,
   FocusGuardSettings,
+  LanguageMode,
   OpenWindowInfo,
   Settings,
   SettingsPatch,
   WeeklyReport,
 } from "../types";
+import { useI18n, type Messages } from "../i18n";
 import {
   AMBIENT_PRESETS,
   AMBIENT_TRACK_META,
@@ -39,10 +41,7 @@ import {
 import {
   clamp,
   formatDateTimeShort,
-  formatDurationZh,
   formatMinutesCompact,
-  formatWeekdayZh,
-  phaseLabelZh,
 } from "../utils/format";
 import { copyTextToClipboard } from "../utils/clipboard";
 import { playThemeSound } from "../utils/sound";
@@ -76,8 +75,8 @@ const DEFAULT_RHYTHM = {
 
 interface RhythmPreset {
   id: string;
-  label: string;
-  sub: string;
+  labelKey: keyof Messages;
+  subKey: keyof Messages;
   focusMinutes: number;
   shortBreakMinutes: number;
   longBreakMinutes: number;
@@ -92,37 +91,66 @@ const DEFAULT_FOCUS_GUARD: FocusGuardSettings = {
   titleKeywords: ["哔哩哔哩", "bilibili", "抖音", "youtube"],
 };
 
-const QUICK_GUARD_PROCESSES = [
+const QUICK_GUARD_PROCESSES: Array<{ label?: string; labelKey?: keyof Messages; value: string }> = [
   { label: "Steam", value: "steam.exe" },
-  { label: "微信", value: "weixin.exe" },
-  { label: "旧版微信", value: "wechat.exe" },
+  { labelKey: "settings.guard.quickProc.wechat", value: "weixin.exe" },
+  { labelKey: "settings.guard.quickProc.wechatLegacy", value: "wechat.exe" },
   { label: "QQ", value: "qq.exe" },
-  { label: "网易云", value: "cloudmusic.exe" },
+  { labelKey: "settings.guard.quickProc.cloudmusic", value: "cloudmusic.exe" },
 ];
 
-const QUICK_GUARD_KEYWORDS = ["哔哩哔哩", "抖音", "YouTube", "微博", "知乎", "小红书"];
+const QUICK_GUARD_KEYWORDS_BY_LOCALE: Record<string, string[]> = {
+  en: ["YouTube", "Reddit", "X", "Twitch", "TikTok", "Instagram"],
+  "zh-CN": ["哔哩哔哩", "抖音", "YouTube", "微博", "知乎", "小红书"],
+  "zh-TW": ["YouTube", "巴哈姆特", "PTT", "Dcard", "Instagram", "Threads"],
+  ja: ["YouTube", "X", "ニコニコ", "Twitch", "TikTok", "Instagram"],
+  ko: ["YouTube", "치지직", "인스타그램", "X", "네이버 웹툰", "TikTok"],
+};
+
+const AMBIENT_TRACK_I18N: Record<AmbientTrackId, { labelKey: keyof Messages; descKey: keyof Messages }> = {
+  rain: { labelKey: "ambient.track.rain.label", descKey: "ambient.track.rain.desc" },
+  fireplace: { labelKey: "ambient.track.fireplace.label", descKey: "ambient.track.fireplace.desc" },
+  wind: { labelKey: "ambient.track.wind.label", descKey: "ambient.track.wind.desc" },
+  cafe: { labelKey: "ambient.track.cafe.label", descKey: "ambient.track.cafe.desc" },
+  pink: { labelKey: "ambient.track.pink.label", descKey: "ambient.track.pink.desc" },
+};
+
+const AMBIENT_PRESET_I18N: Record<string, { labelKey: keyof Messages; descKey: keyof Messages }> = {
+  "rainy-study": { labelKey: "ambient.preset.rainyStudy.label", descKey: "ambient.preset.rainyStudy.desc" },
+  "cozy-cabin": { labelKey: "ambient.preset.cozyCabin.label", descKey: "ambient.preset.cozyCabin.desc" },
+  "quiet-cafe": { labelKey: "ambient.preset.quietCafe.label", descKey: "ambient.preset.quietCafe.desc" },
+};
+
+const LANGUAGE_OPTIONS: Array<{ value: LanguageMode; labelKey: keyof Messages }> = [
+  { value: "system", labelKey: "lang.system" },
+  { value: "en", labelKey: "lang.en" },
+  { value: "zh-CN", labelKey: "lang.zh-CN" },
+  { value: "zh-TW", labelKey: "lang.zh-TW" },
+  { value: "ja", labelKey: "lang.ja" },
+  { value: "ko", labelKey: "lang.ko" },
+];
 
 const RHYTHM_PRESETS: RhythmPreset[] = [
   {
     id: "classic",
-    label: "经典 25 / 5",
-    sub: "长休 15m",
+    labelKey: "settings.rhythm.presetClassic",
+    subKey: "settings.rhythm.presetClassicSub",
     focusMinutes: 25,
     shortBreakMinutes: 5,
     longBreakMinutes: 15,
   },
   {
     id: "deep",
-    label: "深度 50 / 10",
-    sub: "长休 20m",
+    labelKey: "settings.rhythm.presetDeep",
+    subKey: "settings.rhythm.presetDeepSub",
     focusMinutes: 50,
     shortBreakMinutes: 10,
     longBreakMinutes: 20,
   },
   {
     id: "flow",
-    label: "长流 90 / 20",
-    sub: "长休 30m",
+    labelKey: "settings.rhythm.presetFlow",
+    subKey: "settings.rhythm.presetFlowSub",
     focusMinutes: 90,
     shortBreakMinutes: 20,
     longBreakMinutes: 30,
@@ -197,6 +225,7 @@ function NumberStepper({
   step?: number;
   onChange: (next: number) => void;
 }) {
+  const { t } = useI18n();
   const commit = (raw: number) => {
     if (Number.isNaN(raw)) return;
     const clamped = clamp(Math.round(raw), min, max);
@@ -213,7 +242,7 @@ function NumberStepper({
         <button
           type="button"
           className="stepper-btn"
-          aria-label={`减少${label}`}
+          aria-label={t("settings.stepperDecrease", { label })}
           onClick={() => commit(value - step)}
         >
           -
@@ -229,7 +258,7 @@ function NumberStepper({
         <button
           type="button"
           className="stepper-btn"
-          aria-label={`增加${label}`}
+          aria-label={t("settings.stepperIncrease", { label })}
           onClick={() => commit(value + step)}
         >
           +
@@ -240,6 +269,8 @@ function NumberStepper({
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
+  const { locale, t, formatDuration, formatWeekday, formatMonthShort, phaseLabel, bondTitle } =
+    useI18n();
   const { settings, windowState, themes, activeTheme, stats, themeVersion } = state;
 
   const [tab, setTab] = useState<ActiveTab>("settings");
@@ -343,10 +374,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             saveStatusTimerRef.current = null;
             setSaveStatus("idle");
           }, 3600);
-          showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`, true);
+          showToast(t("toast.saveFailed", { err: err instanceof Error ? err.message : String(err) }), true);
         });
     },
-    [showToast],
+    [showToast, t],
   );
 
   const tags = settings.tags ?? [];
@@ -427,9 +458,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         master: ambient.master <= 0.01 ? 0.55 : ambient.master,
         tracks: { ...preset.tracks },
       });
-      showToast(`已应用白噪音配方「${preset.label}」`);
+      const meta = AMBIENT_PRESET_I18N[preset.id];
+      showToast(t("toast.ambientPresetApplied", { label: meta ? t(meta.labelKey) : preset.label }));
     },
-    [ambient.master, patchAmbient, showToast],
+    [ambient.master, patchAmbient, showToast, t],
   );
 
   const focusGuard: FocusGuardSettings = useMemo(
@@ -461,17 +493,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       const val = raw.trim().toLowerCase().slice(0, 64);
       if (!val) return;
       if (focusGuard.processes.some((p) => p.toLowerCase() === val)) {
-        showToast(`「${val}」已在分心应用名单中`);
+        showToast(t("toast.guardProcExists", { val }));
         return;
       }
       if (focusGuard.processes.length >= 32) {
-        showToast("分心应用最多可添加 32 项", true);
+        showToast(t("toast.guardProcLimit"), true);
         return;
       }
       patchFocusGuard({ processes: [...focusGuard.processes, val] });
       setNewProcInput("");
     },
-    [focusGuard.processes, patchFocusGuard, showToast],
+    [focusGuard.processes, patchFocusGuard, showToast, t],
   );
 
   const handleRemoveGuardProcess = useCallback(
@@ -486,17 +518,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       const val = raw.trim().slice(0, 32);
       if (!val) return;
       if (focusGuard.titleKeywords.some((k) => k.toLowerCase() === val.toLowerCase())) {
-        showToast(`「${val}」已在标题关键词名单中`);
+        showToast(t("toast.guardKwExists", { val }));
         return;
       }
       if (focusGuard.titleKeywords.length >= 32) {
-        showToast("标题关键词最多可添加 32 项", true);
+        showToast(t("toast.guardKwLimit"), true);
         return;
       }
       patchFocusGuard({ titleKeywords: [...focusGuard.titleKeywords, val] });
       setNewKwInput("");
     },
-    [focusGuard.titleKeywords, patchFocusGuard, showToast],
+    [focusGuard.titleKeywords, patchFocusGuard, showToast, t],
   );
 
   const handleRemoveGuardKeyword = useCallback(
@@ -514,11 +546,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       const list = await ListOpenWindows();
       setOpenWindows(list ?? []);
     } catch (err) {
-      showToast(`读取窗口列表失败：${err instanceof Error ? err.message : String(err)}`, true);
+      showToast(
+        t("toast.readWindowsFailed", { err: err instanceof Error ? err.message : String(err) }),
+        true,
+      );
     } finally {
       setLoadingWindows(false);
     }
-  }, [loadingWindows, showToast]);
+  }, [loadingWindows, showToast, t]);
 
   const handleApplyPreset = useCallback(
     (preset: RhythmPreset) => {
@@ -528,13 +563,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         shortBreakMinutes: preset.shortBreakMinutes,
         longBreakMinutes: preset.longBreakMinutes,
       });
+      const label = t(preset.labelKey);
       showToast(
-        isTimerActive
-          ? `已切换为「${preset.label}」，将在下一轮生效`
-          : `已切换为「${preset.label}」`,
+        isTimerActive ? t("toast.presetAppliedNext", { label }) : t("toast.presetApplied", { label }),
       );
     },
-    [isTimerActive, patchSettings, showToast],
+    [isTimerActive, patchSettings, showToast, t],
   );
 
   const handleResetRhythmDefaults = useCallback(() => {
@@ -542,32 +576,32 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       timerMode: "countdown",
       ...DEFAULT_RHYTHM,
     });
-    showToast(isTimerActive ? "已恢复默认番茄钟节奏，将在下一轮生效" : "已恢复默认番茄钟节奏");
-  }, [isTimerActive, patchSettings, showToast]);
+    showToast(isTimerActive ? t("toast.rhythmResetNext") : t("toast.rhythmReset"));
+  }, [isTimerActive, patchSettings, showToast, t]);
 
   const handleResetHotkeysDefaults = useCallback(() => {
     setRecordingField(null);
     patchSettings({ ...DEFAULT_HOTKEYS });
-    showToast("已恢复默认全局快捷键");
-  }, [patchSettings, showToast]);
+    showToast(t("toast.hotkeysReset"));
+  }, [patchSettings, showToast, t]);
 
   const handleAddTag = useCallback(() => {
     const cleaned = newTagInput.trim().slice(0, 20);
     if (!cleaned) return;
     if (tags.includes(cleaned)) {
-      showToast(`标签「#${cleaned}」已存在`);
+      showToast(t("toast.tagExists", { tag: cleaned }));
       setNewTagInput("");
       return;
     }
     if (tags.length >= 16) {
-      showToast("最多可保存 16 个常用标签", true);
+      showToast(t("toast.tagLimit"), true);
       return;
     }
     patchSettings({
       tags: [...tags, cleaned],
     });
     setNewTagInput("");
-  }, [newTagInput, tags, patchSettings, showToast]);
+  }, [newTagInput, tags, patchSettings, showToast, t]);
 
   const handleRemoveTag = useCallback(
     (tag: string) => {
@@ -597,7 +631,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       if (e.key === "Backspace" || e.key === "Delete") {
         patchSettings({ [recordingField]: "" } as SettingsPatch);
         setRecordingField(null);
-        showToast("已清空快捷键");
+        showToast(t("toast.hotkeyCleared"));
         return;
       }
 
@@ -606,7 +640,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
       patchSettings({ [recordingField]: combo } as SettingsPatch);
       setRecordingField(null);
-      showToast(`已更新快捷键：${combo}`);
+      showToast(t("toast.hotkeyUpdated", { combo }));
     };
 
     const handleBlur = () => setRecordingField(null);
@@ -617,7 +651,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [recordingField, patchSettings, showToast]);
+  }, [recordingField, patchSettings, showToast, t]);
 
   const handlePreviewSound = useCallback(() => {
     void playThemeSound(
@@ -631,9 +665,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
   const handleOpenThemesDir = useCallback(() => {
     void OpenThemesDir().catch((err) => {
-      showToast(`打开主题目录失败：${err instanceof Error ? err.message : String(err)}`, true);
+      showToast(
+        t("toast.openThemesDirFailed", { err: err instanceof Error ? err.message : String(err) }),
+        true,
+      );
     });
-  }, [showToast]);
+  }, [showToast, t]);
 
   const handleImportThemeZip = useCallback(async () => {
     if (importingTheme) return;
@@ -642,17 +679,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       const res = await ImportThemeZip();
       if (res?.canceled) return;
       if (res?.ok) {
-        const names = res.imported?.length ? `（${res.imported.join("、")}）` : "";
-        showToast(res.message || `主题包导入成功${names}`);
+        const names = res.imported?.length ? ` (${res.imported.join(", ")})` : "";
+        showToast(res.message || t("toast.importThemeSuccess", { names }));
       } else {
-        showToast(res?.message || "导入主题包失败", true);
+        showToast(res?.message || t("toast.importThemeFailed"), true);
       }
     } catch (err) {
-      showToast(`导入主题包失败：${err instanceof Error ? err.message : String(err)}`, true);
+      showToast(
+        t("toast.importThemeFailedErr", { err: err instanceof Error ? err.message : String(err) }),
+        true,
+      );
     } finally {
       setImportingTheme(false);
     }
-  }, [importingTheme, showToast]);
+  }, [importingTheme, showToast, t]);
 
   const handleSaveRecordNote = useCallback(
     async (id: string) => {
@@ -660,12 +700,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       setEditingNoteId(null);
       try {
         await UpdateRecordNote(id, cleaned);
-        showToast(cleaned ? "已保存专注小记" : "已清空小记");
+        showToast(cleaned ? t("toast.noteSaved") : t("toast.noteCleared"));
       } catch (err) {
-        showToast(`保存小记失败：${err instanceof Error ? err.message : String(err)}`, true);
+        showToast(
+          t("toast.noteSaveFailed", { err: err instanceof Error ? err.message : String(err) }),
+          true,
+        );
       }
     },
-    [editingNoteDraft, showToast],
+    [editingNoteDraft, showToast, t],
   );
 
   const formatLocalDateTimeInput = (d: Date) => {
@@ -697,7 +740,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       if (savingManual) return;
       const mins = Math.round(Number(manualMinutes));
       if (!Number.isFinite(mins) || mins < 1 || mins > 240) {
-        showToast("专注时长需在 1–240 分钟之间", true);
+        showToast(t("toast.manualRangeError"), true);
         return;
       }
       setSavingManual(true);
@@ -711,14 +754,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         });
         setShowManualForm(false);
         setManualNote("");
-        showToast(`已补录 ${mins} 分钟专注记录`);
+        showToast(t("toast.manualAdded", { mins }));
       } catch (err) {
-        showToast(`补录失败：${err instanceof Error ? err.message : String(err)}`, true);
+        showToast(
+          t("toast.manualFailed", { err: err instanceof Error ? err.message : String(err) }),
+          true,
+        );
       } finally {
         setSavingManual(false);
       }
     },
-    [savingManual, manualMinutes, manualEndedAt, manualMode, manualTag, manualNote, showToast],
+    [savingManual, manualMinutes, manualEndedAt, manualMode, manualTag, manualNote, showToast, t],
   );
 
   const handleDeleteRecord = useCallback(
@@ -740,12 +786,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       setConfirmDeleteId(null);
       try {
         await DeleteRecord(id);
-        showToast("已删除该条记录");
+        showToast(t("toast.recordDeleted"));
       } catch (err) {
-        showToast(`删除失败：${err instanceof Error ? err.message : String(err)}`, true);
+        showToast(
+          t("toast.deleteFailed", { err: err instanceof Error ? err.message : String(err) }),
+          true,
+        );
       }
     },
-    [confirmDeleteId, showToast],
+    [confirmDeleteId, showToast, t],
   );
 
   const handleExportBackup = useCallback(async () => {
@@ -755,16 +804,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       const res = await ExportBackupJSON();
       if (res?.canceled) return;
       if (res?.ok) {
-        showToast(res.message || "已导出 JSON 备份");
+        showToast(res.message || t("toast.backupExported"));
       } else {
-        showToast(res?.message || "导出备份失败", true);
+        showToast(res?.message || t("toast.backupExportFailed"), true);
       }
     } catch (err) {
-      showToast(`导出备份失败：${err instanceof Error ? err.message : String(err)}`, true);
+      showToast(
+        t("toast.backupExportFailedErr", { err: err instanceof Error ? err.message : String(err) }),
+        true,
+      );
     } finally {
       setBackupBusy(false);
     }
-  }, [backupBusy, showToast]);
+  }, [backupBusy, showToast, t]);
 
   const handleImportBackup = useCallback(
     async (mode: "merge" | "replace") => {
@@ -774,17 +826,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         const res = await ImportBackupJSON(mode);
         if (res?.canceled) return;
         if (res?.ok) {
-          showToast(res.message || "已从备份恢复");
+          showToast(res.message || t("toast.backupRestored"));
         } else {
-          showToast(res?.message || "恢复备份失败", true);
+          showToast(res?.message || t("toast.backupRestoreFailed"), true);
         }
       } catch (err) {
-        showToast(`恢复备份失败：${err instanceof Error ? err.message : String(err)}`, true);
+        showToast(
+          t("toast.backupRestoreFailedErr", {
+            err: err instanceof Error ? err.message : String(err),
+          }),
+          true,
+        );
       } finally {
         setBackupBusy(false);
       }
     },
-    [backupBusy, showToast],
+    [backupBusy, showToast, t],
   );
 
   const handleExportCSV = useCallback(async () => {
@@ -796,23 +853,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         return;
       }
       if (res?.ok) {
-        showToast(res.message || (res.path ? `已导出至 ${res.path}` : "CSV 导出成功"));
+        showToast(
+          res.message ||
+            (res.path ? t("toast.csvExportedPath", { path: res.path }) : t("toast.csvExported")),
+        );
       } else {
-        showToast(res?.message || "CSV 导出失败", true);
+        showToast(res?.message || t("toast.csvExportFailed"), true);
       }
     } catch (err) {
-      showToast(`CSV 导出失败：${err instanceof Error ? err.message : String(err)}`, true);
+      showToast(
+        t("toast.csvExportFailedErr", { err: err instanceof Error ? err.message : String(err) }),
+        true,
+      );
     } finally {
       setExporting(false);
     }
-  }, [exporting, showToast]);
+  }, [exporting, showToast, t]);
 
   // Weekly stats aggregation
   const weekly = stats.week ?? [];
   const tagStats = stats.tags ?? [];
   const bond = stats.bond ?? {
     level: 1,
-    title: "初次见面",
+    title: bondTitle(1),
     points: 0,
     currentLevelPts: 0,
     nextLevelPts: 60,
@@ -822,6 +885,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     longestStreak: 0,
     activeToday: false,
   };
+  const resolvedBondTitle = bondTitle(bond.level);
   const isMaxBond = bond.level >= 5 || bond.nextLevelPts <= bond.currentLevelPts;
   const bondProgressPct = isMaxBond
     ? 100
@@ -881,11 +945,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       const m = Number(firstReal.date.split("-")[1]);
       if (!Number.isNaN(m) && m !== lastMonth) {
         lastMonth = m;
-        return `${m}月`;
+        return formatMonthShort(m);
       }
       return "";
     });
-  }, [heatmapWeeks]);
+  }, [heatmapWeeks, formatMonthShort]);
   const weeklyTotalSeconds = useMemo(
     () => weekly.reduce((acc, item) => acc + (item.focusSeconds || 0), 0),
     [weekly],
@@ -929,23 +993,27 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       wellnessReminders: true,
       wheelScaleMode: "ctrl",
       petOpacity: 1.0,
+      language: "system",
     });
     try {
       await SetScale(1.0);
     } catch {
       // ignore scale reset error
     }
-    showToast("已恢复全部默认设置（专注历史记录已保留）");
-  }, [patchSettings, showToast]);
+    showToast(t("toast.resetAllDone"));
+  }, [patchSettings, showToast, t]);
 
   const handleResetPetPosition = useCallback(async () => {
     try {
       await ResetPetPosition();
-      showToast("已将桌宠位置重置到主屏右下角");
+      showToast(t("toast.resetPosDone"));
     } catch (err) {
-      showToast(`重置桌宠位置失败：${err instanceof Error ? err.message : String(err)}`, true);
+      showToast(
+        t("toast.resetPosFailed", { err: err instanceof Error ? err.message : String(err) }),
+        true,
+      );
     }
-  }, [showToast]);
+  }, [showToast, t]);
 
   const handleSetPetScale = useCallback(
     async (nextScale: number, notify = false) => {
@@ -953,13 +1021,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       try {
         await SetScale(clamped);
         if (notify) {
-          showToast(`桌宠大小已调整为 ${Math.round(clamped * 100)}%`);
+          showToast(t("toast.scaleUpdated", { pct: Math.round(clamped * 100) }));
         }
       } catch (err) {
-        showToast(`调整桌宠大小失败：${err instanceof Error ? err.message : String(err)}`, true);
+        showToast(
+          t("toast.scaleFailed", { err: err instanceof Error ? err.message : String(err) }),
+          true,
+        );
       }
     },
-    [showToast],
+    [showToast, t],
   );
 
   const filteredOpenWindows = useMemo(() => {
@@ -985,12 +1056,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     for (const [tag, count] of tagCounts.entries()) {
       items.push({ key: tag, label: `#${tag}`, count });
     }
-    items.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "zh-CN"));
+    items.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, locale));
     if (untaggedCount > 0) {
-      items.push({ key: "__untagged__", label: "未分类", count: untaggedCount });
+      items.push({ key: "__untagged__", label: t("common.untagged"), count: untaggedCount });
     }
     return items;
-  }, [recentRecords]);
+  }, [recentRecords, locale, t]);
 
   const effectiveRecordTagFilter =
     recordTagFilter === "__all__" ||
@@ -1017,27 +1088,36 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     });
 
     const lines: string[] = [
-      `## Maidoro 专注日报（${dateLabel}）`,
+      t("md.daily.heading", { date: dateLabel }),
       "",
-      `- **今日完成**：${todayRounds} 轮 · ${formatDurationZh(todayFocusSeconds)}（目标 ${dailyGoalMinutes} 分钟，${dailyGoalReached ? "已达标 ✓" : `${dailyGoalPct}%`}）`,
-      `- **连续专注**：${bond.currentStreak} 天 · 羁绊 Lv.${bond.level}「${bond.title}」`,
+      t("md.daily.summary", {
+        rounds: todayRounds,
+        duration: formatDuration(todayFocusSeconds),
+        goalMins: dailyGoalMinutes,
+        goalStatus: dailyGoalReached ? t("md.daily.goalReached") : `${dailyGoalPct}%`,
+      }),
+      t("md.daily.streakBond", {
+        streak: bond.currentStreak,
+        level: bond.level,
+        title: resolvedBondTitle,
+      }),
     ];
 
     if (todayFocusRecords.length > 0) {
-      lines.push("", "### 今日专注明细");
+      lines.push("", t("md.daily.detailsHeading"));
       for (const rec of [...todayFocusRecords].reverse()) {
         const tagPart = rec.tag ? ` \`#${rec.tag}\`` : "";
-        const modePart = rec.mode === "stopwatch" ? "（心流）" : "";
-        const statusPart = rec.completed ? "" : "（未完成）";
+        const modePart = rec.mode === "stopwatch" ? t("md.modeFlowTag") : "";
+        const statusPart = rec.completed ? "" : t("md.incompleteTag");
         const notePart = rec.note ? ` — ${rec.note}` : "";
         lines.push(
-          `- ${formatDateTimeShort(rec.startedAt).slice(6)} · ${formatDurationZh(rec.actualSeconds)}${modePart}${statusPart}${tagPart}${notePart}`,
+          `- ${formatDateTimeShort(rec.startedAt).slice(6)} · ${formatDuration(rec.actualSeconds)}${modePart}${statusPart}${tagPart}${notePart}`,
         );
       }
     }
 
     const ok = await copyTextToClipboard(lines.join("\n"));
-    showToast(ok ? "已复制今日 Markdown 专注日报" : "复制失败，请检查剪贴板权限", !ok);
+    showToast(ok ? t("toast.dailyMdCopied") : t("toast.copyFailed"), !ok);
   }, [
     todayDateStr,
     recentRecords,
@@ -1048,8 +1128,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     dailyGoalPct,
     bond.currentStreak,
     bond.level,
-    bond.title,
+    resolvedBondTitle,
+    formatDuration,
     showToast,
+    t,
   ]);
 
   useEffect(() => {
@@ -1072,81 +1154,122 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         rep = await GetWeeklyReport(weekOffset);
         setWeeklyReport(rep);
       } catch {
-        showToast("获取自然周数据失败", true);
+        showToast(t("toast.weeklyFetchFailed"), true);
         return;
       }
     }
 
-    const weekTitle = rep.weekOffset === 0 ? "本周" : rep.weekOffset === -1 ? "上周" : `${rep.startDate} 所在周`;
+    const weekTitle =
+      rep.weekOffset === 0
+        ? t("stats.weekly.thisWeek")
+        : rep.weekOffset === -1
+          ? t("stats.weekly.lastWeek")
+          : t("stats.weekly.weekOf", { date: rep.startDate });
     const rangeLabel = `${rep.startDate} ~ ${rep.endDate}`;
     const deltaSign = rep.deltaFocusSec > 0 ? "+" : rep.deltaFocusSec < 0 ? "-" : "";
-    const deltaDurationText = formatDurationZh(Math.abs(rep.deltaFocusSec));
+    const deltaDurationText = formatDuration(Math.abs(rep.deltaFocusSec));
     const wowText = !rep.hasPrevData
-      ? "上周无记录"
+      ? t("stats.weekly.wowNoPrev")
       : rep.deltaFocusSec === 0
-        ? "与上周持平"
-        : `较上周 ${deltaSign}${deltaDurationText}（${rep.deltaFocusPct > 0 ? `+${rep.deltaFocusPct}` : rep.deltaFocusPct}%）`;
+        ? t("stats.weekly.wowFlat")
+        : t("stats.weekly.wowDelta", {
+            sign: deltaSign,
+            duration: deltaDurationText,
+            pct: rep.deltaFocusPct > 0 ? `+${rep.deltaFocusPct}` : rep.deltaFocusPct,
+          });
     const roundsDeltaText = !rep.hasPrevData
       ? ""
       : rep.deltaRounds > 0
-        ? `（较上周 +${rep.deltaRounds} 轮）`
+        ? t("md.weekly.roundsDeltaUp", { delta: rep.deltaRounds })
         : rep.deltaRounds < 0
-          ? `（较上周 ${rep.deltaRounds} 轮）`
-          : "（与上周持平）";
+          ? t("md.weekly.roundsDeltaDown", { delta: rep.deltaRounds })
+          : t("md.weekly.roundsDeltaFlat");
+    const peakPart =
+      rep.peakDayDate && rep.peakDayFocusSec > 0
+        ? t("md.weekly.peakPart", {
+            date: rep.peakDayDate.slice(5),
+            weekday: formatWeekday(rep.peakDayDate),
+            duration: formatDuration(rep.peakDayFocusSec),
+          })
+        : "";
 
     const lines: string[] = [
-      `## Maidoro ${weekTitle}专注周报（${rangeLabel}）`,
+      t("md.weekly.heading", { weekTitle, range: rangeLabel }),
       "",
-      `- **总专注时长**：${formatDurationZh(rep.totalFocusSec)}（${wowText}）`,
-      `- **完成轮数**：${rep.completedRounds} 轮${roundsDeltaText} · 日均 ${formatDurationZh(rep.avgDailySec)}`,
-      `- **活跃天数**：${rep.activeDays} / 7 天${rep.peakDayDate && rep.peakDayFocusSec > 0 ? ` · 峰值 ${rep.peakDayDate.slice(5)}（${formatWeekdayZh(rep.peakDayDate)}）${formatDurationZh(rep.peakDayFocusSec)}` : ""}`,
-      `- **连续专注**：${bond.currentStreak} 天（历史最长 ${bond.longestStreak} 天）· 羁绊 Lv.${bond.level}「${bond.title}」`,
+      t("md.weekly.total", { duration: formatDuration(rep.totalFocusSec), wow: wowText }),
+      t("md.weekly.rounds", {
+        rounds: rep.completedRounds,
+        roundsDelta: roundsDeltaText,
+        avg: formatDuration(rep.avgDailySec),
+      }),
+      t("md.weekly.activeDays", { days: rep.activeDays, peak: peakPart }),
+      t("md.weekly.streakBond", {
+        streak: bond.currentStreak,
+        longest: bond.longestStreak,
+        level: bond.level,
+        title: resolvedBondTitle,
+      }),
     ];
 
     if (rep.days.length > 0) {
-      lines.push("", "### 每日专注（周一 ~ 周日）");
+      lines.push("", t("md.weekly.dailyHeading"));
       for (const d of rep.days) {
         const shortDate = d.date.slice(5);
         lines.push(
-          `- ${shortDate}（${formatWeekdayZh(d.date)}）· ${d.completedRounds || 0} 轮 · ${formatDurationZh(d.focusSeconds || 0)}`,
+          t("md.weekly.dayItem", {
+            date: shortDate,
+            weekday: formatWeekday(d.date),
+            rounds: d.completedRounds || 0,
+            duration: formatDuration(d.focusSeconds || 0),
+          }),
         );
       }
     }
 
     if (rep.tags.length > 0) {
-      const totalTagSec = rep.tags.reduce((acc, t) => acc + (t.focusSeconds || 0), 0);
-      lines.push("", "### 标签分布");
+      const totalTagSec = rep.tags.reduce((acc, item) => acc + (item.focusSeconds || 0), 0);
+      lines.push("", t("md.weekly.tagsHeading"));
       for (const item of rep.tags) {
         const pct = totalTagSec > 0 ? Math.round((item.focusSeconds / totalTagSec) * 100) : 0;
-        const name = item.tag ? `#${item.tag}` : "未分类";
+        const name = item.tag ? `#${item.tag}` : t("common.untagged");
         lines.push(
-          `- ${name}：${formatDurationZh(item.focusSeconds)} · ${item.completedRounds} 轮（${pct}%）`,
+          t("md.weekly.tagItem", {
+            name,
+            duration: formatDuration(item.focusSeconds),
+            rounds: item.completedRounds,
+            pct,
+          }),
         );
       }
     }
 
     if (rep.notes.length > 0) {
-      lines.push("", `### ${weekTitle}全部专注小记（共 ${rep.notes.length} 条）`);
+      lines.push("", t("md.weekly.notesHeading", { weekTitle, count: rep.notes.length }));
       for (const item of rep.notes) {
         const tagPart = item.tag ? ` \`#${item.tag}\`` : "";
-        const modePart = item.mode === "stopwatch" ? "（心流）" : "";
+        const modePart = item.mode === "stopwatch" ? t("md.modeFlowTag") : "";
         lines.push(
-          `- ${formatDateTimeShort(item.startedAt)} · ${formatDurationZh(item.actualSeconds)}${modePart}${tagPart} — ${item.note}`,
+          `- ${formatDateTimeShort(item.startedAt)} · ${formatDuration(item.actualSeconds)}${modePart}${tagPart} — ${item.note}`,
         );
       }
     }
 
     const ok = await copyTextToClipboard(lines.join("\n"));
-    showToast(ok ? `已复制${weekTitle} Markdown 专注周报` : "复制失败，请检查剪贴板权限", !ok);
+    showToast(ok ? t("toast.weeklyMdCopied", { weekTitle }) : t("toast.copyFailed"), !ok);
   }, [
     weeklyReport,
     weekOffset,
     bond.currentStreak,
     bond.longestStreak,
     bond.level,
-    bond.title,
+    resolvedBondTitle,
+    formatDuration,
+    formatWeekday,
     showToast,
+    t,
   ]);
+
+  const quickGuardKeywords = QUICK_GUARD_KEYWORDS_BY_LOCALE[locale] ?? QUICK_GUARD_KEYWORDS_BY_LOCALE.en;
 
   const hotkeyRows: Array<{
     field: HotkeyField;
@@ -1156,20 +1279,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   }> = [
     {
       field: "hotkeyToggle",
-      name: "开始 / 暂停",
-      desc: "全局开始或暂停当前计时",
+      name: t("settings.hotkeys.toggleName"),
+      desc: t("settings.hotkeys.toggleDesc"),
       defaultVal: DEFAULT_HOTKEYS.hotkeyToggle,
     },
     {
       field: "hotkeyVisibility",
-      name: "显示 / 隐藏",
-      desc: "快速呼出或隐藏桌宠悬浮窗",
+      name: t("settings.hotkeys.visibilityName"),
+      desc: t("settings.hotkeys.visibilityDesc"),
       defaultVal: DEFAULT_HOTKEYS.hotkeyVisibility,
     },
     {
       field: "hotkeyClickThrough",
-      name: "点击穿透",
-      desc: "开启后桌宠半透明，鼠标点击将直接穿透",
+      name: t("settings.hotkeys.clickThroughName"),
+      desc: t("settings.hotkeys.clickThroughDesc"),
       defaultVal: DEFAULT_HOTKEYS.hotkeyClickThrough,
     },
   ];
@@ -1199,7 +1322,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         <div className="setting-info">
           <span className="setting-name">{row.name}</span>
           <span className="setting-desc">
-            {row.desc}（默认 {row.defaultVal}）
+            {row.desc}
+            {t("settings.hotkeys.defaultSuffix", { val: row.defaultVal })}
           </span>
         </div>
         <div className="hotkey-group">
@@ -1208,7 +1332,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             className={`hotkey-btn${isRecording ? " is-recording" : ""}${!val && !isRecording ? " is-empty" : ""}`}
             onClick={() => setRecordingField(isRecording ? null : row.field)}
           >
-            {isRecording ? "请按下组合键…" : val || "未设置"}
+            {isRecording ? t("settings.hotkeys.recording") : val || t("settings.hotkeys.unset")}
           </button>
           {val && (
             <button
@@ -1219,7 +1343,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 patchSettings({ [row.field]: "" } as SettingsPatch);
               }}
             >
-              清空
+              {t("common.clear")}
             </button>
           )}
         </div>
@@ -1242,11 +1366,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
           </div>
           <div className="settings-brand-text">
             <h1 className="settings-title">Maidoro</h1>
-            <span className="settings-subtitle">温柔陪伴型桌面番茄钟</span>
+            <span className="settings-subtitle">{t("app.subtitle")}</span>
           </div>
         </div>
 
-        <nav className="settings-tabs" role="tablist" aria-label="视图切换">
+        <nav className="settings-tabs" role="tablist" aria-label={t("settings.tabsAria")}>
           <button
             type="button"
             role="tab"
@@ -1254,7 +1378,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             className={`settings-tab${tab === "settings" ? " is-active" : ""}`}
             onClick={() => setTab("settings")}
           >
-            设置
+            {t("settings.tabSettings")}
           </button>
           <button
             type="button"
@@ -1263,16 +1387,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             className={`settings-tab${tab === "stats" ? " is-active" : ""}`}
             onClick={() => setTab("stats")}
           >
-            统计
+            {t("settings.tabStats")}
           </button>
         </nav>
 
-        <div className="window-controls" aria-label="窗口控制">
+        <div className="window-controls" aria-label={t("settings.winControlsAria")}>
           <button
             type="button"
             className="win-ctrl-btn"
-            title="最小化"
-            aria-label="最小化"
+            title={t("settings.winMinimize")}
+            aria-label={t("settings.winMinimize")}
             onClick={() => void SettingsMinimize().catch(() => {})}
           >
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
@@ -1282,8 +1406,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
           <button
             type="button"
             className="win-ctrl-btn"
-            title="最大化 / 还原"
-            aria-label="最大化或还原"
+            title={t("settings.winMaximize")}
+            aria-label={t("settings.winMaximize")}
             onClick={() => void SettingsToggleMaximize().catch(() => {})}
           >
             <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true">
@@ -1293,8 +1417,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
           <button
             type="button"
             className="win-ctrl-btn is-close"
-            title="关闭窗口"
-            aria-label="关闭窗口"
+            title={t("settings.winClose")}
+            aria-label={t("settings.winClose")}
             onClick={() => void SettingsClose().catch(() => {})}
           >
             <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" aria-hidden="true">
@@ -1306,12 +1430,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
       {tab === "settings" ? (
         <div className="settings-workspace">
-          <aside className="settings-sidebar" aria-label="设置分类">
+          <aside className="settings-sidebar" aria-label={t("settings.sidebarAria")}>
             {(
               [
                 {
                   id: "focus",
-                  label: "专注节奏",
+                  label: t("settings.navFocus"),
                   dot: "",
                   icon: (
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1322,7 +1446,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 },
                 {
                   id: "audio",
-                  label: "声音与防分心",
+                  label: t("settings.navAudio"),
                   dot: ambient.enabled ? "is-cyan" : focusGuard.enabled ? "is-amber" : "",
                   icon: (
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1334,7 +1458,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 },
                 {
                   id: "appearance",
-                  label: "外观与桌宠",
+                  label: t("settings.navAppearance"),
                   dot: "",
                   icon: (
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1347,7 +1471,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 },
                 {
                   id: "advanced",
-                  label: "快捷键与高级",
+                  label: t("settings.navAdvanced"),
                   dot: "",
                   icon: (
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1386,11 +1510,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot" />
-                  番茄钟节奏
+                  {t("settings.rhythm.title")}
                 </h2>
                 <div className="inline-controls is-nowrap">
                   <span className="card-hint">
-                    {isTimerActive ? "计时进行中，修改将在下一轮生效" : "修改后自动保存生效"}
+                    {isTimerActive ? t("settings.rhythm.hintActive") : t("settings.rhythm.hintAutoSave")}
                   </span>
                   {isRhythmModified && (
                     <button
@@ -1398,7 +1522,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       className="btn btn-xs"
                       onClick={handleResetRhythmDefaults}
                     >
-                      恢复默认
+                      {t("common.resetDefault")}
                     </button>
                   )}
                 </div>
@@ -1406,32 +1530,32 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
               {isTimerActive && (
                 <div className="settings-inline-notice is-amber" role="status">
-                  当前轮次正在进行或已暂停，调整时长与计时模式会立即保存，并在下一轮开始时生效。
+                  {t("settings.rhythm.activeNotice")}
                 </div>
               )}
 
               {/* Mode Switcher */}
               <div className="mode-bar">
-                <div className="mode-segment" role="group" aria-label="计时模式">
+                <div className="mode-segment" role="group" aria-label={t("settings.rhythm.modeAria")}>
                   <button
                     type="button"
                     className={`mode-seg-btn${!isStopwatchMode ? " is-active" : ""}`}
                     onClick={() => patchSettings({ timerMode: "countdown" })}
                   >
-                    经典倒计时
+                    {t("settings.rhythm.modeCountdown")}
                   </button>
                   <button
                     type="button"
                     className={`mode-seg-btn${isStopwatchMode ? " is-active" : ""}`}
                     onClick={() => patchSettings({ timerMode: "stopwatch" })}
                   >
-                    心流正计时
+                    {t("settings.rhythm.modeStopwatch")}
                   </button>
                 </div>
                 <span className="mode-hint">
                   {isStopwatchMode
-                    ? "从 00:00 向上计时，随时点击「完成」结算并进入休息"
-                    : "按预设或自定义时长倒计时，自动衔接短休与长休"}
+                    ? t("settings.rhythm.modeHintStopwatch")
+                    : t("settings.rhythm.modeHintCountdown")}
                 </span>
               </div>
 
@@ -1450,8 +1574,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       className={`preset-btn${isMatched ? " is-active" : ""}`}
                       onClick={() => handleApplyPreset(preset)}
                     >
-                      <span className="preset-label">{preset.label}</span>
-                      <span className="preset-sub">{preset.sub}</span>
+                      <span className="preset-label">{t(preset.labelKey)}</span>
+                      <span className="preset-sub">{t(preset.subKey)}</span>
                     </button>
                   );
                 })}
@@ -1459,32 +1583,36 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
               <div className="duration-grid">
                 <NumberStepper
-                  label="专注时长"
-                  unit={isStopwatchMode ? "分钟 / 进度环（默认 25）" : "分钟 / 轮（默认 25）"}
+                  label={t("settings.rhythm.focusLabel")}
+                  unit={
+                    isStopwatchMode
+                      ? t("settings.rhythm.focusUnitStopwatch")
+                      : t("settings.rhythm.focusUnitCountdown")
+                  }
                   value={settings.focusMinutes}
                   min={1}
                   max={180}
                   onChange={(v) => patchSettings({ focusMinutes: v })}
                 />
                 <NumberStepper
-                  label="短休时长"
-                  unit="分钟（默认 5）"
+                  label={t("settings.rhythm.shortBreakLabel")}
+                  unit={t("settings.rhythm.shortBreakUnit")}
                   value={settings.shortBreakMinutes}
                   min={1}
                   max={60}
                   onChange={(v) => patchSettings({ shortBreakMinutes: v })}
                 />
                 <NumberStepper
-                  label="长休时长"
-                  unit="分钟（默认 15）"
+                  label={t("settings.rhythm.longBreakLabel")}
+                  unit={t("settings.rhythm.longBreakUnit")}
                   value={settings.longBreakMinutes}
                   min={1}
                   max={90}
                   onChange={(v) => patchSettings({ longBreakMinutes: v })}
                 />
                 <NumberStepper
-                  label="长休轮次"
-                  unit="每完成几轮进入长休（默认 4）"
+                  label={t("settings.rhythm.roundsLabel")}
+                  unit={t("settings.rhythm.roundsUnit")}
                   value={settings.roundsBeforeLongBreak}
                   min={1}
                   max={12}
@@ -1492,8 +1620,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 />
                 <div className="duration-item duration-item-wide">
                   <div>
-                    <div className="duration-label">每日专注目标</div>
-                    <div className="duration-unit">分钟 / 天（默认 100）</div>
+                    <div className="duration-label">{t("settings.rhythm.dailyGoalLabel")}</div>
+                    <div className="duration-unit">{t("settings.rhythm.dailyGoalUnit")}</div>
                   </div>
                   <div className="goal-wide-controls">
                     <div className="goal-quick-pills">
@@ -1512,7 +1640,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       <button
                         type="button"
                         className="stepper-btn"
-                        aria-label="减少每日专注目标"
+                        aria-label={t("settings.rhythm.dailyGoalDec")}
                         onClick={() =>
                           patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes - 5, 15, 720) })
                         }
@@ -1535,7 +1663,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       <button
                         type="button"
                         className="stepper-btn"
-                        aria-label="增加每日专注目标"
+                        aria-label={t("settings.rhythm.dailyGoalInc")}
                         onClick={() =>
                           patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes + 5, 15, 720) })
                         }
@@ -1550,22 +1678,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="setting-list rhythm-flow-list">
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">自动开始休息</span>
-                    <span className="setting-desc">专注结束后自动进入短休或长休倒计时（默认关闭）</span>
+                    <span className="setting-name">{t("settings.rhythm.autoBreakName")}</span>
+                    <span className="setting-desc">{t("settings.rhythm.autoBreakDesc")}</span>
                   </div>
                   <Switch
-                    label="自动开始休息"
+                    label={t("settings.rhythm.autoBreakName")}
                     checked={settings.autoStartBreak}
                     onChange={(v) => patchSettings({ autoStartBreak: v })}
                   />
                 </div>
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">自动开始专注</span>
-                    <span className="setting-desc">休息结束后自动开始下一轮专注（默认关闭）</span>
+                    <span className="setting-name">{t("settings.rhythm.autoFocusName")}</span>
+                    <span className="setting-desc">{t("settings.rhythm.autoFocusDesc")}</span>
                   </div>
                   <Switch
-                    label="自动开始专注"
+                    label={t("settings.rhythm.autoFocusName")}
                     checked={settings.autoStartFocus}
                     onChange={(v) => patchSettings({ autoStartFocus: v })}
                   />
@@ -1578,16 +1706,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot is-cyan" />
-                  常用标签库
+                  {t("settings.tags.title")}
                 </h2>
                 <span className="card-hint">
-                  共 {tags.length}/16 个 · 切换标签与填写小记请点桌宠胶囊
+                  {t("settings.tags.countHint", { count: tags.length })}
                 </span>
               </div>
 
               <div className="tag-chip-list">
                 {tags.length === 0 ? (
-                  <span className="card-hint">暂无常用标签，在下方添加一个吧</span>
+                  <span className="card-hint">{t("settings.tags.empty")}</span>
                 ) : (
                   tags.map((tag) => (
                     <div key={tag} className="tag-chip-group">
@@ -1595,8 +1723,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       <button
                         type="button"
                         className="tag-chip-remove"
-                        aria-label={`删除标签 ${tag}`}
-                        title="删除标签"
+                        aria-label={t("settings.tags.removeAria", { tag })}
+                        title={t("settings.tags.removeTitle")}
                         onClick={() => handleRemoveTag(tag)}
                       >
                         ×
@@ -1617,7 +1745,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   type="text"
                   className="tag-add-input"
                   maxLength={20}
-                  placeholder="输入新标签（如：写论文、复习、画画）…"
+                  placeholder={t("settings.tags.placeholder")}
                   value={newTagInput}
                   onChange={(e) => setNewTagInput(e.target.value)}
                 />
@@ -1626,7 +1754,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   className="btn btn-primary"
                   disabled={!newTagInput.trim()}
                 >
-                  添加标签
+                  {t("settings.tags.addBtn")}
                 </button>
               </form>
             </section>
@@ -1640,20 +1768,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot" />
-                  提示音
+                  {t("settings.sound.title")}
                 </h2>
                 <span className="card-hint">
-                  {settings.soundEnabled ? "已开启" : "已静音"}
+                  {settings.soundEnabled ? t("settings.sound.statusOn") : t("settings.sound.statusMuted")}
                 </span>
               </div>
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">启用提示音</span>
-                    <span className="setting-desc">开始专注、进入休息或完成时播放柔和提示音（默认开启）</span>
+                    <span className="setting-name">{t("settings.sound.enableName")}</span>
+                    <span className="setting-desc">{t("settings.sound.enableDesc")}</span>
                   </div>
                   <Switch
-                    label="启用提示音"
+                    label={t("settings.sound.enableName")}
                     checked={settings.soundEnabled}
                     onChange={(v) => patchSettings({ soundEnabled: v })}
                   />
@@ -1661,17 +1789,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
                 <div className={`setting-row${!settings.soundEnabled ? " is-disabled" : ""}`}>
                   <div className="setting-info">
-                    <span className="setting-name">提示音量</span>
+                    <span className="setting-name">{t("settings.sound.volumeName")}</span>
                     <span className="setting-desc">
                       {settings.soundEnabled
-                        ? "调节提示音音量，可随时试听（默认 70%）"
-                        : "请先开启提示音后再调节音量"}
+                        ? t("settings.sound.volumeDescOn")
+                        : t("settings.sound.volumeDescOff")}
                     </span>
                   </div>
                   <div className="inline-controls is-nowrap">
                     <input
                       type="range"
-                      aria-label="提示音量"
+                      aria-label={t("settings.sound.volumeName")}
                       className="volume-slider"
                       disabled={!settings.soundEnabled}
                       min={0}
@@ -1694,7 +1822,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       disabled={!settings.soundEnabled}
                       onClick={handlePreviewSound}
                     >
-                      试听
+                      {t("settings.sound.previewBtn")}
                     </button>
                   </div>
                 </div>
@@ -1706,25 +1834,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot is-cyan" />
-                  环境白噪音
+                  {t("settings.ambient.title")}
                 </h2>
                 <span className="card-hint">
                   {!ambient.enabled
-                    ? "已关闭"
+                    ? t("settings.ambient.statusOff")
                     : ambient.followFocus && state.timer.state !== "focus"
-                      ? "专注时自动淡入"
-                      : "实时混音播放中"}
+                      ? t("settings.ambient.statusFollowFocus")
+                      : t("settings.ambient.statusPlaying")}
                 </span>
               </div>
 
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">启用环境白噪音</span>
-                    <span className="setting-desc">纯本地实时合成，自由混搭多轨沉浸氛围（默认关闭）</span>
+                    <span className="setting-name">{t("settings.ambient.enableName")}</span>
+                    <span className="setting-desc">{t("settings.ambient.enableDesc")}</span>
                   </div>
                   <Switch
-                    label="启用环境白噪音"
+                    label={t("settings.ambient.enableName")}
                     checked={ambient.enabled}
                     onChange={(v) => {
                       const hasAny = Object.values(ambient.tracks).some((val) => val > 0.005);
@@ -1739,11 +1867,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">仅专注时自动播放</span>
-                    <span className="setting-desc">开始专注时平滑淡入，休息或暂停时自动淡出（默认开启）</span>
+                    <span className="setting-name">{t("settings.ambient.followFocusName")}</span>
+                    <span className="setting-desc">{t("settings.ambient.followFocusDesc")}</span>
                   </div>
                   <Switch
-                    label="仅专注时自动播放"
+                    label={t("settings.ambient.followFocusName")}
                     checked={ambient.followFocus}
                     onChange={(v) => patchAmbient({ followFocus: v })}
                   />
@@ -1751,14 +1879,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">主音量</span>
-                    <span className="setting-desc">统一调节所有白噪音轨道的音量（默认 55%）</span>
+                    <span className="setting-name">{t("settings.ambient.masterName")}</span>
+                    <span className="setting-desc">{t("settings.ambient.masterDesc")}</span>
                   </div>
                   <div className="inline-controls is-nowrap">
                     <input
                       type="range"
                       className="volume-slider"
-                      aria-label="白噪音主音量"
+                      aria-label={t("settings.ambient.masterAria")}
                       min={0}
                       max={100}
                       step={5}
@@ -1783,6 +1911,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     AMBIENT_TRACK_META.every(
                       (m) => Math.abs((ambient.tracks[m.id] ?? 0) - (preset.tracks[m.id] ?? 0)) < 0.03,
                     );
+                  const meta = AMBIENT_PRESET_I18N[preset.id];
                   return (
                     <button
                       key={preset.id}
@@ -1790,8 +1919,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       className={`preset-btn${matched ? " is-active" : ""}`}
                       onClick={() => handleApplyAmbientPreset(preset)}
                     >
-                      <span className="preset-label">{preset.label}</span>
-                      <span className="preset-sub">{preset.desc}</span>
+                      <span className="preset-label">{meta ? t(meta.labelKey) : preset.label}</span>
+                      <span className="preset-sub">{meta ? t(meta.descKey) : preset.desc}</span>
                     </button>
                   );
                 })}
@@ -1805,8 +1934,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   aria-expanded={showAmbientTracks}
                   onClick={() => setShowAmbientTracks((v) => !v)}
                 >
-                  <span>自定义 5 轨混音细节</span>
-                  <span className="collapsible-chevron">{showAmbientTracks ? "收起 ▴" : "展开 ▾"}</span>
+                  <span>{t("settings.ambient.customTracksToggle")}</span>
+                  <span className="collapsible-chevron">
+                    {showAmbientTracks ? t("common.collapse") : t("common.expand")}
+                  </span>
                 </button>
               </div>
 
@@ -1816,6 +1947,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     const vol = clamp(ambient.tracks[track.id] ?? 0, 0, 1);
                     const pct = Math.round(vol * 100);
                     const isActive = pct > 0;
+                    const trMeta = AMBIENT_TRACK_I18N[track.id];
+                    const trLabel = trMeta ? t(trMeta.labelKey) : track.label;
+                    const trDesc = trMeta ? t(trMeta.descKey) : track.desc;
                     return (
                       <div
                         key={track.id}
@@ -1824,20 +1958,28 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         <button
                           type="button"
                           className={`ambient-track-toggle${isActive ? " is-on" : ""}`}
-                          title={isActive ? `静音 ${track.label}` : `开启 ${track.label}`}
-                          aria-label={isActive ? `静音 ${track.label}` : `开启 ${track.label}`}
+                          title={
+                            isActive
+                              ? t("settings.ambient.muteTrack", { label: trLabel })
+                              : t("settings.ambient.unmuteTrack", { label: trLabel })
+                          }
+                          aria-label={
+                            isActive
+                              ? t("settings.ambient.muteTrack", { label: trLabel })
+                              : t("settings.ambient.unmuteTrack", { label: trLabel })
+                          }
                           onClick={() => handleToggleTrackQuick(track.id)}
                         >
                           <span className="ambient-track-dot" />
                         </button>
                         <div className="ambient-track-info">
-                          <span className="ambient-track-name">{track.label}</span>
-                          <span className="ambient-track-desc">{track.desc}</span>
+                          <span className="ambient-track-name">{trLabel}</span>
+                          <span className="ambient-track-desc">{trDesc}</span>
                         </div>
                         <input
                           type="range"
                           className="ambient-track-slider"
-                          aria-label={`${track.label}音量`}
+                          aria-label={t("settings.ambient.trackVolumeAria", { label: trLabel })}
                           min={0}
                           max={100}
                           step={5}
@@ -1860,27 +2002,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot is-amber" />
-                  温和防分心
+                  {t("settings.guard.title")}
                 </h2>
                 <span className="card-hint">
                   {!focusGuard.enabled
-                    ? "未开启 · 仅本地实时比对，不保存记录"
+                    ? t("settings.guard.statusOff")
                     : state.guardSnoozed
-                      ? "本轮已暂不提醒"
-                      : "专注期间自动守护"}
+                      ? t("settings.guard.statusSnoozed")
+                      : t("settings.guard.statusActive")}
                 </span>
               </div>
 
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">启用温和防分心</span>
-                    <span className="setting-desc">
-                      专注时停留在分心窗口超过宽限时间，桌宠会轻轻提醒（不锁屏、不记录历史，默认关闭）
-                    </span>
+                    <span className="setting-name">{t("settings.guard.enableName")}</span>
+                    <span className="setting-desc">{t("settings.guard.enableDesc")}</span>
                   </div>
                   <Switch
-                    label="启用温和防分心"
+                    label={t("settings.guard.enableName")}
                     checked={focusGuard.enabled}
                     onChange={(v) => patchFocusGuard({ enabled: v })}
                   />
@@ -1891,7 +2031,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <>
                   {/* Pick from currently open desktop windows */}
                   <div className="guard-picker-bar">
-                    <span className="guard-section-label">不知道进程名？从当前打开的窗口一键添加</span>
+                    <span className="guard-section-label">{t("settings.guard.pickerHint")}</span>
                     <div className="inline-controls">
                       {showWindowPicker && (
                         <button
@@ -1899,7 +2039,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           className="btn btn-ghost"
                           onClick={() => setShowWindowPicker(false)}
                         >
-                          收起
+                          {t("common.close")}
                         </button>
                       )}
                       <button
@@ -1908,7 +2048,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         disabled={loadingWindows}
                         onClick={() => void handleRefreshOpenWindows()}
                       >
-                        {loadingWindows ? "读取中…" : showWindowPicker ? "刷新窗口" : "读取当前窗口"}
+                        {loadingWindows
+                          ? t("settings.guard.loadingWindows")
+                          : showWindowPicker
+                            ? t("settings.guard.refreshWindows")
+                            : t("settings.guard.readWindows")}
                       </button>
                     </div>
                   </div>
@@ -1918,7 +2062,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       <input
                         type="text"
                         className="tag-add-input guard-window-search"
-                        placeholder="按进程名或窗口标题筛选（如：weixin、微信、chrome）…"
+                        placeholder={t("settings.guard.searchPlaceholder")}
                         value={windowFilter}
                         onChange={(e) => setWindowFilter(e.target.value)}
                       />
@@ -1926,8 +2070,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         {filteredOpenWindows.length === 0 ? (
                           <div className="guard-window-empty">
                             {openWindows.length === 0
-                              ? "暂未检测到其他桌面窗口"
-                              : "未找到匹配窗口，试试换个关键词"}
+                              ? t("settings.guard.noWindows")
+                              : t("settings.guard.noMatchingWindows")}
                           </div>
                         ) : (
                           filteredOpenWindows.map((w, idx) => {
@@ -1955,7 +2099,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                     disabled={procAdded}
                                     onClick={() => handleAddGuardProcess(w.processName)}
                                   >
-                                    {procAdded ? "已加进程" : "+ 进程"}
+                                    {procAdded ? t("settings.guard.procAdded") : t("settings.guard.addProcShort")}
                                   </button>
                                   <button
                                     type="button"
@@ -1963,7 +2107,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                     disabled={kwAdded || !kwCandidate}
                                     onClick={() => handleAddGuardKeyword(kwCandidate)}
                                   >
-                                    {kwAdded ? "已加标题" : "+ 标题"}
+                                    {kwAdded ? t("settings.guard.titleAdded") : t("settings.guard.addTitleShort")}
                                   </button>
                                 </div>
                               </div>
@@ -1977,12 +2121,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   {/* Distracting Processes */}
                   <div className="guard-block">
                     <div className="guard-block-head">
-                      <span className="guard-section-label">分心应用（进程名）</span>
+                      <span className="guard-section-label">{t("settings.guard.procsLabel")}</span>
                       <div className="guard-quick-row">
                         {QUICK_GUARD_PROCESSES.map((item) => {
                           const exists = focusGuard.processes.some(
                             (p) => p.toLowerCase() === item.value,
                           );
+                          const itemLabel = item.labelKey ? t(item.labelKey) : item.label;
                           return (
                             <button
                               key={item.value}
@@ -1991,7 +2136,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                               disabled={exists}
                               onClick={() => handleAddGuardProcess(item.value)}
                             >
-                              {exists ? "✓" : "+"} {item.label}
+                              {exists ? "✓" : "+"} {itemLabel}
                             </button>
                           );
                         })}
@@ -2004,7 +2149,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           <button
                             type="button"
                             className="tag-chip-remove"
-                            aria-label={`移除进程 ${proc}`}
+                            aria-label={t("settings.guard.removeProcAria", { proc })}
                             onClick={() => handleRemoveGuardProcess(proc)}
                           >
                             ×
@@ -2023,12 +2168,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         type="text"
                         className="tag-add-input"
                         maxLength={64}
-                        placeholder="输入进程名（如：steam.exe、wechat.exe）…"
+                        placeholder={t("settings.guard.procPlaceholder")}
                         value={newProcInput}
                         onChange={(e) => setNewProcInput(e.target.value)}
                       />
                       <button type="submit" className="btn" disabled={!newProcInput.trim()}>
-                        添加进程
+                        {t("settings.guard.addProcBtn")}
                       </button>
                     </form>
                   </div>
@@ -2036,9 +2181,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   {/* Distracting Title Keywords */}
                   <div className="guard-block">
                     <div className="guard-block-head">
-                      <span className="guard-section-label">分心网页（窗口标题关键词）</span>
+                      <span className="guard-section-label">{t("settings.guard.keywordsLabel")}</span>
                       <div className="guard-quick-row">
-                        {QUICK_GUARD_KEYWORDS.map((kw) => {
+                        {quickGuardKeywords.map((kw) => {
                           const exists = focusGuard.titleKeywords.some(
                             (k) => k.toLowerCase() === kw.toLowerCase(),
                           );
@@ -2063,7 +2208,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           <button
                             type="button"
                             className="tag-chip-remove"
-                            aria-label={`移除关键词 ${kw}`}
+                            aria-label={t("settings.guard.removeKwAria", { kw })}
                             onClick={() => handleRemoveGuardKeyword(kw)}
                           >
                             ×
@@ -2082,12 +2227,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         type="text"
                         className="tag-add-input"
                         maxLength={32}
-                        placeholder="输入网页/窗口标题关键词（如：哔哩哔哩、抖音）…"
+                        placeholder={t("settings.guard.kwPlaceholder")}
                         value={newKwInput}
                         onChange={(e) => setNewKwInput(e.target.value)}
                       />
                       <button type="submit" className="btn" disabled={!newKwInput.trim()}>
-                        添加关键词
+                        {t("settings.guard.addKwBtn")}
                       </button>
                     </form>
                   </div>
@@ -2101,9 +2246,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       onClick={() => setShowGuardAdvanced((v) => !v)}
                     >
                       <span>
-                        高级参数（宽限 {focusGuard.graceSeconds}s · 冷却 {focusGuard.cooldownSeconds}s）
+                        {t("settings.guard.advancedSummary", {
+                          grace: focusGuard.graceSeconds,
+                          cooldown: focusGuard.cooldownSeconds,
+                        })}
                       </span>
-                      <span className="collapsible-chevron">{showGuardAdvanced ? "收起 ▴" : "展开 ▾"}</span>
+                      <span className="collapsible-chevron">
+                        {showGuardAdvanced ? t("common.collapse") : t("common.expand")}
+                      </span>
                     </button>
                   </div>
 
@@ -2111,16 +2261,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <div className="collapsible-body">
                       <div className="duration-grid">
                         <NumberStepper
-                          label="宽限时间"
-                          unit="秒（短瞄不误报，默认 10）"
+                          label={t("settings.guard.graceLabel")}
+                          unit={t("settings.guard.graceUnit")}
                           value={focusGuard.graceSeconds}
                           min={5}
                           max={60}
                           onChange={(v) => patchFocusGuard({ graceSeconds: v })}
                         />
                         <NumberStepper
-                          label="提醒冷却"
-                          unit="秒（避免频繁打扰，默认 90）"
+                          label={t("settings.guard.cooldownLabel")}
+                          unit={t("settings.guard.cooldownUnit")}
                           value={focusGuard.cooldownSeconds}
                           min={30}
                           max={300}
@@ -2131,15 +2281,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       <div className="setting-list guard-advanced-list">
                         <div className={`setting-row${!settings.soundEnabled ? " is-disabled" : ""}`}>
                           <div className="setting-info">
-                            <span className="setting-name">分心时附带轻提示音</span>
+                            <span className="setting-name">{t("settings.guard.soundAlertName")}</span>
                             <span className="setting-desc">
                               {settings.soundEnabled
-                                ? "默认仅气泡提醒，开启后附带柔和提示音"
-                                : "需先开启上方全局提示音才可生效"}
+                                ? t("settings.guard.soundAlertDescOn")
+                                : t("settings.guard.soundAlertDescOff")}
                             </span>
                           </div>
                           <Switch
-                            label="分心时附带轻提示音"
+                            label={t("settings.guard.soundAlertName")}
                             checked={focusGuard.soundAlert}
                             disabled={!settings.soundEnabled}
                             onChange={(v) => patchFocusGuard({ soundAlert: v })}
@@ -2161,21 +2311,42 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot" />
-                  外观与桌宠
+                  {t("settings.appearance.title")}
                 </h2>
               </div>
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">界面外观</span>
-                    <span className="setting-desc">切换设置与统计窗口的深浅色主题（默认跟随系统）</span>
+                    <span className="setting-name">{t("settings.appearance.languageName")}</span>
+                    <span className="setting-desc">{t("settings.appearance.languageDesc")}</span>
                   </div>
-                  <div className="mode-segment" role="group" aria-label="界面外观">
+                  <select
+                    className="manual-input"
+                    aria-label={t("settings.appearance.languageAria")}
+                    value={settings.language || "system"}
+                    onChange={(e) =>
+                      patchSettings({ language: e.target.value as LanguageMode })
+                    }
+                  >
+                    {LANGUAGE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {t(opt.labelKey)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.appearance.themeModeName")}</span>
+                    <span className="setting-desc">{t("settings.appearance.themeModeDesc")}</span>
+                  </div>
+                  <div className="mode-segment" role="group" aria-label={t("settings.appearance.themeModeAria")}>
                     {(
                       [
-                        { value: "system", label: "跟随系统" },
-                        { value: "light", label: "浅色" },
-                        { value: "dark", label: "深色" },
+                        { value: "system", label: t("settings.appearance.system") },
+                        { value: "light", label: t("settings.appearance.light") },
+                        { value: "dark", label: t("settings.appearance.dark") },
                       ] as const
                     ).map((opt) => (
                       <button
@@ -2192,17 +2363,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">桌宠大小</span>
+                    <span className="setting-name">{t("settings.appearance.petSizeName")}</span>
                     <span className="setting-desc">
                       {windowState?.miniMode
-                        ? `当前处于迷你模式，退出后按此比例显示（默认 ${defaultPetScalePct}%）`
-                        : `调节缩放比例（60%–180%，默认 ${defaultPetScalePct}%；桌宠上可 Ctrl + 滚轮微调）`}
+                        ? t("settings.appearance.petSizeDescMini", { pct: defaultPetScalePct })
+                        : t("settings.appearance.petSizeDescNormal", { pct: defaultPetScalePct })}
                     </span>
                   </div>
                   <div className="inline-controls is-nowrap">
                     <input
                       type="range"
-                      aria-label="桌宠大小滑块"
+                      aria-label={t("settings.appearance.petSizeSliderAria")}
                       className="volume-slider"
                       min={60}
                       max={180}
@@ -2220,20 +2391,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       disabled={Math.abs(petScale - defaultPetScale) < 0.015}
                       onClick={() => void handleSetPetScale(defaultPetScale, true)}
                     >
-                      重置
+                      {t("common.reset")}
                     </button>
                   </div>
                 </div>
 
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">桌宠不透明度</span>
-                    <span className="setting-desc">调节桌宠不透明度（60%–100%，默认 100%）</span>
+                    <span className="setting-name">{t("settings.appearance.petOpacityName")}</span>
+                    <span className="setting-desc">{t("settings.appearance.petOpacityDesc")}</span>
                   </div>
                   <div className="inline-controls is-nowrap">
                     <input
                       type="range"
-                      aria-label="桌宠不透明度滑块"
+                      aria-label={t("settings.appearance.petOpacitySliderAria")}
                       className="volume-slider"
                       min={60}
                       max={100}
@@ -2253,7 +2424,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       disabled={petOpacityPct >= 100}
                       onClick={() => patchSettings({ petOpacity: 1.0 })}
                     >
-                      重置
+                      {t("common.reset")}
                     </button>
                   </div>
                 </div>
@@ -2261,8 +2432,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="setting-row theme-picker-row">
                   <div className="theme-picker-head">
                     <div className="setting-info">
-                      <span className="setting-name">角色主题包</span>
-                      <span className="setting-desc">点击卡片切换，支持导入 .zip 并即时生效</span>
+                      <span className="setting-name">{t("settings.appearance.themePacksName")}</span>
+                      <span className="setting-desc">{t("settings.appearance.themePacksDesc")}</span>
                     </div>
                     <div className="inline-controls">
                       <button
@@ -2271,35 +2442,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         disabled={importingTheme}
                         onClick={() => void handleImportThemeZip()}
                       >
-                        {importingTheme ? "导入中…" : "导入 .zip"}
+                        {importingTheme ? t("settings.appearance.importing") : t("settings.appearance.importZip")}
                       </button>
                       <button type="button" className="btn" onClick={handleOpenThemesDir}>
-                        主题目录
+                        {t("settings.appearance.themesDir")}
                       </button>
                     </div>
                   </div>
 
-                  <div className="theme-card-grid" role="radiogroup" aria-label="选择角色主题包">
-                    {themes.map((t) => {
-                      const isActive = settings.activeTheme === t.id;
-                      const previewUrl = t.preview
-                        ? buildAssetUrl(t.id, t.preview, themeVersion)
+                  <div className="theme-card-grid" role="radiogroup" aria-label={t("settings.appearance.themePickerAria")}>
+                    {themes.map((th) => {
+                      const isActive = settings.activeTheme === th.id;
+                      const previewUrl = th.preview
+                        ? buildAssetUrl(th.id, th.preview, themeVersion)
                         : "";
-                      const isVid = t.preview ? isVideoMedia(t.preview) : false;
-                      const accent = t.primaryColor || "var(--brand-pink)";
+                      const isVid = th.preview ? isVideoMedia(th.preview) : false;
+                      const accent = th.primaryColor || "var(--brand-pink)";
                       const isCustom = Boolean(
-                        t.source && t.source !== "builtin" && t.source !== "embedded",
+                        th.source && th.source !== "builtin" && th.source !== "embedded",
                       );
                       return (
                         <button
-                          key={t.id}
+                          key={th.id}
                           type="button"
                           role="radio"
                           aria-checked={isActive}
                           className={`theme-card${isActive ? " is-active" : ""}`}
                           onClick={() => {
                             if (!isActive) {
-                              patchSettings({ activeTheme: t.id });
+                              patchSettings({ activeTheme: th.id });
                             }
                           }}
                         >
@@ -2320,7 +2491,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 <img
                                   className="theme-card-img"
                                   src={previewUrl}
-                                  alt={t.name}
+                                  alt={th.name}
                                   loading="lazy"
                                   draggable={false}
                                 />
@@ -2341,19 +2512,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 style={{ background: accent }}
                                 aria-hidden="true"
                               />
-                              <span className="theme-card-name">{t.name}</span>
+                              <span className="theme-card-name">{th.name}</span>
                               {isActive ? (
-                                <span className="theme-card-badge is-active">使用中</span>
+                                <span className="theme-card-badge is-active">{t("settings.appearance.badgeActive")}</span>
                               ) : (
                                 <span className="theme-card-badge">
-                                  {isCustom ? "自定义" : "内置"}
+                                  {isCustom ? t("settings.appearance.badgeCustom") : t("settings.appearance.badgeBuiltin")}
                                 </span>
                               )}
                             </div>
                             <span className="theme-card-desc">
-                              {t.description || "支持自定义角色与台词的主题包"}
+                              {th.description || t("settings.appearance.themeFallbackDesc")}
                             </span>
-                            <span className="theme-card-author">by {t.author || "Maidoro"}</span>
+                            <span className="theme-card-author">by {th.author || "Maidoro"}</span>
                           </div>
                         </button>
                       );
@@ -2372,17 +2543,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot is-cyan" />
-                  全局快捷键
+                  {t("settings.hotkeys.title")}
                 </h2>
                 <div className="inline-controls is-nowrap">
-                  <span className="card-hint">点击录制，Esc 取消、Backspace 清空</span>
+                  <span className="card-hint">{t("settings.hotkeys.hint")}</span>
                   {isHotkeysModified && (
                     <button
                       type="button"
                       className="btn btn-xs"
                       onClick={handleResetHotkeysDefaults}
                     >
-                      恢复默认
+                      {t("common.resetDefault")}
                     </button>
                   )}
                 </div>
@@ -2395,26 +2566,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot" />
-                  启动与数据备份
+                  {t("settings.backup.title")}
                 </h2>
-                <span className="card-hint">包含设置、窗口状态与全部记录</span>
+                <span className="card-hint">{t("settings.backup.hint")}</span>
               </div>
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">开机自启</span>
-                    <span className="setting-desc">登录系统时自动启动桌宠陪伴（默认关闭）</span>
+                    <span className="setting-name">{t("settings.backup.openAtLoginName")}</span>
+                    <span className="setting-desc">{t("settings.backup.openAtLoginDesc")}</span>
                   </div>
                   <Switch
-                    label="开机自启"
+                    label={t("settings.backup.openAtLoginName")}
                     checked={settings.openAtLogin}
                     onChange={(v) => patchSettings({ openAtLogin: v })}
                   />
                 </div>
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">导出 JSON 备份</span>
-                    <span className="setting-desc">导出单个备份文件，方便换机或重装前留档</span>
+                    <span className="setting-name">{t("settings.backup.exportName")}</span>
+                    <span className="setting-desc">{t("settings.backup.exportDesc")}</span>
                   </div>
                   <button
                     type="button"
@@ -2422,13 +2593,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     disabled={backupBusy}
                     onClick={() => void handleExportBackup()}
                   >
-                    {backupBusy ? "处理中…" : "导出备份"}
+                    {backupBusy ? t("common.processing") : t("settings.backup.exportBtn")}
                   </button>
                 </div>
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">合并恢复备份</span>
-                    <span className="setting-desc">保留现有专注记录，仅补充备份中的历史数据</span>
+                    <span className="setting-name">{t("settings.backup.mergeName")}</span>
+                    <span className="setting-desc">{t("settings.backup.mergeDesc")}</span>
                   </div>
                   <button
                     type="button"
@@ -2436,7 +2607,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     disabled={backupBusy}
                     onClick={() => void handleImportBackup("merge")}
                   >
-                    合并恢复
+                    {t("settings.backup.mergeBtn")}
                   </button>
                 </div>
               </div>
@@ -2447,7 +2618,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot is-cyan" />
-                  主题开发者工具
+                  {t("settings.devTool.title")}
                 </h2>
                 <button
                   type="button"
@@ -2455,12 +2626,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   aria-expanded={showMotionDebug}
                   onClick={() => setShowMotionDebug((v) => !v)}
                 >
-                  {showMotionDebug ? "收起动作调试台" : "展开动作调试台"}
+                  {showMotionDebug ? t("settings.devTool.collapse") : t("settings.devTool.expand")}
                 </button>
               </div>
-              <p className="dev-tool-desc">
-                用于主题包作者预览状态过渡、检查脚底锚点与帧对齐；调试参数仅作临时预览，不会写入设置。
-              </p>
+              <p className="dev-tool-desc">{t("settings.devTool.desc")}</p>
               {showMotionDebug && (
                 <div className="dev-tool-body">
                   <MotionDebugPanel
@@ -2477,29 +2646,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot is-danger" />
-                  维护与危险操作
+                  {t("settings.danger.title")}
                 </h2>
-                <span className="card-hint">重置或覆盖类操作请谨慎确认</span>
+                <span className="card-hint">{t("settings.danger.hint")}</span>
               </div>
               <div className="setting-list">
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">重置桌宠位置</span>
-                    <span className="setting-desc">多屏切换或拖到边缘找不到桌宠时，一键召回至主屏右下角</span>
+                    <span className="setting-name">{t("settings.danger.resetPosName")}</span>
+                    <span className="setting-desc">{t("settings.danger.resetPosDesc")}</span>
                   </div>
                   <button
                     type="button"
                     className="btn"
                     onClick={() => void handleResetPetPosition()}
                   >
-                    重置位置
+                    {t("settings.danger.resetPosBtn")}
                   </button>
                 </div>
 
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">恢复全部默认设置</span>
-                    <span className="setting-desc">将时长、声音、防分心、外观与快捷键重置为出厂默认值（保留专注历史）</span>
+                    <span className="setting-name">{t("settings.danger.resetAllName")}</span>
+                    <span className="setting-desc">{t("settings.danger.resetAllDesc")}</span>
                   </div>
                   {confirmResetAll ? (
                     <div className="inline-controls is-nowrap">
@@ -2508,14 +2677,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         className="btn"
                         onClick={() => setConfirmResetAll(false)}
                       >
-                        取消
+                        {t("common.cancel")}
                       </button>
                       <button
                         type="button"
                         className="btn btn-danger"
                         onClick={() => void handleResetAllDefaults()}
                       >
-                        确认恢复默认
+                        {t("settings.danger.resetAllConfirm")}
                       </button>
                     </div>
                   ) : (
@@ -2527,17 +2696,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         setConfirmResetAll(true);
                       }}
                     >
-                      恢复默认设置
+                      {t("settings.danger.resetAllBtn")}
                     </button>
                   )}
                 </div>
 
                 <div className="setting-row">
                   <div className="setting-info">
-                    <span className="setting-name">覆盖恢复 JSON 备份</span>
-                    <span className="setting-desc">
-                      不可逆操作：将用备份文件完全替换当前的全部历史记录、设置与窗口状态
-                    </span>
+                    <span className="setting-name">{t("settings.danger.replaceBackupName")}</span>
+                    <span className="setting-desc">{t("settings.danger.replaceBackupDesc")}</span>
                   </div>
                   {confirmReplaceBackup ? (
                     <div className="inline-controls is-nowrap">
@@ -2547,7 +2714,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         disabled={backupBusy}
                         onClick={() => setConfirmReplaceBackup(false)}
                       >
-                        取消
+                        {t("common.cancel")}
                       </button>
                       <button
                         type="button"
@@ -2558,7 +2725,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           void handleImportBackup("replace");
                         }}
                       >
-                        确认覆盖全部历史
+                        {t("settings.danger.replaceBackupConfirm")}
                       </button>
                     </div>
                   ) : (
@@ -2571,7 +2738,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         setConfirmReplaceBackup(true);
                       }}
                     >
-                      覆盖恢复…
+                      {t("settings.danger.replaceBackupBtn")}
                     </button>
                   )}
                 </div>
@@ -2591,28 +2758,33 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="bond-top">
                 <div className="bond-identity">
                   <div className="bond-heading-row">
-                    <span className="bond-name">{bond.title}</span>
+                    <span className="bond-name">{resolvedBondTitle}</span>
                     <span className="bond-level-tag tabular-nums">Lv.{bond.level}</span>
                   </div>
                   <span className="bond-sub tabular-nums">
-                    累计专注 {formatDurationZh(bond.totalFocusSec)} · 共 {bond.totalRounds} 轮
+                    {t("stats.bond.totalSub", {
+                      duration: formatDuration(bond.totalFocusSec),
+                      rounds: bond.totalRounds,
+                    })}
                   </span>
                 </div>
 
                 <div className="bond-streak">
                   <div className="bond-streak-top">
-                    <span className="bond-streak-label">连续专注</span>
+                    <span className="bond-streak-label">{t("stats.bond.streakLabel")}</span>
                     <span className={`bond-checkin${bond.activeToday ? " is-done" : ""}`}>
                       <span className="bond-checkin-dot" aria-hidden="true" />
-                      {bond.activeToday ? "今日已打卡" : "今日待打卡"}
+                      {bond.activeToday ? t("stats.bond.checkedToday") : t("stats.bond.uncheckedToday")}
                     </span>
                   </div>
                   <div className="bond-streak-row tabular-nums">
                     <div className="bond-streak-val">
                       {bond.currentStreak}
-                      <span className="bond-streak-unit">天</span>
+                      <span className="bond-streak-unit">{t("stats.bond.dayUnit")}</span>
                     </div>
-                    <span className="bond-streak-best">最长 {bond.longestStreak} 天</span>
+                    <span className="bond-streak-best">
+                      {t("stats.bond.longest", { days: bond.longestStreak })}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -2620,26 +2792,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="bond-progress-block">
                 <div className="bond-progress-meta tabular-nums">
                   <span className="bond-points">
-                    羁绊值 <strong>{bond.points}</strong>
+                    {t("stats.bond.points")} <strong>{bond.points}</strong>
                     {!isMaxBond && <span className="bond-points-target"> / {bond.nextLevelPts}</span>}
                   </span>
                   <span className="bond-next-hint">
                     {isMaxBond
-                      ? "已达满级 · 全部专属台词已解锁"
-                      : `距离 Lv.${bond.level + 1} 还差 ${Math.max(0, bond.nextLevelPts - bond.points)} 点`}
+                      ? t("stats.bond.maxHint")
+                      : t("stats.bond.nextHint", {
+                          level: bond.level + 1,
+                          points: Math.max(0, bond.nextLevelPts - bond.points),
+                        })}
                   </span>
                 </div>
                 <div className="bond-progress-track">
                   <div className="bond-progress-fill" style={{ width: `${bondProgressPct}%` }} />
                 </div>
 
-                <div className="bond-milestones" role="list" aria-label="羁绊等级解锁进度">
+                <div className="bond-milestones" role="list" aria-label={t("stats.bond.milestonesAria")}>
                   {[
-                    { lv: 1, label: "全时段问候" },
-                    { lv: 2, label: "彩蛋台词" },
-                    { lv: 3, label: "彩蛋台词" },
-                    { lv: 4, label: "彩蛋台词" },
-                    { lv: 5, label: "专属台词" },
+                    { lv: 1, label: t("stats.bond.milestone1") },
+                    { lv: 2, label: t("stats.bond.milestone2") },
+                    { lv: 3, label: t("stats.bond.milestone2") },
+                    { lv: 4, label: t("stats.bond.milestone2") },
+                    { lv: 5, label: t("stats.bond.milestone5") },
                   ].map(({ lv, label }) => {
                     const unlocked = bond.level >= lv;
                     const isCurrent = bond.level === lv;
@@ -2648,7 +2823,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         key={lv}
                         role="listitem"
                         className={`bond-milestone${unlocked ? " is-unlocked" : ""}${isCurrent ? " is-current" : ""}`}
-                        title={unlocked ? `Lv.${lv} 已解锁：${label}` : `达到 Lv.${lv} 解锁：${label}`}
+                        title={
+                          unlocked
+                            ? t("stats.bond.milestoneUnlocked", { lv, label })
+                            : t("stats.bond.milestoneLocked", { lv, label })
+                        }
                       >
                         <span className="bond-milestone-dot" aria-hidden="true" />
                         <span className="bond-milestone-lv tabular-nums">Lv.{lv}</span>
@@ -2663,25 +2842,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             {/* Summary Metric Cards */}
             <section className="stats-cards">
               <div className="metric-card">
-                <span className="metric-label">今日完成轮数</span>
+                <span className="metric-label">{t("stats.metric.todayRounds")}</span>
                 <span className="metric-value tabular-nums">{todayRounds}</span>
                 <span className="metric-sub tabular-nums">
                   {todayRounds > 0
-                    ? `平均 ${formatDurationZh(Math.round(todayFocusSeconds / todayRounds))} / 轮`
-                    : "今日尚未完成"}
+                    ? t("stats.metric.avgPerRound", {
+                        duration: formatDuration(Math.round(todayFocusSeconds / todayRounds)),
+                      })
+                    : t("stats.metric.noRoundsToday")}
                 </span>
               </div>
               <div className="metric-card metric-card-goal">
                 <div className="metric-goal-text">
-                  <span className="metric-label">今日专注与目标</span>
+                  <span className="metric-label">{t("stats.metric.todayFocusGoal")}</span>
                   <span className="metric-value tabular-nums">
-                    {formatDurationZh(todayFocusSeconds)}
+                    {formatDuration(todayFocusSeconds)}
                   </span>
                   <span className={`metric-sub${dailyGoalReached ? " is-reached" : ""}`}>
-                    {dailyGoalReached ? "今日目标已达成 ✓" : `目标 ${dailyGoalMinutes} 分钟`}
+                    {dailyGoalReached
+                      ? t("stats.metric.goalReached")
+                      : t("stats.metric.goalTarget", { mins: dailyGoalMinutes })}
                   </span>
                 </div>
-                <div className="goal-ring-wrap" aria-label={`今日目标进度 ${dailyGoalPct}%`}>
+                <div className="goal-ring-wrap" aria-label={t("stats.metric.goalRingAria", { pct: dailyGoalPct })}>
                   <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
                     <circle
                       cx="24"
@@ -2711,12 +2894,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </div>
               </div>
               <div className="metric-card">
-                <span className="metric-label">近 7 天专注总时长</span>
+                <span className="metric-label">{t("stats.metric.weekTotal")}</span>
                 <span className="metric-value tabular-nums">
-                  {formatDurationZh(weeklyTotalSeconds)}
+                  {formatDuration(weeklyTotalSeconds)}
                 </span>
                 <span className="metric-sub tabular-nums">
-                  日均 {formatDurationZh(Math.round(weeklyTotalSeconds / 7))}
+                  {t("stats.metric.dailyAvg", {
+                    duration: formatDuration(Math.round(weeklyTotalSeconds / 7)),
+                  })}
                 </span>
               </div>
             </section>
@@ -2726,12 +2911,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot" />
-                  近 7 天专注趋势
+                  {t("stats.trend.title")}
                 </h2>
-                <span className="card-hint">单位：分钟</span>
+                <span className="card-hint">{t("stats.trend.unit")}</span>
               </div>
               {weekly.length === 0 ? (
-                <div className="empty-state">暂无近 7 天统计数据</div>
+                <div className="empty-state">{t("stats.trend.empty")}</div>
               ) : (
                 <div className="chart-wrap">
                   {weekly.map((day) => {
@@ -2745,7 +2930,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       <div
                         key={day.date}
                         className={`chart-col${isToday ? " is-today" : ""}`}
-                        title={`${day.date} · ${formatDurationZh(day.focusSeconds)}（${day.completedRounds} 轮）`}
+                        title={t("stats.trend.barTooltip", {
+                          date: day.date,
+                          duration: formatDuration(day.focusSeconds),
+                          rounds: day.completedRounds,
+                        })}
                       >
                         <span className="chart-val tabular-nums">
                           {day.focusSeconds > 0 ? formatMinutesCompact(day.focusSeconds) : "0m"}
@@ -2753,7 +2942,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         <div className="chart-bar-track">
                           <div className="chart-bar-fill" style={{ height: `${pct}%` }} />
                         </div>
-                        <span className="chart-day">{day.label || formatWeekdayZh(day.date)}</span>
+                        <span className="chart-day">{day.label || formatWeekday(day.date)}</span>
                       </div>
                     );
                   })}
@@ -2767,7 +2956,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div className="weekly-review-title-group">
                   <h2 className="card-title">
                     <span className="card-dot is-cyan" />
-                    自然周复盘
+                    {t("stats.weekly.title")}
                   </h2>
                   {weeklyReport && (
                     <span className="card-hint tabular-nums">
@@ -2776,7 +2965,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   )}
                 </div>
                 <div className="inline-controls is-nowrap">
-                  <div className="mode-segment is-nowrap" role="group" aria-label="切换自然周">
+                  <div className="mode-segment is-nowrap" role="group" aria-label={t("stats.weekly.switchAria")}>
                     <button
                       type="button"
                       className={`mode-seg-btn${weekOffset === 0 ? " is-active" : ""}`}
@@ -2785,7 +2974,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         setShowAllWeeklyNotes(false);
                       }}
                     >
-                      本周
+                      {t("stats.weekly.thisWeek")}
                     </button>
                     <button
                       type="button"
@@ -2795,16 +2984,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         setShowAllWeeklyNotes(false);
                       }}
                     >
-                      上周
+                      {t("stats.weekly.lastWeek")}
                     </button>
                   </div>
                   <button
                     type="button"
                     className="btn"
-                    title="复制 Markdown 格式专注周报"
+                    title={t("stats.weekly.copyTitle")}
                     onClick={() => void handleCopyWeeklyMarkdown()}
                   >
-                    复制周报
+                    {t("stats.weekly.copyBtn")}
                   </button>
                 </div>
               </div>
@@ -2813,9 +3002,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <>
                   <div className="weekly-review-kpis">
                     <div className="weekly-kpi-box">
-                      <span className="weekly-kpi-label">总专注时长</span>
+                      <span className="weekly-kpi-label">{t("stats.weekly.kpiTotal")}</span>
                       <span className="weekly-kpi-value tabular-nums">
-                        {formatDurationZh(weeklyReport.totalFocusSec)}
+                        {formatDuration(weeklyReport.totalFocusSec)}
                       </span>
                       <span
                         className={`weekly-wow-badge tabular-nums${
@@ -2829,42 +3018,57 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         }`}
                       >
                         {!weeklyReport.hasPrevData
-                          ? "上周无记录"
+                          ? t("stats.weekly.wowNoPrev")
                           : weeklyReport.deltaFocusSec === 0
-                            ? "与上周持平"
-                            : `较上周 ${weeklyReport.deltaFocusSec > 0 ? "+" : "-"}${formatDurationZh(Math.abs(weeklyReport.deltaFocusSec))} (${weeklyReport.deltaFocusPct > 0 ? `+${weeklyReport.deltaFocusPct}` : weeklyReport.deltaFocusPct}%)`}
+                            ? t("stats.weekly.wowFlat")
+                            : t("stats.weekly.wowDelta", {
+                                sign: weeklyReport.deltaFocusSec > 0 ? "+" : "-",
+                                duration: formatDuration(Math.abs(weeklyReport.deltaFocusSec)),
+                                pct:
+                                  weeklyReport.deltaFocusPct > 0
+                                    ? `+${weeklyReport.deltaFocusPct}`
+                                    : weeklyReport.deltaFocusPct,
+                              })}
                       </span>
                     </div>
 
                     <div className="weekly-kpi-box">
-                      <span className="weekly-kpi-label">完成轮数 · 日均</span>
+                      <span className="weekly-kpi-label">{t("stats.weekly.kpiRoundsAvg")}</span>
                       <span className="weekly-kpi-value tabular-nums">
-                        {weeklyReport.completedRounds} 轮
+                        {t("stats.weekly.roundsVal", { rounds: weeklyReport.completedRounds })}
                       </span>
                       <span className="weekly-kpi-sub tabular-nums">
-                        日均 {formatDurationZh(weeklyReport.avgDailySec)}
+                        {t("stats.weekly.avgSub", { duration: formatDuration(weeklyReport.avgDailySec) })}
                         {weeklyReport.hasPrevData && weeklyReport.deltaRounds !== 0
-                          ? ` · 较上周 ${weeklyReport.deltaRounds > 0 ? `+${weeklyReport.deltaRounds}` : weeklyReport.deltaRounds} 轮`
+                          ? t("stats.weekly.roundsDelta", {
+                              delta:
+                                weeklyReport.deltaRounds > 0
+                                  ? `+${weeklyReport.deltaRounds}`
+                                  : weeklyReport.deltaRounds,
+                            })
                           : ""}
                       </span>
                     </div>
 
                     <div className="weekly-kpi-box">
-                      <span className="weekly-kpi-label">活跃天数 · 峰值</span>
+                      <span className="weekly-kpi-label">{t("stats.weekly.kpiActivePeak")}</span>
                       <span className="weekly-kpi-value tabular-nums">
-                        {weeklyReport.activeDays} / 7 天
+                        {t("stats.weekly.activeDaysVal", { days: weeklyReport.activeDays })}
                       </span>
                       <span className="weekly-kpi-sub tabular-nums">
                         {weeklyReport.peakDayDate && weeklyReport.peakDayFocusSec > 0
-                          ? `峰值 ${formatWeekdayZh(weeklyReport.peakDayDate)} ${formatDurationZh(weeklyReport.peakDayFocusSec)}`
-                          : "该周暂无专注记录"}
+                          ? t("stats.weekly.peakSub", {
+                              weekday: formatWeekday(weeklyReport.peakDayDate),
+                              duration: formatDuration(weeklyReport.peakDayFocusSec),
+                            })
+                          : t("stats.weekly.noFocusInWeek")}
                       </span>
                     </div>
                   </div>
 
                   {weeklyReport.tags.length > 0 && (
                     <div className="weekly-review-section">
-                      <span className="weekly-section-title">该周标签分布</span>
+                      <span className="weekly-section-title">{t("stats.weekly.tagDistTitle")}</span>
                       <div className="weekly-tag-pills">
                         {weeklyReport.tags.map((item) => {
                           const totalSec = weeklyReport.totalFocusSec || 1;
@@ -2874,9 +3078,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                               key={item.tag || "__untagged__"}
                               className="weekly-tag-pill tabular-nums"
                             >
-                              <strong>{item.tag ? `#${item.tag}` : "未分类"}</strong>
+                              <strong>{item.tag ? `#${item.tag}` : t("common.untagged")}</strong>
                               <span>
-                                {formatDurationZh(item.focusSeconds)} ({pct}%)
+                                {formatDuration(item.focusSeconds)} ({pct}%)
                               </span>
                             </span>
                           );
@@ -2888,7 +3092,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <div className="weekly-review-section">
                     <div className="weekly-section-head">
                       <span className="weekly-section-title">
-                        该周全部专注小记（{weeklyReport.notes.length} 条）
+                        {t("stats.weekly.notesTitle", { count: weeklyReport.notes.length })}
                       </span>
                       {weeklyReport.notes.length > 5 && (
                         <button
@@ -2896,13 +3100,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           className="btn btn-xs"
                           onClick={() => setShowAllWeeklyNotes((v) => !v)}
                         >
-                          {showAllWeeklyNotes ? "收起" : `展开全部 ${weeklyReport.notes.length} 条`}
+                          {showAllWeeklyNotes
+                            ? t("common.close")
+                            : t("stats.weekly.expandAllNotes", { count: weeklyReport.notes.length })}
                         </button>
                       )}
                     </div>
                     {weeklyReport.notes.length === 0 ? (
                       <div className="weekly-notes-empty">
-                        {weekOffset === 0 ? "本周" : "上周"}还没有专注小记，可在桌宠胶囊的标签菜单或「近期记录」中补充。
+                        {t("stats.weekly.notesEmpty", {
+                          weekLabel:
+                            weekOffset === 0 ? t("stats.weekly.thisWeek") : t("stats.weekly.lastWeek"),
+                        })}
                       </div>
                     ) : (
                       <ul className="weekly-notes-list">
@@ -2917,7 +3126,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             {item.tag && <span className="badge badge-tag">#{item.tag}</span>}
                             <span className="weekly-note-text">{item.note}</span>
                             <span className="weekly-note-dur tabular-nums">
-                              {formatDurationZh(item.actualSeconds)}
+                              {formatDuration(item.actualSeconds)}
                             </span>
                           </li>
                         ))}
@@ -2933,23 +3142,27 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot" />
-                  近 90 天专注热力图
+                  {t("stats.heatmap.title")}
                 </h2>
                 <div className="heatmap-legend">
                   <span className="card-hint tabular-nums">
                     {hoveredHeatDay
-                      ? `${hoveredHeatDay.date} · ${formatDurationZh(hoveredHeatDay.focusSeconds)}（${hoveredHeatDay.completedRounds} 轮）`
-                      : `活跃 ${heatmapActiveDays} 天`}
+                      ? t("stats.trend.barTooltip", {
+                          date: hoveredHeatDay.date,
+                          duration: formatDuration(hoveredHeatDay.focusSeconds),
+                          rounds: hoveredHeatDay.completedRounds,
+                        })
+                      : t("stats.heatmap.activeDays", { days: heatmapActiveDays })}
                   </span>
-                  <span className="heatmap-legend-text">少</span>
+                  <span className="heatmap-legend-text">{t("stats.heatmap.less")}</span>
                   {[0, 1, 2, 3, 4].map((lv) => (
                     <span key={lv} className={`heatmap-cell is-lv-${lv}`} aria-hidden="true" />
                   ))}
-                  <span className="heatmap-legend-text">多</span>
+                  <span className="heatmap-legend-text">{t("stats.heatmap.more")}</span>
                 </div>
               </div>
               {heatmapWeeks.length === 0 ? (
-                <div className="empty-state">暂无历史专注数据</div>
+                <div className="empty-state">{t("stats.heatmap.empty")}</div>
               ) : (
                 <div
                   className="heatmap-wrap"
@@ -2957,15 +3170,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 >
                   <div className="heatmap-weekdays" aria-hidden="true">
                     <span className="heatmap-month-spacer" />
-                    <span>一</span>
+                    <span>{t("weekday.short.1")}</span>
                     <span />
-                    <span>三</span>
+                    <span>{t("weekday.short.3")}</span>
                     <span />
-                    <span>五</span>
+                    <span>{t("weekday.short.5")}</span>
                     <span />
-                    <span>日</span>
+                    <span>{t("weekday.short.0")}</span>
                   </div>
-                  <div className="heatmap-grid" role="grid" aria-label="近 90 天专注热力图">
+                  <div className="heatmap-grid" role="grid" aria-label={t("stats.heatmap.title")}>
                     {heatmapWeeks.map((col, colIdx) => (
                       <div className="heatmap-col" key={colIdx}>
                         <span className="heatmap-month-label" aria-hidden="true">
@@ -2991,7 +3204,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             <span
                               key={day.date}
                               className={`heatmap-cell is-lv-${lv}${isToday ? " is-today" : ""}`}
-                              title={`${day.date} · ${formatDurationZh(day.focusSeconds)}（${day.completedRounds} 轮）`}
+                              title={t("stats.trend.barTooltip", {
+                                date: day.date,
+                                duration: formatDuration(day.focusSeconds),
+                                rounds: day.completedRounds,
+                              })}
                               onMouseEnter={() =>
                                 setHoveredHeatDay({
                                   date: day.date,
@@ -3014,12 +3231,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot is-cyan" />
-                  近 7 天标签分布
+                  {t("stats.tags.title")}
                 </h2>
-                <span className="card-hint">按有效专注时长排序</span>
+                <span className="card-hint">{t("stats.tags.hint")}</span>
               </div>
               {tagStats.length === 0 ? (
-                <div className="empty-state">近 7 天暂无专注标签数据</div>
+                <div className="empty-state">{t("stats.tags.empty")}</div>
               ) : (
                 <div className="tag-stats-list">
                   {tagStats.map((item) => {
@@ -3027,7 +3244,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       tagTotalSeconds > 0
                         ? clamp(Math.round((item.focusSeconds / tagTotalSeconds) * 100), 2, 100)
                         : 0;
-                    const label = item.tag ? `#${item.tag}` : "未分类";
+                    const label = item.tag ? `#${item.tag}` : t("common.untagged");
                     const filterKey = item.tag || "__untagged__";
                     const isSelected = effectiveRecordTagFilter === filterKey;
                     return (
@@ -3035,7 +3252,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         type="button"
                         className={`tag-stat-row is-clickable${isSelected ? " is-selected" : ""}`}
                         key={filterKey}
-                        title={isSelected ? "点击取消筛选近期记录" : `点击筛选「${label}」的近期记录`}
+                        title={
+                          isSelected
+                            ? t("stats.tags.clearFilterTitle")
+                            : t("stats.tags.filterTitle", { label })
+                        }
                         onClick={() =>
                           setRecordTagFilter((prev) => (prev === filterKey ? "__all__" : filterKey))
                         }
@@ -3045,7 +3266,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             {label}
                           </span>
                           <span className="tag-stat-meta tabular-nums">
-                            {formatDurationZh(item.focusSeconds)} · {item.completedRounds} 轮（{ratio}%）
+                            {t("stats.tags.rowMeta", {
+                              duration: formatDuration(item.focusSeconds),
+                              rounds: item.completedRounds,
+                              pct: ratio,
+                            })}
                           </span>
                         </div>
                         <div className="tag-stat-track">
@@ -3066,7 +3291,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="card-header">
                 <h2 className="card-title">
                   <span className="card-dot is-cyan" />
-                  近期记录
+                  {t("stats.records.title")}
                 </h2>
                 <div className="inline-controls is-nowrap">
                   <button
@@ -3074,23 +3299,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     className={`btn${showManualForm ? " is-toggled" : ""}`}
                     onClick={handleToggleManualForm}
                   >
-                    {showManualForm ? "收起补录" : "+ 补录"}
+                    {showManualForm ? t("stats.records.collapseManual") : t("stats.records.addManual")}
                   </button>
                   <button
                     type="button"
                     className="btn"
-                    title="复制 Markdown 格式今日专注日报"
+                    title={t("stats.records.copyDailyTitle")}
                     onClick={() => void handleCopyDailyMarkdown()}
                   >
-                    复制日报
+                    {t("stats.records.copyDailyBtn")}
                   </button>
                   <button
                     type="button"
                     className="btn"
-                    title="复制 Markdown 格式专注周报"
+                    title={t("stats.weekly.copyTitle")}
                     onClick={() => void handleCopyWeeklyMarkdown()}
                   >
-                    复制周报
+                    {t("stats.weekly.copyBtn")}
                   </button>
                   <button
                     type="button"
@@ -3098,7 +3323,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     disabled={exporting}
                     onClick={() => void handleExportCSV()}
                   >
-                    {exporting ? "导出中…" : "导出 CSV"}
+                    {exporting ? t("stats.records.exportingCsv") : t("stats.records.exportCsvBtn")}
                   </button>
                 </div>
               </div>
@@ -3107,7 +3332,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <form className="manual-record-form" onSubmit={(e) => void handleSubmitManualRecord(e)}>
                   <div className="manual-record-grid">
                     <label className="manual-field">
-                      <span className="manual-field-label">结束时间</span>
+                      <span className="manual-field-label">{t("stats.records.manualEndedAt")}</span>
                       <input
                         type="datetime-local"
                         className="manual-input"
@@ -3117,7 +3342,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       />
                     </label>
                     <label className="manual-field">
-                      <span className="manual-field-label">时长（分钟）</span>
+                      <span className="manual-field-label">{t("stats.records.manualMinutes")}</span>
                       <input
                         type="number"
                         className="manual-input tabular-nums"
@@ -3129,7 +3354,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       />
                     </label>
                     <label className="manual-field">
-                      <span className="manual-field-label">模式</span>
+                      <span className="manual-field-label">{t("stats.records.manualMode")}</span>
                       <select
                         className="manual-input"
                         value={manualMode}
@@ -3137,21 +3362,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           setManualMode(e.target.value === "stopwatch" ? "stopwatch" : "countdown")
                         }
                       >
-                        <option value="countdown">倒计时专注</option>
-                        <option value="stopwatch">心流正计时</option>
+                        <option value="countdown">{t("stats.records.manualModeCountdown")}</option>
+                        <option value="stopwatch">{t("stats.records.manualModeStopwatch")}</option>
                       </select>
                     </label>
                     <label className="manual-field">
-                      <span className="manual-field-label">标签</span>
+                      <span className="manual-field-label">{t("stats.records.manualTag")}</span>
                       <select
                         className="manual-input"
                         value={manualTag}
                         onChange={(e) => setManualTag(e.target.value)}
                       >
-                        <option value="">无标签</option>
-                        {(settings.tags ?? []).map((t) => (
-                          <option key={t} value={t}>
-                            #{t}
+                        <option value="">{t("common.noTag")}</option>
+                        {(settings.tags ?? []).map((tag) => (
+                          <option key={tag} value={tag}>
+                            #{tag}
                           </option>
                         ))}
                       </select>
@@ -3162,7 +3387,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       type="text"
                       className="tag-add-input"
                       maxLength={120}
-                      placeholder="可选：补充一句这次专注完成的内容…"
+                      placeholder={t("stats.records.manualNotePlaceholder")}
                       value={manualNote}
                       onChange={(e) => setManualNote(e.target.value)}
                     />
@@ -3171,27 +3396,27 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       className="btn"
                       onClick={() => setShowManualForm(false)}
                     >
-                      取消
+                      {t("common.cancel")}
                     </button>
                     <button
                       type="submit"
                       className="btn btn-primary"
                       disabled={savingManual}
                     >
-                      {savingManual ? "保存中…" : "保存补录"}
+                      {savingManual ? t("common.saving") : t("stats.records.saveManual")}
                     </button>
                   </div>
                 </form>
               )}
 
               {recentRecords.length > 0 && recordFilterOptions.length > 1 && (
-                <div className="record-filter-bar" role="group" aria-label="按标签筛选近期记录">
+                <div className="record-filter-bar" role="group" aria-label={t("stats.records.filterAria")}>
                   <button
                     type="button"
                     className={`record-filter-pill${effectiveRecordTagFilter === "__all__" ? " is-active" : ""}`}
                     onClick={() => setRecordTagFilter("__all__")}
                   >
-                    全部（{recentRecords.length}）
+                    {t("stats.records.filterAll", { count: recentRecords.length })}
                   </button>
                   {recordFilterOptions.map((opt) => (
                     <button
@@ -3202,28 +3427,28 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         setRecordTagFilter((prev) => (prev === opt.key ? "__all__" : opt.key))
                       }
                     >
-                      {opt.label}（{opt.count}）
+                      {t("stats.records.filterItem", { label: opt.label, count: opt.count })}
                     </button>
                   ))}
                 </div>
               )}
 
               {recentRecords.length === 0 ? (
-                <div className="empty-state">还没有专注记录，去开启第一轮专注吧。</div>
+                <div className="empty-state">{t("stats.records.empty")}</div>
               ) : filteredRecentRecords.length === 0 ? (
-                <div className="empty-state">该标签下暂无近期记录</div>
+                <div className="empty-state">{t("stats.records.emptyFiltered")}</div>
               ) : (
                 <div className="records-table-wrap">
                   <table className="records-table">
                     <thead>
                       <tr>
-                        <th>阶段</th>
-                        <th>标签</th>
-                        <th>小记</th>
-                        <th>开始时间</th>
-                        <th>实际 / 计划</th>
-                        <th>状态</th>
-                        <th className="record-action-col">操作</th>
+                        <th>{t("stats.records.colPhase")}</th>
+                        <th>{t("stats.records.colTag")}</th>
+                        <th>{t("stats.records.colNote")}</th>
+                        <th>{t("stats.records.colStart")}</th>
+                        <th>{t("stats.records.colDuration")}</th>
+                        <th>{t("stats.records.colStatus")}</th>
+                        <th className="record-action-col">{t("stats.records.colActions")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3242,7 +3467,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                       : "badge-focus"
                                 }`}
                               >
-                                {phaseLabelZh(rec.phase, rec.mode)}
+                                {phaseLabel(rec.phase, rec.mode)}
                               </span>
                             </td>
                             <td>
@@ -3261,7 +3486,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                   className="record-note-input"
                                   maxLength={120}
                                   autoFocus
-                                  placeholder="输入专注小记，回车保存…"
+                                  placeholder={t("stats.records.noteInputPlaceholder")}
                                   value={editingNoteDraft}
                                   onChange={(e) => setEditingNoteDraft(e.target.value)}
                                   onBlur={() => void handleSaveRecordNote(rec.id)}
@@ -3278,38 +3503,50 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 <button
                                   type="button"
                                   className={`record-note-btn${rec.note ? "" : " is-empty"}`}
-                                  title={rec.note ? `${rec.note}（点击编辑）` : "点击补充一句专注小记"}
+                                  title={
+                                    rec.note
+                                      ? t("stats.records.editNoteTitle", { note: rec.note })
+                                      : t("stats.records.addNoteTitle")
+                                  }
                                   onClick={() => {
                                     setEditingNoteId(rec.id);
                                     setEditingNoteDraft(rec.note ?? "");
                                   }}
                                 >
-                                  {rec.note || "+ 添加小记"}
+                                  {rec.note || t("stats.records.addNoteBtn")}
                                 </button>
                               )}
                             </td>
                             <td className="tabular-nums">{formatDateTimeShort(rec.startedAt)}</td>
                             <td className="tabular-nums">
                               {isFlow
-                                ? `${formatDurationZh(rec.actualSeconds)}（心流）`
-                                : `${formatDurationZh(rec.actualSeconds)} / ${formatDurationZh(rec.plannedSeconds)}`}
+                                ? t("stats.records.flowDuration", {
+                                    duration: formatDuration(rec.actualSeconds),
+                                  })
+                                : `${formatDuration(rec.actualSeconds)} / ${formatDuration(rec.plannedSeconds)}`}
                             </td>
                             <td>
                               <span
                                 className={`record-status${rec.completed ? " is-done" : ""}`}
                               >
                                 <span className="record-status-dot" aria-hidden="true" />
-                                {rec.completed ? "已完成" : "未完成"}
+                                {rec.completed
+                                  ? t("stats.records.statusDone")
+                                  : t("stats.records.statusIncomplete")}
                               </span>
                             </td>
                             <td className="record-action-col">
                               <button
                                 type="button"
                                 className={`record-delete-btn${confirmDeleteId === rec.id ? " is-confirm" : ""}`}
-                                aria-label={confirmDeleteId === rec.id ? "确认删除记录" : "删除记录"}
+                                aria-label={
+                                  confirmDeleteId === rec.id
+                                    ? t("stats.records.deleteConfirmAria")
+                                    : t("stats.records.deleteAria")
+                                }
                                 onClick={() => void handleDeleteRecord(rec.id)}
                               >
-                                {confirmDeleteId === rec.id ? "确认" : "删除"}
+                                {confirmDeleteId === rec.id ? t("common.confirm") : t("common.delete")}
                               </button>
                             </td>
                           </tr>
@@ -3342,10 +3579,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             {toast
               ? toast.text
               : saveStatus === "saving"
-                ? "正在保存…"
+                ? t("common.saving")
                 : saveStatus === "saved"
-                  ? "设置已保存并生效"
-                  : "保存失败"}
+                  ? t("common.saved")
+                  : t("common.saveFailed")}
           </span>
         </div>
       )}

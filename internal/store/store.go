@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"maidoro/internal/i18n"
 )
 
 const (
@@ -120,6 +123,7 @@ type Settings struct {
 	WellnessReminders     bool               `json:"wellnessReminders"`
 	WheelScaleMode        string             `json:"wheelScaleMode,omitempty"`
 	PetOpacity            float64            `json:"petOpacity,omitempty"`
+	Language              string             `json:"language,omitempty"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -144,6 +148,7 @@ func DefaultSettings() Settings {
 		WellnessReminders:     true,
 		WheelScaleMode:        WheelScaleCtrl,
 		PetOpacity:            1.0,
+		Language:              i18n.System,
 	}
 }
 
@@ -261,6 +266,7 @@ func normalizeSettings(s Settings) Settings {
 		s.PetOpacity = min(max(s.PetOpacity, 0.6), 1.0)
 	}
 	s.PetOpacity = math.Round(s.PetOpacity*100) / 100
+	s.Language = i18n.NormalizeSetting(s.Language)
 
 	s.Ambient.Master = min(max(s.Ambient.Master, 0), 1)
 	tracks := make(map[string]float64, len(allowedAmbientTracks))
@@ -821,27 +827,33 @@ func (s *Store) ExportBackupToFile(targetPath string) (int, error) {
 // RestoreBackupFromFile validates a JSON backup and restores settings, window state, and records.
 // mode may be "merge" (default, keeps existing records and appends missing IDs) or "replace".
 func (s *Store) RestoreBackupFromFile(srcPath, mode string) (RestoreSummary, error) {
+	return s.RestoreBackupFromFileLocalized(srcPath, mode, i18n.ZhCN)
+}
+
+// RestoreBackupFromFileLocalized validates a JSON backup and restores settings, window state, and records,
+// formatting user-facing errors in the given locale.
+func (s *Store) RestoreBackupFromFileLocalized(srcPath, mode, locale string) (RestoreSummary, error) {
 	info, err := os.Stat(srcPath)
 	if err != nil {
-		return RestoreSummary{}, fmt.Errorf("无法读取备份文件：%w", err)
+		return RestoreSummary{}, errors.New(i18n.T(locale, "backup.err.stat", err))
 	}
 	if info.Size() > maxBackupBytes {
-		return RestoreSummary{}, errors.New("备份文件过大（超过 32 MB）")
+		return RestoreSummary{}, errors.New(i18n.T(locale, "backup.err.tooLarge"))
 	}
 	raw, err := os.ReadFile(srcPath)
 	if err != nil {
-		return RestoreSummary{}, fmt.Errorf("读取备份文件失败：%w", err)
+		return RestoreSummary{}, errors.New(i18n.T(locale, "backup.err.read", err))
 	}
 
 	var bundle BackupData
 	if err := json.Unmarshal(raw, &bundle); err != nil {
-		return RestoreSummary{}, fmt.Errorf("备份 JSON 解析失败：%w", err)
+		return RestoreSummary{}, errors.New(i18n.T(locale, "backup.err.parse", err))
 	}
 	if bundle.Format != BackupFormat {
-		return RestoreSummary{}, errors.New("不是有效的 Maidoro 备份文件（缺少 format 标识）")
+		return RestoreSummary{}, errors.New(i18n.T(locale, "backup.err.invalidFormat"))
 	}
 	if bundle.Version != BackupVersion {
-		return RestoreSummary{}, fmt.Errorf("不支持的备份版本：v%d", bundle.Version)
+		return RestoreSummary{}, errors.New(i18n.T(locale, "backup.err.unsupportedVer", bundle.Version))
 	}
 
 	cfg := normalizeSettings(bundle.Settings)
@@ -1329,7 +1341,163 @@ var bondTiers = []bondTier{
 	{level: 5, minPts: 1800, title: "心有灵犀"},
 }
 
-func finalizeBondSummary(totalFocusSec, totalRounds int, activeDays map[int]struct{}, todayNum int) BondSummary {
+type fastDayMapper struct {
+	loc         *time.Location
+	offset      int64
+	alwaysFixed bool
+	hasStart    bool
+	startUnix   int64
+	hasEnd      bool
+	endUnix     int64
+}
+
+func newFastDayMapper(now time.Time) fastDayMapper {
+	loc := now.Location()
+	localNow := now.In(loc)
+	_, offset := localNow.Zone()
+	startBound, endBound := localNow.ZoneBounds()
+	m := fastDayMapper{
+		loc:         loc,
+		offset:      int64(offset),
+		alwaysFixed: startBound.IsZero() && endBound.IsZero(),
+	}
+	if !startBound.IsZero() {
+		m.hasStart = true
+		m.startUnix = startBound.Unix()
+	}
+	if !endBound.IsZero() {
+		m.hasEnd = true
+		m.endUnix = endBound.Unix()
+	}
+	return m
+}
+
+func floorDiv86400(sec int64) int {
+	if sec >= 0 {
+		return int(sec / 86400)
+	}
+	return int((sec - 86399) / 86400)
+}
+
+func (m *fastDayMapper) dayNumber(t time.Time) int {
+	u := t.Unix()
+	if m.alwaysFixed || ((!m.hasStart || u >= m.startUnix) && (!m.hasEnd || u < m.endUnix)) {
+		return floorDiv86400(u + m.offset)
+	}
+	y, mon, d := t.In(m.loc).Date()
+	return civilDayNumber(y, int(mon), d)
+}
+
+const (
+	activeDayBitsWords = 64
+	activeDayBitsSpan  = activeDayBitsWords * 64 // 4096 days (~11.2 years) on stack
+)
+
+type activeDaySet struct {
+	baseDayNum int
+	bits       [activeDayBitsWords]uint64
+	overflow   map[int]struct{}
+}
+
+func newActiveDaySet(todayNum int) activeDaySet {
+	return activeDaySet{baseDayNum: todayNum - (activeDayBitsSpan - 1)}
+}
+
+func (s *activeDaySet) add(dayNum int) {
+	idx := dayNum - s.baseDayNum
+	if uint(idx) < activeDayBitsSpan {
+		s.bits[idx>>6] |= 1 << (uint(idx) & 63)
+		return
+	}
+	if s.overflow == nil {
+		s.overflow = make(map[int]struct{}, 16)
+	}
+	s.overflow[dayNum] = struct{}{}
+}
+
+func (s *activeDaySet) has(dayNum int) bool {
+	idx := dayNum - s.baseDayNum
+	if uint(idx) < activeDayBitsSpan {
+		return (s.bits[idx>>6] & (1 << (uint(idx) & 63))) != 0
+	}
+	if s.overflow == nil {
+		return false
+	}
+	_, ok := s.overflow[dayNum]
+	return ok
+}
+
+func (s *activeDaySet) longestStreak() int {
+	if s.overflow == nil {
+		longest, run := 0, 0
+		for i := 0; i < activeDayBitsWords; i++ {
+			w := s.bits[i]
+			if w == 0 {
+				run = 0
+				continue
+			}
+			if w == ^uint64(0) {
+				run += 64
+				if run > longest {
+					longest = run
+				}
+				continue
+			}
+			pos := 0
+			for pos < 64 {
+				rem := w >> pos
+				if rem == 0 {
+					run = 0
+					break
+				}
+				zeros := bits.TrailingZeros64(rem)
+				if zeros > 0 {
+					run = 0
+					pos += zeros
+					rem >>= zeros
+				}
+				ones := bits.TrailingZeros64(^rem)
+				run += ones
+				if run > longest {
+					longest = run
+				}
+				pos += ones
+			}
+		}
+		return longest
+	}
+
+	nums := make([]int, 0, len(s.overflow)+64)
+	for i := 0; i < activeDayBitsWords; i++ {
+		w := s.bits[i]
+		for w != 0 {
+			tz := bits.TrailingZeros64(w)
+			nums = append(nums, s.baseDayNum+i*64+tz)
+			w &= w - 1
+		}
+	}
+	for dayNum := range s.overflow {
+		nums = append(nums, dayNum)
+	}
+	if len(nums) == 0 {
+		return 0
+	}
+	slices.Sort(nums)
+	run, longest := 1, 1
+	for i := 1; i < len(nums); i++ {
+		if nums[i] == nums[i-1]+1 {
+			run++
+			if run > longest {
+				longest = run
+			}
+		} else if nums[i] != nums[i-1] {
+			run = 1
+		}
+	}
+	return longest
+}
+
+func finalizeBondSummary(totalFocusSec, totalRounds int, activeDays *activeDaySet, todayNum int) BondSummary {
 	points := totalFocusSec/60 + totalRounds*5
 	tierIdx := 0
 	for i := range bondTiers {
@@ -1343,8 +1511,8 @@ func finalizeBondSummary(totalFocusSec, totalRounds int, activeDays map[int]stru
 		nextPts = bondTiers[tierIdx+1].minPts
 	}
 
-	_, activeToday := activeDays[todayNum]
-	_, activeYesterday := activeDays[todayNum-1]
+	activeToday := activeDays.has(todayNum)
+	activeYesterday := activeDays.has(todayNum - 1)
 
 	// Forgiving streak: stays alive through today if yesterday was active.
 	currentStreak := 0
@@ -1353,30 +1521,13 @@ func finalizeBondSummary(totalFocusSec, totalRounds int, activeDays map[int]stru
 		if !activeToday {
 			cursor = todayNum - 1
 		}
-		for _, ok := activeDays[cursor]; ok; _, ok = activeDays[cursor] {
+		for activeDays.has(cursor) {
 			currentStreak++
 			cursor--
 		}
 	}
 
-	longestStreak := 0
-	if len(activeDays) > 0 {
-		nums := make([]int, 0, len(activeDays))
-		for dayNum := range activeDays {
-			nums = append(nums, dayNum)
-		}
-		slices.Sort(nums)
-		run := 1
-		longestStreak = 1
-		for i := 1; i < len(nums); i++ {
-			if nums[i] == nums[i-1]+1 {
-				run++
-				longestStreak = max(longestStreak, run)
-			} else {
-				run = 1
-			}
-		}
-	}
+	longestStreak := activeDays.longestStreak()
 
 	return BondSummary{
 		Level:           curTier.level,
@@ -1410,7 +1561,8 @@ func buildStatsSummary(records []Record, now time.Time, recentLimit int) StatsSu
 
 	byTag := make(map[string]*TagSummary)
 	var totalFocusSec, totalRounds int
-	activeDays := make(map[int]struct{}, 64)
+	activeDays := newActiveDaySet(todayNum)
+	dayMapper := newFastDayMapper(now)
 
 	useTopK := recentLimit > 0 && recentLimit < len(records)
 	var recent []Record
@@ -1443,10 +1595,9 @@ func buildStatsSummary(records []Record, now time.Time, recentLimit int) StatsSu
 			}
 			if r.ActualSeconds >= 60 {
 				if inHeatmap {
-					activeDays[win.startDayNum+idx] = struct{}{}
+					activeDays.add(win.startDayNum + idx)
 				} else {
-					ty, tm, td := t.In(loc).Date()
-					activeDays[civilDayNumber(ty, int(tm), td)] = struct{}{}
+					activeDays.add(dayMapper.dayNumber(t))
 				}
 			}
 		}
@@ -1479,7 +1630,7 @@ func buildStatsSummary(records []Record, now time.Time, recentLimit int) StatsSu
 		Week:    week,
 		Heatmap: heatmap,
 		Tags:    sortTagSummaries(byTag),
-		Bond:    finalizeBondSummary(totalFocusSec, totalRounds, activeDays, todayNum),
+		Bond:    finalizeBondSummary(totalFocusSec, totalRounds, &activeDays, todayNum),
 		Recent:  recent,
 	}
 }
@@ -1575,7 +1726,8 @@ func SummarizeBond(records []Record, now time.Time) BondSummary {
 	todayNum := civilDayNumber(ny, int(nm), nd)
 
 	var totalFocusSec, totalRounds int
-	activeDays := make(map[int]struct{}, 64)
+	activeDays := newActiveDaySet(todayNum)
+	dayMapper := newFastDayMapper(now)
 
 	for i := range records {
 		r := &records[i]
@@ -1587,11 +1739,10 @@ func SummarizeBond(records []Record, now time.Time) BondSummary {
 			totalRounds++
 		}
 		if r.ActualSeconds >= 60 {
-			ty, tm, td := recordTime(r).In(loc).Date()
-			activeDays[civilDayNumber(ty, int(tm), td)] = struct{}{}
+			activeDays.add(dayMapper.dayNumber(recordTime(r)))
 		}
 	}
-	return finalizeBondSummary(totalFocusSec, totalRounds, activeDays, todayNum)
+	return finalizeBondSummary(totalFocusSec, totalRounds, &activeDays, todayNum)
 }
 
 // ExportCSV writes all records in UTF-8 (with BOM for Excel compatibility) to w.

@@ -1,0 +1,110 @@
+{
+  "start": [
+    "Here we go—let's tackle this round together!",
+    "Focus mode on! I'll be right here beside you.",
+    "Take a deep breath, and let's move steadily through what's ahead.",
+    "Timer's rolling—hope you slip right into a great flow!"
+  ],
+  "halfway": [
+    "Halfway done! Just keep this comfortable rhythm going.",
+    "Looking good—let's keep it steady for the second half.",
+    "Already halfway there! Things are flowing nicely!",
+    "Sending you a quiet thumbs-up—keep at it!"
+  ],
+  "focusEnd": [
+    "Almost there—just a tiny bit more!",
+    "Final minute! Let's finish strong!",
+    "Break time is just around the corner—wrap up this step cleanly.",
+    "Final countdown—let's lock in this round!"
+  ],
+  "break": [
+    "Time's up! Take a quick breather.",
+    "Stand up, move around, and give your eyes a break.",
+    "Nice work! Grab some water and have a good stretch.",
+    "That round went smoothly—enjoy a few relaxed minutes~"
+  ],
+  "longBreak": [
+    "Long break time! Unwind and recharge properly.",
+    "You've stacked several focus rounds—step away from the desk and walk around!",
+    "A nice long break—listen to a song or just zone out for a bit.",
+    "Recharge your battery—I'll let you know when time's up."
+  ],
+  "breakEnd": [
+    "Break's over—ready for the next round whenever you are.",
+    "Battery back to 100%? Let's roll when you're ready.",
+    "Feeling rested? Let's ease back into the groove.",
+    "Next round is standing by—go at your own pace."
+  ],
+  "complete": [
+    "Round complete! Nicely done.",
+    "Another solid step forward—great job!",
+    "One more tomato in the basket! Achievement +1.",
+    "That was a super solid round—give yourself a pat on the back!"
+  ],
+  "paused": [
+    "Paused—waiting right here till you're back.",
+    "Take a quick break; I'll keep your progress safe.",
+    "Go handle what came up—no rush at all.",
+    "Time's frozen right here; resume whenever you're ready."
+  ],
+  "poke": [
+    "Hey! Back to focus!",
+    "Poking me won't skip the rest of this round, you know.",
+    "Haha stop poking—I'm keeping pace with you seriously!",
+    "Caught you poking the screen!"
+  ],
+  "morning": [
+    "Good morning! While your energy is fresh, let's knock out one small task first.",
+    "Morning~ Let's make steady progress together today.",
+    "A fresh day—let's kick it off with an easy focus round!"
+  ],
+  "afternoon": [
+    "Afternoons can drag a little—deep breath, you've got this.",
+    "Let's keep a good rhythm this afternoon—I'm right beside you.",
+    "Feeling sleepy? Grab a sip of water and take it one round at a time."
+  ],
+  "evening": [
+    "It's evening already—just a bit more focus and you can fully unwind.",
+    "Getting late out there—remember to keep your screen brightness comfortable.",
+    "You've moved a lot forward today—let's finish cleanly."
+  ],
+  "lateNight": [
+    "Still working this late? Let's wrap up this round and get some sleep.",
+    "Quiet late-night company here—don't stay up too late, okay?",
+    "It's late—rest your eyes and get good sleep for tomorrow."
+  ],
+  "bondLv2": [
+    "Our teamwork is getting smoother every day—keep it up!",
+    "Time always flies when I'm focusing alongside you.",
+    "I've really gotten used to studying together like this~"
+  ],
+  "bondLv3": [
+    "Watching your progress stack up every day makes me feel super proud too!",
+    "Hit pause whenever you're tired—I'll wait right here.",
+    "Sticking with it this far? You're way more disciplined than you think."
+  ],
+  "bondLv4": [
+    "We're old partners by now—what goal are we tackling today?",
+    "Long-term consistency is the hardest part, and you're nailing it.",
+    "No matter how big the task, break it into rounds and we'll beat it!"
+  ],
+  "bondLv5": [
+    "Max bond unlocked! I'll be here for every focus session ahead.",
+    "Thanks for always bringing me along on your desktop~",
+    "Best study buddy ever—let's keep looking out for each other!"
+  ],
+  "distracted": [
+    "Caught red-handed! Wanna finish this focus round first?",
+    "Hey, friendly nudge—the focus timer is still ticking~",
+    "Take one quick look and hop back to work—I'm right here with you.",
+    "Psst: drifting away too long breaks your flow!",
+    "Hold off on scrolling for now—save it for break time~"
+  ],
+  "wellness": [
+    "Take a break~ Look into the distance for 20 seconds to relax your eyes.",
+    "Grab a glass of water—good focus lasts longer when you feel good!",
+    "Loosen up your neck and wrists so they don't stay stiff.",
+    "Stand up, walk around for a minute, and do a big stretch before coming back.",
+    "Let go of the mouse, close your eyes, and take a few deep breaths—I've got the timer."
+  ]
+}

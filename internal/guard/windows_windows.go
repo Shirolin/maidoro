@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -46,44 +47,70 @@ func (windowsProvider) Foreground() (WindowInfo, error) {
 	return inspectHWND(hwnd), nil
 }
 
-func (windowsProvider) ListVisible() ([]WindowInfo, error) {
-	seen := make(map[string]struct{})
-	var list []WindowInfo
+type enumWindowsState struct {
+	seen map[string]struct{}
+	list []WindowInfo
+}
 
-	cb := syscall.NewCallback(func(hwnd uintptr, lparam uintptr) uintptr {
-		vis, _, _ := procIsWindowVisible.Call(hwnd)
-		if vis == 0 {
+var (
+	enumWindowsMu    sync.Mutex
+	enumWindowsOnce  sync.Once
+	enumWindowsCB    uintptr
+	enumWindowsCur   *enumWindowsState
+)
+
+func getEnumWindowsCallback() uintptr {
+	enumWindowsOnce.Do(func() {
+		enumWindowsCB = syscall.NewCallback(func(hwnd uintptr, lparam uintptr) uintptr {
+			st := enumWindowsCur
+			if st == nil {
+				return 0
+			}
+			vis, _, _ := procIsWindowVisible.Call(hwnd)
+			if vis == 0 {
+				return 1
+			}
+			if isWindowCloaked(hwnd) || isZeroSizedWindow(hwnd) {
+				return 1
+			}
+			info := inspectHWND(hwnd)
+			if info.ProcessName == "" || info.Title == "" {
+				return 1
+			}
+			stem := normalizeProcStem(info.ProcessName)
+			if stem == "" || stem == "maidoro" {
+				return 1
+			}
+			// Skip common OS desktop shell windows.
+			if stem == "explorer" && (info.Title == "Program Manager" || info.Title == "Windows Input Experience") {
+				return 1
+			}
+			if stem == "textinputhost" || stem == "applicationframehost" && info.Title == "" {
+				return 1
+			}
+			key := strings.ToLower(info.ProcessName) + "\x00" + strings.ToLower(info.Title)
+			if _, dup := st.seen[key]; dup {
+				return 1
+			}
+			st.seen[key] = struct{}{}
+			st.list = append(st.list, info)
 			return 1
-		}
-		if isWindowCloaked(hwnd) || isZeroSizedWindow(hwnd) {
-			return 1
-		}
-		info := inspectHWND(hwnd)
-		if info.ProcessName == "" || info.Title == "" {
-			return 1
-		}
-		stem := normalizeProcStem(info.ProcessName)
-		if stem == "" || stem == "maidoro" {
-			return 1
-		}
-		// Skip common OS desktop shell windows.
-		if stem == "explorer" && (info.Title == "Program Manager" || info.Title == "Windows Input Experience") {
-			return 1
-		}
-		if stem == "textinputhost" || stem == "applicationframehost" && info.Title == "" {
-			return 1
-		}
-		key := strings.ToLower(info.ProcessName) + "\x00" + strings.ToLower(info.Title)
-		if _, dup := seen[key]; dup {
-			return 1
-		}
-		seen[key] = struct{}{}
-		list = append(list, info)
-		return 1
+		})
 	})
+	return enumWindowsCB
+}
 
+func (windowsProvider) ListVisible() ([]WindowInfo, error) {
+	st := &enumWindowsState{seen: make(map[string]struct{})}
+	cb := getEnumWindowsCallback()
+
+	enumWindowsMu.Lock()
+	enumWindowsCur = st
 	_, _, _ = procEnumWindows.Call(cb, 0)
+	enumWindowsCur = nil
+	enumWindowsMu.Unlock()
 
+	list := st.list
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].ProcessName != list[j].ProcessName {
 			return list[i].ProcessName < list[j].ProcessName

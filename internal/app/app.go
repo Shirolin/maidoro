@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 	"maidoro/internal/assets"
 	"maidoro/internal/guard"
+	"maidoro/internal/i18n"
 	"maidoro/internal/store"
 	"maidoro/internal/theme"
 	"maidoro/internal/timer"
@@ -23,6 +24,9 @@ import (
 
 // stateUpdateEvent is the typed MyGo event pushed to all windows as "state:update".
 var stateUpdateEvent = mygo.NewEvent[AppStatePayload]("state:update")
+
+// timerTickEvent is the lightweight per-second timer snapshot event pushed as "timer:tick".
+var timerTickEvent = mygo.NewEvent[timer.Snapshot]("timer:tick")
 
 // motionCommandEvent and motionReportEvent bridge Settings motion debug panel and the live Pet window.
 var motionCommandEvent = mygo.NewEvent[json.RawMessage]("motion:command")
@@ -54,6 +58,7 @@ type SettingsPatch struct {
 	WellnessReminders     *bool                     `json:"wellnessReminders,omitempty"`
 	WheelScaleMode        *string                   `json:"wheelScaleMode,omitempty"`
 	PetOpacity            *float64                  `json:"petOpacity,omitempty"`
+	Language              *string                   `json:"language,omitempty"`
 }
 
 // InputRect represents an interactive bounding box in window DIPs.
@@ -116,10 +121,11 @@ type AppStatePayload struct {
 	Stats        store.StatsSummary `json:"stats"`
 	Dialogue      *DialogueEvent     `json:"dialogue,omitempty"`
 	Sound         *SoundEvent        `json:"sound,omitempty"`
-	ThemeVersion  int64              `json:"themeVersion"`
-	EffectiveDark bool               `json:"effectiveDark"`
-	GuardSnoozed  bool               `json:"guardSnoozed"`
-	PetVisible    bool               `json:"petVisible"`
+	ThemeVersion      int64              `json:"themeVersion"`
+	EffectiveDark     bool               `json:"effectiveDark"`
+	EffectiveLanguage string             `json:"effectiveLanguage"`
+	GuardSnoozed      bool               `json:"guardSnoozed"`
+	PetVisible        bool               `json:"petVisible"`
 }
 
 // Controller orchestrates Maidoro's windows, tray, timer, store, theme manager, and lifecycle.
@@ -144,12 +150,17 @@ type Controller struct {
 	settingsWin *mygo.Window
 	noteFlyout  *mygo.Window
 
-	tray            *mygo.Tray
-	trayToggleItem  *mygo.MenuItem
-	trayVisibleItem *mygo.MenuItem
-	trayClickItem   *mygo.MenuItem
-	lastTrayIconKey string
-	lastTrayTip     string
+	tray             *mygo.Tray
+	trayToggleItem   *mygo.MenuItem
+	traySkipItem     *mygo.MenuItem
+	trayVisibleItem  *mygo.MenuItem
+	trayResetPosItem *mygo.MenuItem
+	trayClickItem    *mygo.MenuItem
+	traySettingsItem *mygo.MenuItem
+	trayQuitItem     *mygo.MenuItem
+	lastTrayIconKey  string
+	lastTrayTip      string
+	lastTrayMenuSig  string
 
 	ctx                context.Context
 	cancel             context.CancelFunc
@@ -158,6 +169,10 @@ type Controller struct {
 
 	savePosMu    sync.Mutex
 	savePosTimer *time.Timer
+
+	isDarkFn         func() bool
+	effectiveDark    atomic.Bool
+	lastBroadcastDay atomic.Int32
 
 	eventSeq atomic.Uint64
 }
@@ -253,7 +268,9 @@ func (c *Controller) Start() {
 	c.createTray()
 	c.registerHotkeys()
 
+	c.refreshEffectiveDark()
 	c.offThemeUpdated = mygo.Theme.OnUpdated(func() {
+		c.refreshEffectiveDark()
 		c.broadcast(nil, nil)
 	})
 
@@ -298,8 +315,12 @@ func (c *Controller) Shutdown() {
 	tray := c.tray
 	c.tray = nil
 	c.trayToggleItem = nil
+	c.traySkipItem = nil
 	c.trayVisibleItem = nil
+	c.trayResetPosItem = nil
 	c.trayClickItem = nil
+	c.traySettingsItem = nil
+	c.trayQuitItem = nil
 	c.mu.Unlock()
 	if tray != nil {
 		tray.Destroy()
@@ -356,12 +377,14 @@ func (c *Controller) createPetWindow() {
 		c.petVisible = true
 		activeTheme := c.settings.ActiveTheme
 		bondLevel := c.lastBondLevel
+		locale := i18n.Resolve(c.settings.Language)
 		c.mu.Unlock()
 		c.refreshTray(c.engine.Snapshot())
 		var greeting *DialogueEvent
 		if text := c.themeMgr.PickDialogueWithContext(activeTheme, "greeting", theme.DialogueContext{
 			Now:       time.Now(),
 			BondLevel: bondLevel,
+			Locale:    locale,
 		}); text != "" {
 			greeting = &DialogueEvent{
 				ID:        c.nextID("dlg"),
@@ -390,50 +413,60 @@ func (c *Controller) createPetWindow() {
 	c.mu.Unlock()
 }
 
+func (c *Controller) effectiveLocale() string {
+	c.mu.Lock()
+	lang := c.settings.Language
+	c.mu.Unlock()
+	return i18n.Resolve(lang)
+}
+
 func (c *Controller) createTray() {
+	c.mu.Lock()
+	clickThrough := c.windowState.ClickThrough
+	activeTheme := c.settings.ActiveTheme
+	locale := i18n.Resolve(c.settings.Language)
+	c.mu.Unlock()
+
 	c.trayToggleItem = &mygo.MenuItem{
-		Label: "开始专注",
+		Label: i18n.T(locale, "tray.startFocus"),
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			c.engine.Toggle()
 		},
 	}
-	skipItem := &mygo.MenuItem{
-		Label: "跳过当前阶段",
+	c.traySkipItem = &mygo.MenuItem{
+		Label: i18n.T(locale, "tray.skipPhase"),
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			c.engine.Skip()
 		},
 	}
 	c.trayVisibleItem = &mygo.MenuItem{
-		Label: "隐藏桌宠",
+		Label: i18n.T(locale, "tray.hidePet"),
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			c.togglePetVisibility()
 		},
 	}
-	c.mu.Lock()
-	clickThrough := c.windowState.ClickThrough
-	c.mu.Unlock()
 	c.trayClickItem = &mygo.MenuItem{
-		Label:   "点击穿透",
+		Label:   i18n.T(locale, "tray.clickThrough"),
 		Type:    mygo.MenuItemCheckbox,
 		Checked: clickThrough,
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			c.toggleClickThrough()
 		},
 	}
-	resetPosItem := &mygo.MenuItem{
-		Label: "重置桌宠位置",
+	c.trayResetPosItem = &mygo.MenuItem{
+		Label: i18n.T(locale, "tray.resetPosition"),
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			c.resetPetPosition()
 		},
 	}
-	settingsItem := &mygo.MenuItem{
-		Label: "设置与统计…",
+	c.traySettingsItem = &mygo.MenuItem{
+		Label: i18n.T(locale, "tray.settingsAndStats"),
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			c.openSettings()
 		},
 	}
-	quitItem := &mygo.MenuItem{
-		Label: "退出 Maidoro",
+	c.trayQuitItem = &mygo.MenuItem{
+		Label: i18n.T(locale, "tray.quit"),
 		Click: func(*mygo.MenuItem, *mygo.Window) {
 			mygo.App.Quit()
 		},
@@ -441,20 +474,16 @@ func (c *Controller) createTray() {
 
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		c.trayToggleItem,
-		skipItem,
+		c.traySkipItem,
 		mygo.Separator(),
 		c.trayVisibleItem,
-		resetPosItem,
+		c.trayResetPosItem,
 		c.trayClickItem,
 		mygo.Separator(),
-		settingsItem,
+		c.traySettingsItem,
 		mygo.Separator(),
-		quitItem,
+		c.trayQuitItem,
 	})
-
-	c.mu.Lock()
-	activeTheme := c.settings.ActiveTheme
-	c.mu.Unlock()
 
 	trayIcon := assets.TrayIdle
 	if b, ok := c.themeMgr.TrayIconBytes(activeTheme, "idle"); ok {
@@ -463,7 +492,7 @@ func (c *Controller) createTray() {
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:      "maidoro-tray",
 		Icon:    trayIcon,
-		ToolTip: "Maidoro · 待机",
+		ToolTip: i18n.T(locale, "tray.tooltip.idle"),
 		Menu:    menu,
 	})
 	if err != nil {
@@ -481,6 +510,7 @@ func (c *Controller) createTray() {
 }
 
 func (c *Controller) refreshTray(snap timer.Snapshot) {
+	locale := c.effectiveLocale()
 	var iconKey string
 	var iconBytes []byte
 	var statusLabel string
@@ -491,38 +521,38 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 		iconKey = "focus"
 		iconBytes = assets.TrayFocus
 		if snap.Mode == timer.ModeStopwatch {
-			statusLabel = "心流中"
+			statusLabel = i18n.T(locale, "tray.status.flow")
 		} else {
-			statusLabel = "专注中"
+			statusLabel = i18n.T(locale, "tray.status.focus")
 		}
-		toggleLabel = "暂停"
+		toggleLabel = i18n.T(locale, "tray.pause")
 	case timer.StateShortBreak:
 		iconKey = "break"
 		iconBytes = assets.TrayBreak
-		statusLabel = "短休息"
-		toggleLabel = "暂停"
+		statusLabel = i18n.T(locale, "tray.status.shortBreak")
+		toggleLabel = i18n.T(locale, "tray.pause")
 	case timer.StateLongBreak:
 		iconKey = "break"
 		iconBytes = assets.TrayBreak
-		statusLabel = "长休息"
-		toggleLabel = "暂停"
+		statusLabel = i18n.T(locale, "tray.status.longBreak")
+		toggleLabel = i18n.T(locale, "tray.pause")
 	case timer.StatePaused:
 		iconKey = "paused"
 		iconBytes = assets.TrayPaused
-		statusLabel = "已暂停"
-		toggleLabel = "继续"
+		statusLabel = i18n.T(locale, "tray.status.paused")
+		toggleLabel = i18n.T(locale, "tray.resume")
 	default:
 		iconKey = "idle"
 		iconBytes = assets.TrayIdle
-		statusLabel = "待机"
+		statusLabel = i18n.T(locale, "tray.status.idle")
 		if snap.NextPhase == timer.PhaseFocus {
 			if snap.Mode == timer.ModeStopwatch {
-				toggleLabel = "开始心流"
+				toggleLabel = i18n.T(locale, "tray.startFlow")
 			} else {
-				toggleLabel = "开始专注"
+				toggleLabel = i18n.T(locale, "tray.startFocus")
 			}
 		} else {
-			toggleLabel = "开始休息"
+			toggleLabel = i18n.T(locale, "tray.startBreak")
 		}
 	}
 
@@ -546,8 +576,12 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	visible := c.petVisible
 	clickThrough := c.windowState.ClickThrough
 	toggleItem := c.trayToggleItem
+	skipItem := c.traySkipItem
 	visibleItem := c.trayVisibleItem
+	resetPosItem := c.trayResetPosItem
 	clickItem := c.trayClickItem
+	settingsItem := c.traySettingsItem
+	quitItem := c.trayQuitItem
 
 	fullIconKey := fmt.Sprintf("%s:%d:%s", activeTheme, themeVer, iconKey)
 	iconChanged := fullIconKey != c.lastTrayIconKey
@@ -557,6 +591,11 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	tipChanged := tip != c.lastTrayTip
 	if tipChanged {
 		c.lastTrayTip = tip
+	}
+	menuSig := fmt.Sprintf("%s|%s|%t|%t", locale, toggleLabel, visible, clickThrough)
+	menuChanged := menuSig != c.lastTrayMenuSig
+	if menuChanged {
+		c.lastTrayMenuSig = menuSig
 	}
 	c.mu.Unlock()
 
@@ -569,18 +608,34 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	if tipChanged {
 		tray.SetToolTip(tip)
 	}
+	if !menuChanged {
+		return
+	}
 	if toggleItem != nil {
 		toggleItem.SetLabel(toggleLabel)
 	}
+	if skipItem != nil {
+		skipItem.SetLabel(i18n.T(locale, "tray.skipPhase"))
+	}
 	if visibleItem != nil {
 		if visible {
-			visibleItem.SetLabel("隐藏桌宠")
+			visibleItem.SetLabel(i18n.T(locale, "tray.hidePet"))
 		} else {
-			visibleItem.SetLabel("显示桌宠")
+			visibleItem.SetLabel(i18n.T(locale, "tray.showPet"))
 		}
 	}
+	if resetPosItem != nil {
+		resetPosItem.SetLabel(i18n.T(locale, "tray.resetPosition"))
+	}
 	if clickItem != nil {
+		clickItem.SetLabel(i18n.T(locale, "tray.clickThrough"))
 		clickItem.SetChecked(clickThrough)
+	}
+	if settingsItem != nil {
+		settingsItem.SetLabel(i18n.T(locale, "tray.settingsAndStats"))
+	}
+	if quitItem != nil {
+		quitItem.SetLabel(i18n.T(locale, "tray.quit"))
 	}
 }
 
@@ -604,13 +659,14 @@ func (c *Controller) registerHotkeys() {
 		}
 	}
 
-	reg(cfg.HotkeyToggle, "maidoro-toggle", "Maidoro 开始/暂停", func() {
+	locale := i18n.Resolve(cfg.Language)
+	reg(cfg.HotkeyToggle, "maidoro-toggle", i18n.T(locale, "hotkey.toggle"), func() {
 		c.engine.Toggle()
 	})
-	reg(cfg.HotkeyVisibility, "maidoro-visibility", "Maidoro 显示/隐藏桌宠", func() {
+	reg(cfg.HotkeyVisibility, "maidoro-visibility", i18n.T(locale, "hotkey.visibility"), func() {
 		c.togglePetVisibility()
 	})
-	reg(cfg.HotkeyClickThrough, "maidoro-click-through", "Maidoro 点击穿透开关", func() {
+	reg(cfg.HotkeyClickThrough, "maidoro-click-through", i18n.T(locale, "hotkey.clickThrough"), func() {
 		c.toggleClickThrough()
 	})
 }
@@ -650,6 +706,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	wellnessEnabled := c.settings.WellnessReminders
 	dailyGoalMinutes := c.settings.DailyGoalMinutes
 	bondLevel := c.lastBondLevel
+	locale := i18n.Resolve(c.settings.Language)
 	var levelUp *store.BondSummary
 	var goalReached bool
 	if ev.Type == timer.EventComplete {
@@ -671,6 +728,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		text := c.themeMgr.PickDialogueWithContext(activeTheme, trigger, theme.DialogueContext{
 			Now:       time.Now(),
 			BondLevel: bondLevel,
+			Locale:    locale,
 		})
 		if text == "" {
 			return nil
@@ -715,33 +773,38 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	case timer.EventBreakEnd:
 		dialogue = makeDialogue("breakEnd")
 		sound = makeSound("complete")
-		c.sendNotification("Maidoro · 休息结束", dialogueTextOr(dialogue, "休息结束啦，随时准备好就可以开始下一轮。"), soundEnabled)
+		c.sendNotification(i18n.T(locale, "notify.breakEnd.title"), dialogueTextOr(dialogue, i18n.T(locale, "notify.breakEnd.fallback")), soundEnabled)
 	case timer.EventComplete:
 		c.guardEval.ClearSnooze()
 		if levelUp != nil {
 			dialogue = &DialogueEvent{
 				ID:        c.nextID("dlg"),
 				Trigger:   "complete",
-				Text:      fmt.Sprintf("羁绊升级 Lv.%d「%s」！解锁了新的专属台词哦~", levelUp.Level, levelUp.Title),
+				Text:      i18n.T(locale, "dialogue.bondLevelUp", levelUp.Level, i18n.BondTitle(locale, levelUp.Level)),
 				Timestamp: time.Now().UnixMilli(),
 			}
 		} else if goalReached {
 			dialogue = &DialogueEvent{
 				ID:        c.nextID("dlg"),
 				Trigger:   "complete",
-				Text:      fmt.Sprintf("今日 %d 分钟专注目标达成啦，今天超棒！", dailyGoalMinutes),
+				Text:      i18n.T(locale, "dialogue.goalReached", dailyGoalMinutes),
 				Timestamp: time.Now().UnixMilli(),
 			}
 		} else {
 			dialogue = makeDialogue("complete")
 		}
 		sound = makeSound("complete")
-		c.sendNotification("Maidoro · 专注完成", dialogueTextOr(dialogue, "太棒啦，这一轮专注圆满完成。"), soundEnabled)
+		c.sendNotification(i18n.T(locale, "notify.focusDone.title"), dialogueTextOr(dialogue, i18n.T(locale, "notify.focusDone.fallback")), soundEnabled)
 	case timer.EventPaused:
 		c.guardEval.ResetTracking()
 		dialogue = makeDialogue("paused")
 	case timer.EventTick:
-		// Just broadcast updated timer snapshot.
+		// Fast path: per-second timer tick only changes timer.Snapshot unless the calendar day rolled over.
+		nowDay := int32(time.Now().YearDay())
+		if c.lastBroadcastDay.Load() == nowDay {
+			c.broadcastTick(ev.Snapshot)
+			return
+		}
 	}
 
 	c.broadcast(dialogue, sound)
@@ -771,6 +834,7 @@ func (c *Controller) sampleFocusGuard(now time.Time) {
 	soundEnabled := c.settings.SoundEnabled
 	petVisible := c.petVisible
 	bondLevel := c.lastBondLevel
+	locale := i18n.Resolve(c.settings.Language)
 	c.mu.Unlock()
 
 	if !focusing || !guardCfg.Enabled || c.guardEval.IsSnoozed() {
@@ -790,13 +854,14 @@ func (c *Controller) sampleFocusGuard(now time.Time) {
 	text := c.themeMgr.PickDialogueWithContext(activeTheme, "distracted", theme.DialogueContext{
 		Now:       now,
 		BondLevel: bondLevel,
+		Locale:    locale,
 	})
 	if text == "" {
-		text = "抓到啦，是不是偷偷分心了？"
+		text = i18n.T(locale, "dialogue.distracted.fallback")
 	}
 
 	if !petVisible {
-		c.sendNotification("Maidoro · 温和提醒", text, !guardCfg.SoundAlert)
+		c.sendNotification(i18n.T(locale, "notify.guard.title"), text, !guardCfg.SoundAlert)
 		return
 	}
 
@@ -831,6 +896,14 @@ func (c *Controller) sendNotification(title, body string, appSoundEnabled bool) 
 	}()
 }
 
+func (c *Controller) refreshEffectiveDark() {
+	if c.isDarkFn != nil {
+		c.effectiveDark.Store(c.isDarkFn())
+		return
+	}
+	c.effectiveDark.Store(mygo.Theme.IsDark())
+}
+
 func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) AppStatePayload {
 	c.mu.Lock()
 	cfg := c.settings
@@ -838,25 +911,34 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 	petVisible := c.petVisible
 	c.mu.Unlock()
 
-	stats, err := c.store.Stats(time.Now(), 30)
+	now := time.Now()
+	c.lastBroadcastDay.Store(int32(now.YearDay()))
+	locale := i18n.Resolve(cfg.Language)
+	stats, err := c.store.Stats(now, 30)
 	if err != nil {
 		log.Printf("maidoro: load stats failed: %v", err)
 	}
+	stats.Bond.Title = i18n.BondTitle(locale, stats.Bond.Level)
 
 	return AppStatePayload{
-		Timer:         c.engine.Snapshot(),
-		Settings:      cfg,
-		WindowState:   ws,
-		ActiveTheme:   c.themeMgr.Get(cfg.ActiveTheme),
-		Themes:        c.themeMgr.List(),
-		Stats:         stats,
-		Dialogue:      dialogue,
-		Sound:         sound,
-		ThemeVersion:  c.themeMgr.Version(),
-		EffectiveDark: mygo.Theme.IsDark(),
-		GuardSnoozed:  c.guardEval.IsSnoozed(),
-		PetVisible:    petVisible,
+		Timer:             c.engine.Snapshot(),
+		Settings:          cfg,
+		WindowState:       ws,
+		ActiveTheme:       c.themeMgr.GetReadOnlyForLocale(cfg.ActiveTheme, locale),
+		Themes:            c.themeMgr.ListReadOnlyForLocale(locale),
+		Stats:             stats,
+		Dialogue:          dialogue,
+		Sound:             sound,
+		ThemeVersion:      c.themeMgr.Version(),
+		EffectiveDark:     c.effectiveDark.Load(),
+		EffectiveLanguage: locale,
+		GuardSnoozed:      c.guardEval.IsSnoozed(),
+		PetVisible:        petVisible,
 	}
+}
+
+func (c *Controller) broadcastTick(snap timer.Snapshot) {
+	_ = timerTickEvent.Broadcast(snap)
 }
 
 func (c *Controller) broadcast(dialogue *DialogueEvent, sound *SoundEvent) {
@@ -1004,7 +1086,7 @@ func (c *Controller) openSettings() {
 	}
 
 	win = mygo.NewWindow(mygo.WindowOptions{
-		Title:             "Maidoro 设置与统计",
+		Title:             i18n.T(c.effectiveLocale(), "window.settings.title"),
 		URL:               "/#/settings",
 		Width:             780,
 		Height:            620,
@@ -1363,6 +1445,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if patch.PetOpacity != nil {
 		cfg.PetOpacity = *patch.PetOpacity
 	}
+	if patch.Language != nil {
+		cfg.Language = *patch.Language
+	}
 	a.c.mu.Unlock()
 
 	if err := a.c.store.SaveSettings(cfg); err != nil {
@@ -1392,14 +1477,26 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 			_ = a.c.store.SaveSettings(cfg)
 		}
 	}
+	langChanged := i18n.Resolve(cfg.Language) != i18n.Resolve(prev.Language)
 	if cfg.HotkeyToggle != prev.HotkeyToggle ||
 		cfg.HotkeyVisibility != prev.HotkeyVisibility ||
-		cfg.HotkeyClickThrough != prev.HotkeyClickThrough {
+		cfg.HotkeyClickThrough != prev.HotkeyClickThrough ||
+		langChanged {
 		a.c.registerHotkeys()
 	}
 
 	if cfg.Appearance != prev.Appearance {
 		mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
+		a.c.refreshEffectiveDark()
+	}
+
+	if langChanged {
+		a.c.mu.Lock()
+		sw := a.c.settingsWin
+		a.c.mu.Unlock()
+		if sw != nil && !sw.IsDestroyed() {
+			sw.SetTitle(i18n.T(i18n.Resolve(cfg.Language), "window.settings.title"))
+		}
 	}
 
 	if patch.FocusGuard != nil {
@@ -1409,7 +1506,8 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 
 	if cfg.ActiveTheme != prev.ActiveTheme ||
 		cfg.TimerMode != prev.TimerMode ||
-		cfg.ActiveTag != prev.ActiveTag {
+		cfg.ActiveTag != prev.ActiveTag ||
+		langChanged {
 		a.c.refreshTray(a.c.engine.Snapshot())
 	}
 
@@ -1576,13 +1674,14 @@ func (a *AppRPC) OpenThemesDir() error {
 func (a *AppRPC) ImportThemeZip() ImportThemeResult {
 	a.c.mu.Lock()
 	parent := a.c.settingsWin
+	locale := i18n.Resolve(a.c.settings.Language)
 	a.c.mu.Unlock()
 
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent: parent,
-		Title:  "导入 Maidoro 主题包（.zip）",
+		Title:  i18n.T(locale, "dialog.importTheme.title"),
 		Filters: []mygo.FileFilter{
-			{Name: "主题包 (*.zip)", Extensions: []string{"zip"}},
+			{Name: i18n.T(locale, "dialog.importTheme.filter"), Extensions: []string{"zip"}},
 		},
 	})
 	if err != nil {
@@ -1592,7 +1691,7 @@ func (a *AppRPC) ImportThemeZip() ImportThemeResult {
 		return ImportThemeResult{OK: false, Canceled: true}
 	}
 
-	imported, err := a.c.themeMgr.ImportThemeZip(paths[0])
+	imported, err := a.c.themeMgr.ImportThemeZipLocalized(paths[0], locale)
 	if err != nil {
 		return ImportThemeResult{OK: false, Message: err.Error()}
 	}
@@ -1613,22 +1712,23 @@ func (a *AppRPC) ImportThemeZip() ImportThemeResult {
 		OK:          true,
 		Imported:    imported,
 		ActiveTheme: activeTheme,
-		Message:     fmt.Sprintf("已导入 %d 套主题", len(imported)),
+		Message:     i18n.T(locale, "dialog.importTheme.success", len(imported)),
 	}
 }
 
 func (a *AppRPC) ExportCSV() ExportCSVResult {
 	a.c.mu.Lock()
 	parent := a.c.settingsWin
+	locale := i18n.Resolve(a.c.settings.Language)
 	a.c.mu.Unlock()
 
 	defaultName := fmt.Sprintf("maidoro-records-%s.csv", time.Now().Format("20060102"))
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      parent,
-		Title:       "导出专注记录（CSV）",
+		Title:       i18n.T(locale, "dialog.exportCSV.title"),
 		DefaultPath: defaultName,
 		Filters: []mygo.FileFilter{
-			{Name: "CSV 文件", Extensions: []string{"csv"}},
+			{Name: i18n.T(locale, "dialog.exportCSV.filter"), Extensions: []string{"csv"}},
 		},
 	})
 	if err != nil {
@@ -1640,21 +1740,22 @@ func (a *AppRPC) ExportCSV() ExportCSVResult {
 	if err := a.c.store.ExportCSVToFile(path); err != nil {
 		return ExportCSVResult{Ok: false, Message: err.Error()}
 	}
-	return ExportCSVResult{Ok: true, Path: path, Message: "已导出专注记录 CSV"}
+	return ExportCSVResult{Ok: true, Path: path, Message: i18n.T(locale, "dialog.exportCSV.success")}
 }
 
 func (a *AppRPC) ExportBackupJSON() BackupResult {
 	a.c.mu.Lock()
 	parent := a.c.settingsWin
+	locale := i18n.Resolve(a.c.settings.Language)
 	a.c.mu.Unlock()
 
 	defaultName := fmt.Sprintf("maidoro-backup-%s.json", time.Now().Format("20060102"))
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      parent,
-		Title:       "导出 Maidoro 备份（.json）",
+		Title:       i18n.T(locale, "dialog.exportBackup.title"),
 		DefaultPath: defaultName,
 		Filters: []mygo.FileFilter{
-			{Name: "Maidoro 备份 (*.json)", Extensions: []string{"json"}},
+			{Name: i18n.T(locale, "dialog.exportBackup.filter"), Extensions: []string{"json"}},
 		},
 	})
 	if err != nil {
@@ -1671,7 +1772,7 @@ func (a *AppRPC) ExportBackupJSON() BackupResult {
 		Ok:      true,
 		Path:    path,
 		Count:   count,
-		Message: fmt.Sprintf("已导出备份（含 %d 条记录）", count),
+		Message: i18n.T(locale, "dialog.exportBackup.success", count),
 	}
 }
 
@@ -1682,17 +1783,18 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	a.c.mu.Lock()
 	parent := a.c.settingsWin
 	prevCfg := a.c.settings
+	locale := i18n.Resolve(prevCfg.Language)
 	a.c.mu.Unlock()
 
-	title := "合并恢复 Maidoro 备份（.json）"
+	title := i18n.T(locale, "dialog.importBackup.merge")
 	if mode == "replace" {
-		title = "覆盖恢复 Maidoro 备份（.json）"
+		title = i18n.T(locale, "dialog.importBackup.replace")
 	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent: parent,
 		Title:  title,
 		Filters: []mygo.FileFilter{
-			{Name: "Maidoro 备份 (*.json)", Extensions: []string{"json"}},
+			{Name: i18n.T(locale, "dialog.exportBackup.filter"), Extensions: []string{"json"}},
 		},
 	})
 	if err != nil {
@@ -1702,7 +1804,7 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 		return BackupResult{Ok: false, Canceled: true}
 	}
 
-	res, err := a.c.store.RestoreBackupFromFile(paths[0], mode)
+	res, err := a.c.store.RestoreBackupFromFileLocalized(paths[0], mode, locale)
 	if err != nil {
 		return BackupResult{Ok: false, Message: err.Error()}
 	}
@@ -1720,17 +1822,24 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	a.c.settings = cfg
 	a.c.windowState = res.WindowState
 	win := a.c.petWin
+	settingsWin := a.c.settingsWin
 	a.c.mu.Unlock()
 
+	newLocale := i18n.Resolve(cfg.Language)
 	a.c.engine.UpdateSettings(cfg)
 	a.c.guardEval.ClearSnooze()
 	if cfg.HotkeyToggle != prevCfg.HotkeyToggle ||
 		cfg.HotkeyVisibility != prevCfg.HotkeyVisibility ||
-		cfg.HotkeyClickThrough != prevCfg.HotkeyClickThrough {
+		cfg.HotkeyClickThrough != prevCfg.HotkeyClickThrough ||
+		newLocale != locale {
 		a.c.registerHotkeys()
 	}
 	if cfg.Appearance != prevCfg.Appearance {
 		mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
+		a.c.refreshEffectiveDark()
+	}
+	if newLocale != locale && settingsWin != nil && !settingsWin.IsDestroyed() {
+		settingsWin.SetTitle(i18n.T(newLocale, "window.settings.title"))
 	}
 	if win != nil && !win.IsDestroyed() {
 		a.c.resizePetWindowLocked(win, res.WindowState)
@@ -1740,9 +1849,9 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	a.c.refreshTray(a.c.engine.Snapshot())
 	a.c.broadcast(nil, nil)
 
-	msg := fmt.Sprintf("已合并恢复，新增 %d 条记录（共 %d 条）", res.AddedCount, res.RecordCount)
+	msg := i18n.T(newLocale, "dialog.importBackup.merged", res.AddedCount, res.RecordCount)
 	if mode == "replace" {
-		msg = fmt.Sprintf("已覆盖恢复，共 %d 条记录", res.RecordCount)
+		msg = i18n.T(newLocale, "dialog.importBackup.replaced", res.RecordCount)
 	}
 	return BackupResult{
 		Ok:      true,
@@ -1757,14 +1866,16 @@ func (a *AppRPC) Poke() {
 	a.c.mu.Lock()
 	activeTheme := a.c.settings.ActiveTheme
 	bondLevel := a.c.lastBondLevel
+	locale := i18n.Resolve(a.c.settings.Language)
 	a.c.mu.Unlock()
 
 	text := a.c.themeMgr.PickDialogueWithContext(activeTheme, "poke", theme.DialogueContext{
 		Now:       time.Now(),
 		BondLevel: bondLevel,
+		Locale:    locale,
 	})
 	if text == "" {
-		text = "欸？！专心啦。"
+		text = i18n.T(locale, "dialogue.poke.fallback")
 	}
 	dlg := &DialogueEvent{
 		ID:        a.c.nextID("dlg"),
@@ -1783,6 +1894,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	isStopwatchSetting := a.c.settings.TimerMode == store.TimerModeStopwatch
 	ambientCfg := a.c.settings.Ambient
 	focusGuardCfg := a.c.settings.FocusGuard
+	locale := i18n.Resolve(a.c.settings.Language)
 	a.c.mu.Unlock()
 	if win == nil || win.IsDestroyed() {
 		return
@@ -1799,10 +1911,10 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 		label string
 		value float64
 	}{
-		{"小（75%）", 0.75},
-		{"标准（100%）", 1.0},
-		{"大（125%）", 1.25},
-		{"特大（150%）", 1.5},
+		{i18n.T(locale, "menu.scale.small"), 0.75},
+		{i18n.T(locale, "menu.scale.standard"), 1.0},
+		{i18n.T(locale, "menu.scale.large"), 1.25},
+		{i18n.T(locale, "menu.scale.xlarge"), 1.5},
 	}
 	scaleSubmenu := make([]*mygo.MenuItem, 0, len(scalePresets)+2)
 	for _, p := range scalePresets {
@@ -1817,23 +1929,23 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	scaleSubmenu = append(scaleSubmenu,
 		mygo.Separator(),
 		&mygo.MenuItem{
-			Label: fmt.Sprintf("恢复默认大小（%d%%）", int(math.Round(defaultScale*100))),
+			Label: i18n.T(locale, "menu.scale.resetDefault", int(math.Round(defaultScale*100))),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.SetScale(defaultScale) },
 		},
 	)
 
 	snap := a.c.engine.Snapshot()
-	toggleLabel := "开始专注"
+	toggleLabel := i18n.T(locale, "tray.startFocus")
 	switch snap.State {
 	case timer.StateFocus, timer.StateShortBreak, timer.StateLongBreak:
-		toggleLabel = "暂停"
+		toggleLabel = i18n.T(locale, "tray.pause")
 	case timer.StatePaused:
-		toggleLabel = "继续"
+		toggleLabel = i18n.T(locale, "tray.resume")
 	default:
 		if snap.NextPhase != timer.PhaseFocus {
-			toggleLabel = "开始休息"
+			toggleLabel = i18n.T(locale, "tray.startBreak")
 		} else if snap.Mode == timer.ModeStopwatch {
-			toggleLabel = "开始心流"
+			toggleLabel = i18n.T(locale, "tray.startFlow")
 		}
 	}
 
@@ -1849,22 +1961,22 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	}
 	if canFinishStopwatch {
 		items = append(items, &mygo.MenuItem{
-			Label: "完成并结算",
+			Label: i18n.T(locale, "tray.finishFlow"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Finish() },
 		})
 	}
 	items = append(items,
 		&mygo.MenuItem{
-			Label: "跳过当前阶段",
+			Label: i18n.T(locale, "tray.skipPhase"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Skip() },
 		},
 		&mygo.MenuItem{
-			Label: "重置当前阶段",
+			Label: i18n.T(locale, "tray.resetPhase"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Reset() },
 		},
 		mygo.Separator(),
 		&mygo.MenuItem{
-			Label:   "心流正计时",
+			Label:   i18n.T(locale, "menu.flowMode"),
 			Type:    mygo.MenuItemCheckbox,
 			Checked: isStopwatchSetting,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
@@ -1876,7 +1988,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 			},
 		},
 		&mygo.MenuItem{
-			Label:   "环境白噪音",
+			Label:   i18n.T(locale, "menu.ambientNoise"),
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ambientCfg.Enabled,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
@@ -1886,7 +1998,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 			},
 		},
 		&mygo.MenuItem{
-			Label:   "温和防分心",
+			Label:   i18n.T(locale, "menu.focusGuard"),
 			Type:    mygo.MenuItemCheckbox,
 			Checked: focusGuardCfg.Enabled,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
@@ -1899,7 +2011,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	if focusGuardCfg.Enabled && snap.State == timer.StateFocus {
 		snoozed := a.c.guardEval.IsSnoozed()
 		items = append(items, &mygo.MenuItem{
-			Label:   "本轮暂不提醒",
+			Label:   i18n.T(locale, "menu.snoozeGuard"),
 			Type:    mygo.MenuItemCheckbox,
 			Checked: snoozed,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
@@ -1915,47 +2027,47 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	items = append(items,
 		mygo.Separator(),
 		&mygo.MenuItem{
-			Label:   "锁定位置与大小",
+			Label:   i18n.T(locale, "menu.lockPosSize"),
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ws.Locked,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.c.toggleLock() },
 		},
 		&mygo.MenuItem{
-			Label:   "迷你模式",
+			Label:   i18n.T(locale, "menu.miniMode"),
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ws.MiniMode,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.c.toggleMiniMode() },
 		},
 		&mygo.MenuItem{
-			Label:   fmt.Sprintf("桌宠大小（%d%%）", int(math.Round(curScale*100))),
+			Label:   i18n.T(locale, "menu.petSize", int(math.Round(curScale*100))),
 			Submenu: scaleSubmenu,
 		},
 		&mygo.MenuItem{
-			Label: "重置桌宠位置",
+			Label: i18n.T(locale, "tray.resetPosition"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.resetPetPosition() },
 		},
 		&mygo.MenuItem{
-			Label:   "点击穿透",
+			Label:   i18n.T(locale, "tray.clickThrough"),
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ws.ClickThrough,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.c.toggleClickThrough() },
 		},
 		mygo.Separator(),
 		&mygo.MenuItem{
-			Label: "设置与统计…",
+			Label: i18n.T(locale, "tray.settingsAndStats"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.openSettings() },
 		},
 		&mygo.MenuItem{
-			Label: "打开主题目录",
+			Label: i18n.T(locale, "tray.openThemesDir"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { _ = a.OpenThemesDir() },
 		},
 		&mygo.MenuItem{
-			Label: "隐藏桌宠",
+			Label: i18n.T(locale, "tray.hidePet"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.togglePetVisibility() },
 		},
 		mygo.Separator(),
 		&mygo.MenuItem{
-			Label: "退出 Maidoro",
+			Label: i18n.T(locale, "tray.quit"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() },
 		},
 	)
@@ -1974,12 +2086,13 @@ func (a *AppRPC) MotionDebugCommand(cmd json.RawMessage) {
 	if parsed.Action == "run-scenario" {
 		a.c.mu.Lock()
 		visible := a.c.petVisible
+		locale := i18n.Resolve(a.c.settings.Language)
 		a.c.mu.Unlock()
 		if !visible {
 			payload, err := json.Marshal(map[string]any{
 				"ok":     false,
 				"runId":  parsed.RunID,
-				"reason": "桌宠当前已隐藏，请先显示桌宠后再演练",
+				"reason": i18n.T(locale, "motion.petHidden"),
 			})
 			if err == nil {
 				_ = motionReportEvent.Broadcast(json.RawMessage(payload))

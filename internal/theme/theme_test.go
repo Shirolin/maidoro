@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 
 	"maidoro/internal/assets"
+	"maidoro/internal/i18n"
 )
 
 func makeEmbeddedFS() fstest.MapFS {
@@ -638,6 +639,41 @@ func TestTransitionsValidationFilteringAndReload(t *testing.T) {
 	pmOverride := mgr.Get("pink-maid")
 	if pmOverride.States["focus"].Transitions != nil {
 		t.Fatalf("expected overridden pink-maid focus without transitions to clear base transitions, got %+v", pmOverride.States["focus"].Transitions)
+	}
+}
+
+func TestLocalizedThemesAndDialogues(t *testing.T) {
+	mgr := NewManager(Options{
+		BuiltinThemesFS: assets.BuiltinThemesFS,
+	})
+
+	for _, loc := range i18n.SupportedLocales {
+		list := mgr.ListForLocale(loc)
+		if len(list) < 2 {
+			t.Fatalf("locale %s: expected >=2 themes, got %d", loc, len(list))
+		}
+		for _, item := range list {
+			if item.Name == "" || item.Description == "" {
+				t.Errorf("locale %s theme %s: empty name/description", loc, item.ID)
+			}
+			for _, trig := range []string{"focusStart", "breakStart", "complete", "poke", "distracted", "wellness"} {
+				line := mgr.PickDialogueWithContext(item.ID, trig, DialogueContext{
+					Now:       time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC),
+					BondLevel: 3,
+					Locale:    loc,
+				})
+				if line == "" {
+					t.Errorf("locale %s theme %s trigger %s: empty dialogue", loc, item.ID, trig)
+				}
+			}
+		}
+	}
+
+	if got := mgr.GetForLocale("pink-maid", i18n.En).Name; got != "Pink Maid" {
+		t.Fatalf("expected English pink-maid name 'Pink Maid', got %q", got)
+	}
+	if got := mgr.GetForLocale("pink-casual", i18n.Ja).Name; got != "Pink Casual（普段着）" {
+		t.Fatalf("expected Japanese pink-casual name, got %q", got)
 	}
 }
 

@@ -4,6 +4,8 @@ export type TimerMode = "countdown" | "stopwatch";
 
 export type AppearanceMode = "system" | "light" | "dark";
 
+export type LanguageMode = "system" | "en" | "zh-CN" | "zh-TW" | "ja" | "ko";
+
 export type WheelScaleMode = "direct" | "ctrl" | "off";
 
 export type AmbientTrackId = "rain" | "fireplace" | "wind" | "cafe" | "pink";
@@ -83,6 +85,7 @@ export interface Settings {
   wellnessReminders: boolean;
   wheelScaleMode?: WheelScaleMode;
   petOpacity?: number;
+  language?: LanguageMode;
 }
 
 export type SettingsPatch = Partial<Settings>;
@@ -329,6 +332,7 @@ export interface AppStatePayload {
   sound?: SoundEvent | null;
   themeVersion: number;
   effectiveDark?: boolean;
+  effectiveLanguage?: string;
   guardSnoozed?: boolean;
   petVisible?: boolean;
 }

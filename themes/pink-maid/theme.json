@@ -1,8 +1,22 @@
 {
   "name": "Pink Maid（章鱼女仆）",
+  "nameI18n": {
+    "en": "Pink Maid",
+    "zh-CN": "Pink Maid（章鱼女仆）",
+    "zh-TW": "Pink Maid（章魚女僕）",
+    "ja": "Pink Maid（タコメイド）",
+    "ko": "Pink Maid (문어 메이드)"
+  },
   "author": "希落凛",
   "version": "0.3.8",
   "description": "默认陪伴主题：粉发章鱼女仆装扮，配有完整状态过渡动画与专属泡茶陪伴台词",
+  "descriptionI18n": {
+    "en": "Default companion theme: pink-haired octopus maid with full state transition animations and cozy tea-time dialogues.",
+    "zh-CN": "默认陪伴主题：粉发章鱼女仆装扮，配有完整状态过渡动画与专属泡茶陪伴台词",
+    "zh-TW": "預設陪伴主題：粉髮章魚女僕裝扮，配有完整狀態過渡動畫與專屬泡茶陪伴台詞",
+    "ja": "デフォルトの相棒テーマ：ピンク髪のタコメイド姿で、状態遷移アニメーションと専用のお茶会セリフ付き。",
+    "ko": "기본 동반자 테마: 분홍 머리 문어 메이드 의상, 상태 전환 애니메이션과 따뜻한 티타임 전용 대사가 포함되어 있어요."
+  },
   "vfxEnabled": true,
   "colors": {
     "primary": "#F27B9B",

@@ -16,10 +16,12 @@ import type {
   ThemeManifest,
   ThemeSummary,
   TimerMode,
+  TimerState,
   WeeklyNoteItem,
   WeeklyReport,
 } from "./types";
 import { clamp } from "./utils/format";
+import { formatBondTitle, resolveLocale, translate } from "./i18n";
 import type {
   MotionDebugCommandPayload,
   MotionDebugReportPayload,
@@ -31,6 +33,7 @@ import type {
  */
 export const MYGO_SERVICE_NAME = "App";
 export const STATE_UPDATE_EVENT = "state:update";
+export const TIMER_TICK_EVENT = "timer:tick";
 export const MOTION_COMMAND_EVENT = "motion:command";
 export const MOTION_REPORT_EVENT = "motion:report";
 
@@ -362,6 +365,7 @@ class MockBackend {
       wellnessReminders: true,
       wheelScaleMode: "ctrl",
       petOpacity: 1.0,
+      language: "system",
     };
 
     const weekly = createMockWeekly();
@@ -423,6 +427,7 @@ class MockBackend {
       },
       sound: null,
       themeVersion: 1,
+      effectiveLanguage: resolveLocale("system"),
       guardSnoozed: false,
     };
   }
@@ -700,6 +705,13 @@ class MockBackend {
 
   async updateSettings(patch: SettingsPatch): Promise<void> {
     this.state.settings = { ...this.state.settings, ...patch };
+    if (patch.language !== undefined) {
+      const nextLoc = resolveLocale(patch.language);
+      this.state.effectiveLanguage = nextLoc;
+      if (this.state.stats.bond) {
+        this.state.stats.bond.title = formatBondTitle(nextLoc, this.state.stats.bond.level);
+      }
+    }
     if (patch.activeTheme && this.themes.manifests[patch.activeTheme]) {
       this.state.activeTheme = this.themes.manifests[patch.activeTheme];
       this.state.themeVersion += 1;
@@ -760,19 +772,21 @@ class MockBackend {
   }
 
   async importThemeZip(): Promise<ImportThemeResult> {
+    const loc = resolveLocale(this.state.settings.language, this.state.effectiveLanguage);
     return {
       ok: true,
       imported: ["pink-casual"],
       activeTheme: "pink-casual",
-      message: "预览模式：已模拟导入主题包（pink-casual）",
+      message: translate(loc, "mock.importTheme"),
     };
   }
 
   async exportCSV(): Promise<ExportCSVResult> {
+    const loc = resolveLocale(this.state.settings.language, this.state.effectiveLanguage);
     return {
       ok: true,
       path: "maidoro-records-preview.csv",
-      message: "预览模式：已模拟导出 CSV（共 " + this.state.stats.recent.length + " 条记录）",
+      message: translate(loc, "mock.exportCsv", { count: this.state.stats.recent.length }),
     };
   }
 
@@ -873,16 +887,18 @@ class MockBackend {
 
   async exportBackupJSON(): Promise<BackupResult> {
     const count = this.state.stats.recent.length;
+    const loc = resolveLocale(this.state.settings.language, this.state.effectiveLanguage);
     return {
       ok: true,
       path: "maidoro-backup-preview.json",
       count,
-      message: `预览模式：已模拟导出备份（含 ${count} 条记录）`,
+      message: translate(loc, "mock.exportBackup", { count }),
     };
   }
 
   async importBackupJSON(mode: "merge" | "replace"): Promise<BackupResult> {
     const count = this.state.stats.recent.length;
+    const loc = resolveLocale(this.state.settings.language, this.state.effectiveLanguage);
     return {
       ok: true,
       path: "maidoro-backup-preview.json",
@@ -890,8 +906,8 @@ class MockBackend {
       added: mode === "merge" ? 0 : count,
       message:
         mode === "replace"
-          ? `预览模式：已模拟覆盖恢复（共 ${count} 条记录）`
-          : `预览模式：已模拟合并恢复（共 ${count} 条记录）`,
+          ? translate(loc, "mock.importBackupReplace", { count })
+          : translate(loc, "mock.importBackupMerge", { count }),
     };
   }
 
@@ -1277,6 +1293,13 @@ export function onStateUpdate(listener: (payload: AppStatePayload) => void): () 
   return mockBackend.subscribe(listener);
 }
 
+export function onTimerTick(listener: (snapshot: TimerState) => void): () => void {
+  if (isMyGoRuntime() && window.mygo) {
+    return window.mygo.on<TimerState>(TIMER_TICK_EVENT, listener);
+  }
+  return () => {};
+}
+
 export const bridge = {
   GetBootstrap,
   TimerStart,
@@ -1319,5 +1342,6 @@ export const bridge = {
   onMotionCommand,
   onMotionReport,
   onStateUpdate,
+  onTimerTick,
   isMyGoRuntime,
 };

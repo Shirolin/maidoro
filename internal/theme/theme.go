@@ -22,6 +22,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"maidoro/internal/audio"
+	"maidoro/internal/i18n"
 )
 
 const DefaultThemeID = "pink-maid"
@@ -131,19 +132,22 @@ type StateConfig struct {
 
 // Manifest is the parsed and normalized theme.json metadata.
 type Manifest struct {
-	ID           string                 `json:"id"`
-	Name         string                 `json:"name"`
-	Author       string                 `json:"author"`
-	Version      string                 `json:"version,omitempty"`
-	Description  string                 `json:"description,omitempty"`
-	VfxEnabled   bool                   `json:"vfxEnabled"`
-	Colors       Colors                 `json:"colors"`
-	DefaultScale float64                `json:"defaultScale"`
-	Anchor       Anchor                 `json:"anchor"`
-	Canvas       *Canvas                `json:"canvas,omitempty"`
-	States       map[string]StateConfig `json:"states"`
-	Fallback     string                 `json:"fallback,omitempty"`
-	Icons        *Icons                 `json:"icons,omitempty"`
+	ID              string                 `json:"id"`
+	Name            string                 `json:"name"`
+	NameI18n        map[string]string      `json:"nameI18n,omitempty"`
+	Author          string                 `json:"author"`
+	AuthorI18n      map[string]string      `json:"authorI18n,omitempty"`
+	Version         string                 `json:"version,omitempty"`
+	Description     string                 `json:"description,omitempty"`
+	DescriptionI18n map[string]string      `json:"descriptionI18n,omitempty"`
+	VfxEnabled      bool                   `json:"vfxEnabled"`
+	Colors          Colors                 `json:"colors"`
+	DefaultScale    float64                `json:"defaultScale"`
+	Anchor          Anchor                 `json:"anchor"`
+	Canvas          *Canvas                `json:"canvas,omitempty"`
+	States          map[string]StateConfig `json:"states"`
+	Fallback        string                 `json:"fallback,omitempty"`
+	Icons           *Icons                 `json:"icons,omitempty"`
 }
 
 // rawStateConfig uses pointers for numeric fields so explicit 0 overrides base values.
@@ -164,19 +168,22 @@ type rawStateConfig struct {
 }
 
 type rawManifest struct {
-	ID           string                    `json:"id"`
-	Name         string                    `json:"name"`
-	Author       string                    `json:"author"`
-	Version      string                    `json:"version"`
-	Description  string                    `json:"description"`
-	VfxEnabled   *bool                     `json:"vfxEnabled"`
-	Colors       Colors                    `json:"colors"`
-	DefaultScale float64                   `json:"defaultScale"`
-	Anchor       Anchor                    `json:"anchor"`
-	Canvas       *Canvas                   `json:"canvas"`
-	States       map[string]rawStateConfig `json:"states"`
-	Fallback     string                    `json:"fallback"`
-	Icons        *Icons                    `json:"icons"`
+	ID              string                    `json:"id"`
+	Name            string                    `json:"name"`
+	NameI18n        map[string]string         `json:"nameI18n"`
+	Author          string                    `json:"author"`
+	AuthorI18n      map[string]string         `json:"authorI18n"`
+	Version         string                    `json:"version"`
+	Description     string                    `json:"description"`
+	DescriptionI18n map[string]string         `json:"descriptionI18n"`
+	VfxEnabled      *bool                     `json:"vfxEnabled"`
+	Colors          Colors                    `json:"colors"`
+	DefaultScale    float64                   `json:"defaultScale"`
+	Anchor          Anchor                    `json:"anchor"`
+	Canvas          *Canvas                   `json:"canvas"`
+	States          map[string]rawStateConfig `json:"states"`
+	Fallback        string                    `json:"fallback"`
+	Icons           *Icons                    `json:"icons"`
 }
 
 // Summary is a compact theme entry for selection menus and visual theme cards.
@@ -194,10 +201,11 @@ type Summary struct {
 type Dialogues map[string][]string
 
 type loadedTheme struct {
-	manifest  Manifest
-	dialogues Dialogues
-	fsys      fs.FS
-	source    string
+	manifest          Manifest
+	dialogues         Dialogues
+	dialoguesByLocale map[string]Dialogues
+	fsys              fs.FS
+	source            string
 }
 
 // Options configures a theme Manager.
@@ -211,6 +219,11 @@ type Options struct {
 	RandIntN      func(n int) int // optional deterministic RNG for tests
 }
 
+type manifestCacheKey struct {
+	themeID string
+	locale  string
+}
+
 // Manager loads, merges, serves, and hot-reloads Maidoro theme packs.
 type Manager struct {
 	mu              sync.RWMutex
@@ -220,10 +233,12 @@ type Manager struct {
 	userThemesDir   string
 	randIntN        func(n int) int
 
-	themes     map[string]*loadedTheme
-	defaultTh  *loadedTheme
-	version    int64
-	lastPicked map[string]string
+	themes        map[string]*loadedTheme
+	defaultTh     *loadedTheme
+	version       int64
+	lastPicked    map[string]string
+	manifestCache map[manifestCacheKey]Manifest
+	listCache     map[string][]Summary
 }
 
 // NewManager creates a Manager and performs an initial theme load.
@@ -268,6 +283,8 @@ func (m *Manager) Reload() int64 {
 	m.mu.Lock()
 	m.defaultTh = base
 	m.themes = merged
+	m.manifestCache = make(map[manifestCacheKey]Manifest)
+	m.listCache = make(map[string][]Summary)
 	m.version++
 	v := m.version
 	m.mu.Unlock()
@@ -276,8 +293,37 @@ func (m *Manager) Reload() int64 {
 
 // List returns all loaded themes sorted with pink-maid first, then by ID.
 func (m *Manager) List() []Summary {
+	return m.ListForLocale("")
+}
+
+// ListForLocale returns all loaded themes with localized Name/Description/Author for locale.
+func (m *Manager) ListForLocale(locale string) []Summary {
+	cached := m.ListReadOnlyForLocale(locale)
+	out := make([]Summary, len(cached))
+	copy(out, cached)
+	return out
+}
+
+// ListReadOnlyForLocale returns a cached, read-only slice of all loaded themes localized for locale.
+// Callers must not mutate the returned slice.
+func (m *Manager) ListReadOnlyForLocale(locale string) []Summary {
+	cacheKey := ""
+	if locale != "" {
+		cacheKey = i18n.Resolve(locale)
+	}
+
 	m.mu.RLock()
-	defer m.mu.RUnlock()
+	if cached, ok := m.listCache[cacheKey]; ok {
+		m.mu.RUnlock()
+		return cached
+	}
+	m.mu.RUnlock()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if cached, ok := m.listCache[cacheKey]; ok {
+		return cached
+	}
 
 	out := make([]Summary, 0, len(m.themes))
 	for _, th := range m.themes {
@@ -291,9 +337,9 @@ func (m *Manager) List() []Summary {
 		}
 		out = append(out, Summary{
 			ID:           th.manifest.ID,
-			Name:         th.manifest.Name,
-			Author:       th.manifest.Author,
-			Description:  th.manifest.Description,
+			Name:         resolveLocalizedText(th.manifest.Name, th.manifest.NameI18n, cacheKey),
+			Author:       resolveLocalizedText(th.manifest.Author, th.manifest.AuthorI18n, cacheKey),
+			Description:  resolveLocalizedText(th.manifest.Description, th.manifest.DescriptionI18n, cacheKey),
 			Preview:      preview,
 			PrimaryColor: th.manifest.Colors.Primary,
 			Source:       th.source,
@@ -308,18 +354,75 @@ func (m *Manager) List() []Summary {
 		}
 		return out[i].ID < out[j].ID
 	})
+	if m.listCache == nil {
+		m.listCache = make(map[string][]Summary)
+	}
+	m.listCache[cacheKey] = out
 	return out
 }
 
 // Get returns the normalized Manifest for themeID, falling back to the default theme if missing.
 func (m *Manager) Get(themeID string) Manifest {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	return m.GetForLocale(themeID, "")
+}
 
-	if th, ok := m.themes[themeID]; ok {
-		return cloneManifest(th.manifest)
+// GetForLocale returns a deep-copied normalized Manifest with localized Name/Description/Author for locale.
+func (m *Manager) GetForLocale(themeID, locale string) Manifest {
+	return cloneManifest(m.GetReadOnlyForLocale(themeID, locale))
+}
+
+// GetReadOnlyForLocale returns a cached, read-only normalized Manifest with localized metadata.
+// Callers must not mutate maps/slices/pointers inside the returned Manifest.
+func (m *Manager) GetReadOnlyForLocale(themeID, locale string) Manifest {
+	locKey := ""
+	if locale != "" {
+		locKey = i18n.Resolve(locale)
 	}
-	return cloneManifest(m.defaultTh.manifest)
+	key := manifestCacheKey{themeID: themeID, locale: locKey}
+
+	m.mu.RLock()
+	if cached, ok := m.manifestCache[key]; ok {
+		m.mu.RUnlock()
+		return cached
+	}
+	m.mu.RUnlock()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if cached, ok := m.manifestCache[key]; ok {
+		return cached
+	}
+
+	var man Manifest
+	if th, ok := m.themes[themeID]; ok {
+		man = th.manifest
+	} else {
+		man = m.defaultTh.manifest
+	}
+	if locKey != "" {
+		man.Name = resolveLocalizedText(man.Name, man.NameI18n, locKey)
+		man.Author = resolveLocalizedText(man.Author, man.AuthorI18n, locKey)
+		man.Description = resolveLocalizedText(man.Description, man.DescriptionI18n, locKey)
+	}
+	if m.manifestCache == nil {
+		m.manifestCache = make(map[manifestCacheKey]Manifest)
+	}
+	m.manifestCache[key] = man
+	return man
+}
+
+func resolveLocalizedText(fallback string, i18nMap map[string]string, locale string) string {
+	if locale == "" || len(i18nMap) == 0 {
+		return fallback
+	}
+	loc := i18n.Resolve(locale)
+	if v := strings.TrimSpace(i18nMap[loc]); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(i18nMap[i18n.En]); v != "" {
+		return v
+	}
+	return fallback
 }
 
 // TrayIconBytes returns PNG bytes for the given theme and tray state ("idle", "focus", "break", "paused").
@@ -390,10 +493,11 @@ func readThemeTrayIcon(th *loadedTheme, state string) ([]byte, bool) {
 	return nil, false
 }
 
-// DialogueContext provides local time and companion bond level for contextual dialogue unlocking.
+// DialogueContext provides local time, companion bond level, and active locale for contextual dialogue unlocking.
 type DialogueContext struct {
 	Now       time.Time
 	BondLevel int
+	Locale    string
 }
 
 // TimeSlotKey maps a local time to its dialogue time-of-day key.
@@ -426,21 +530,43 @@ func (m *Manager) PickDialogueWithContext(themeID, trigger string, ctx DialogueC
 	defer m.mu.Unlock()
 
 	canon := canonicalDialogueTrigger(trigger)
+	resolvedLocale := ""
+	if ctx.Locale != "" {
+		resolvedLocale = i18n.Resolve(ctx.Locale)
+	}
 
-	var thDialogues Dialogues
-	if th, ok := m.themes[themeID]; ok {
-		thDialogues = th.dialogues
+	var th *loadedTheme
+	if found, ok := m.themes[themeID]; ok {
+		th = found
 	}
-	var defDialogues Dialogues
-	if m.defaultTh != nil {
-		defDialogues = m.defaultTh.dialogues
-	}
+	def := m.defaultTh
 
 	lookup := func(key string) []string {
-		if pool := lookupDialoguePool(thDialogues, key); len(pool) > 0 {
-			return pool
+		if th != nil {
+			if resolvedLocale != "" {
+				if locDlg, ok := th.dialoguesByLocale[resolvedLocale]; ok {
+					if pool := lookupDialoguePool(locDlg, key); len(pool) > 0 {
+						return pool
+					}
+				}
+			}
+			// For themes without a matching locale file (e.g. third-party single-language packs),
+			// use their own dialogues.json before falling back to the default theme.
+			if pool := lookupDialoguePool(th.dialogues, key); len(pool) > 0 {
+				return pool
+			}
 		}
-		return lookupDialoguePool(defDialogues, key)
+		if def != nil {
+			if resolvedLocale != "" {
+				if locDlg, ok := def.dialoguesByLocale[resolvedLocale]; ok {
+					if pool := lookupDialoguePool(locDlg, key); len(pool) > 0 {
+						return pool
+					}
+				}
+			}
+			return lookupDialoguePool(def.dialogues, key)
+		}
+		return nil
 	}
 
 	appendUnique := func(dst []string, seen map[string]struct{}, src []string) []string {
@@ -494,7 +620,7 @@ func (m *Manager) PickDialogueWithContext(themeID, trigger string, ctx DialogueC
 		return pool[0]
 	}
 
-	key := themeID + ":" + canon
+	key := themeID + ":" + resolvedLocale + ":" + canon
 	last := m.lastPicked[key]
 
 	candidates := make([]string, 0, len(pool))
@@ -942,11 +1068,29 @@ func loadSingleTheme(dirID string, fsys fs.FS, source string, base *loadedTheme)
 	}
 	dialogues := mergeDialogues(rawDialogues, base)
 
+	dialoguesByLocale := make(map[string]Dialogues)
+	for _, loc := range i18n.SupportedLocales {
+		var rawLoc Dialogues
+		fileName := fmt.Sprintf("dialogues.%s.json", loc)
+		if data, ok := readFSFile(fsys, fileName); ok {
+			if err := json.Unmarshal(data, &rawLoc); err == nil && len(rawLoc) > 0 {
+				var baseLoc Dialogues
+				if base != nil {
+					baseLoc = base.dialoguesByLocale[loc]
+				}
+				dialoguesByLocale[loc] = mergeDialoguesFromBase(rawLoc, baseLoc, dialogues)
+			}
+		} else if loc == i18n.ZhCN && len(rawDialogues) > 0 {
+			dialoguesByLocale[loc] = dialogues
+		}
+	}
+
 	return &loadedTheme{
-		manifest:  manifest,
-		dialogues: dialogues,
-		fsys:      fsys,
-		source:    source,
+		manifest:          manifest,
+		dialogues:         dialogues,
+		dialoguesByLocale: dialoguesByLocale,
+		fsys:              fsys,
+		source:            source,
 	}
 }
 
@@ -969,8 +1113,11 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 	} else {
 		res.ID = dirID
 	}
-	// Do not inherit transition clips from the base theme when loading a different theme.
+	// Do not inherit transition clips or localized metadata from the base theme when loading a different theme.
 	if res.ID != base.manifest.ID {
+		res.NameI18n = nil
+		res.AuthorI18n = nil
+		res.DescriptionI18n = nil
 		for k, st := range res.States {
 			st.Transitions = nil
 			res.States[k] = st
@@ -981,14 +1128,23 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 	} else if res.ID != base.manifest.ID {
 		res.Name = res.ID
 	}
+	if len(raw.NameI18n) > 0 {
+		res.NameI18n = cloneStringMap(raw.NameI18n)
+	}
 	if strings.TrimSpace(raw.Author) != "" {
 		res.Author = strings.TrimSpace(raw.Author)
+	}
+	if len(raw.AuthorI18n) > 0 {
+		res.AuthorI18n = cloneStringMap(raw.AuthorI18n)
 	}
 	if strings.TrimSpace(raw.Version) != "" {
 		res.Version = strings.TrimSpace(raw.Version)
 	}
 	if strings.TrimSpace(raw.Description) != "" {
 		res.Description = strings.TrimSpace(raw.Description)
+	}
+	if len(raw.DescriptionI18n) > 0 {
+		res.DescriptionI18n = cloneStringMap(raw.DescriptionI18n)
 	}
 	if raw.VfxEnabled != nil {
 		res.VfxEnabled = *raw.VfxEnabled
@@ -1197,6 +1353,14 @@ func parseAnchorPercent(s string) (float64, float64, bool) {
 }
 
 func mergeDialogues(raw Dialogues, base *loadedTheme) Dialogues {
+	var baseDlg Dialogues
+	if base != nil {
+		baseDlg = base.dialogues
+	}
+	return mergeDialoguesFromBase(raw, baseDlg, nil)
+}
+
+func mergeDialoguesFromBase(raw, baseDlg, fallbackDlg Dialogues) Dialogues {
 	// Normalize raw keys with v0.1/v0.2 bidirectional aliases.
 	normalized := make(Dialogues)
 	for k, v := range raw {
@@ -1214,8 +1378,11 @@ func mergeDialogues(raw Dialogues, base *loadedTheme) Dialogues {
 		if len(lines) == 0 && trig == "longBreak" {
 			lines = normalized["breakStart"]
 		}
-		if len(lines) == 0 && base != nil {
-			lines = append([]string(nil), base.dialogues[trig]...)
+		if len(lines) == 0 && baseDlg != nil {
+			lines = append([]string(nil), baseDlg[trig]...)
+		}
+		if len(lines) == 0 && fallbackDlg != nil {
+			lines = append([]string(nil), fallbackDlg[trig]...)
 		}
 		if len(lines) > 0 {
 			out[trig] = lines
@@ -1231,6 +1398,22 @@ func mergeDialogues(raw Dialogues, base *loadedTheme) Dialogues {
 		}
 	}
 	return out
+}
+
+func cloneStringMap(src map[string]string) map[string]string {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make(map[string]string, len(src))
+	for k, v := range src {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			dst[k] = trimmed
+		}
+	}
+	if len(dst) == 0 {
+		return nil
+	}
+	return dst
 }
 
 func normalizeAssetPath(p string) string {
@@ -1264,6 +1447,9 @@ func fsFileExists(fsys fs.FS, name string) bool {
 
 func cloneManifest(m Manifest) Manifest {
 	cp := m
+	cp.NameI18n = cloneStringMap(m.NameI18n)
+	cp.AuthorI18n = cloneStringMap(m.AuthorI18n)
+	cp.DescriptionI18n = cloneStringMap(m.DescriptionI18n)
 	if m.Canvas != nil {
 		c := *m.Canvas
 		cp.Canvas = &c
@@ -1323,10 +1509,38 @@ func hardcodedDefaultTheme() *loadedTheme {
 			"离开座位站起来伸个懒腰，让大脑透透气吧~",
 		},
 	}
+	dialoguesByLocale := map[string]Dialogues{
+		i18n.ZhCN: dialogues,
+		i18n.En: {
+			"focusStart": {"Master, I'll stay right here with you for this focus round."},
+			"focusHalf":  {"Halfway there! Your pace is super steady."},
+			"focusEnd":   {"Almost at the finish line—just a little more!"},
+			"breakStart": {"Time's up! Stretch a bit while I pour you some tea."},
+			"longBreak":  {"Long break time! Relax and daydream with me for a while."},
+			"breakEnd":   {"Break's over. Ready to continue whenever you are."},
+			"complete":   {"Round complete! You did amazing today, Master."},
+			"paused":     {"Paused for now. Take care of what you need—I'll wait here."},
+			"poke":       {"Ehh?! Master, please stay focused~"},
+			"distracted": {"Caught you! Master, were you sneaking a peek elsewhere?"},
+			"wellness": {
+				"Break time~ Try the 20-20-20 rule and look into the distance for 20 seconds.",
+				"Great work! Stand up and sip some warm water slowly.",
+				"Gently roll your shoulders and neck to release the tension.",
+				"Step away from your chair, stretch wide, and let your mind breathe~",
+			},
+		},
+	}
 	return &loadedTheme{
 		manifest: Manifest{
-			ID:         DefaultThemeID,
-			Name:       "Pink Maid（章鱼女仆）",
+			ID:   DefaultThemeID,
+			Name: "Pink Maid（章鱼女仆）",
+			NameI18n: map[string]string{
+				i18n.En:   "Pink Maid",
+				i18n.ZhCN: "Pink Maid（章鱼女仆）",
+				i18n.ZhTW: "Pink Maid（章魚女僕）",
+				i18n.Ja:   "Pink Maid（タコメイド）",
+				i18n.Ko:   "Pink Maid (문어 메이드)",
+			},
 			Author:     "Maidoro",
 			Version:    "0.2.0",
 			VfxEnabled: true,
@@ -1346,7 +1560,8 @@ func hardcodedDefaultTheme() *loadedTheme {
 			Fallback:     "idle",
 			States:       states,
 		},
-		dialogues: dialogues,
-		source:    "builtin",
+		dialogues:         dialogues,
+		dialoguesByLocale: dialoguesByLocale,
+		source:            "builtin",
 	}
 }
