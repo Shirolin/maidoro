@@ -20,6 +20,7 @@ import {
   resolveStateMedia,
   resolveStateTransitions,
 } from "../utils/theme";
+import { copyTextToClipboard } from "../utils/clipboard";
 import { usePetTransition } from "../utils/usePetTransition";
 import { PetMediaCrossfade, type MediaDebugOptions } from "./PetMediaCrossfade";
 
@@ -147,26 +148,6 @@ function collectThemeClips(theme: ThemeManifest, version: number): ClipItem[] {
     }
   }
   return items;
-}
-
-async function copyJsonText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-    }
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
@@ -616,7 +597,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
       previewProbe: previewProbeReport,
       petProbe: petProbeReport,
     };
-    const ok = await copyJsonText(JSON.stringify(payload, null, 2));
+    const ok = await copyTextToClipboard(JSON.stringify(payload, null, 2));
     notify(ok ? "已复制诊断 JSON 到剪贴板" : "复制失败，请检查剪贴板权限", !ok);
   }, [
     activeTheme.id,

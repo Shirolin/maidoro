@@ -4,11 +4,9 @@ import { buildBuiltinSoundUrl, buildSoundUrl } from "./theme";
 let audioCtx: AudioContext | null = null;
 
 function getAudioContext(): AudioContext | null {
-  if (typeof window === "undefined") return null;
-  const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctor) return null;
+  if (typeof AudioContext === "undefined") return null;
   if (!audioCtx) {
-    audioCtx = new Ctor();
+    audioCtx = new AudioContext();
   }
   if (audioCtx.state === "suspended") {
     void audioCtx.resume().catch(() => {});
@@ -57,7 +55,6 @@ function tryPlayAudioUrl(url: string, volume: number): Promise<boolean> {
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
-      audio.oncanplaythrough = null;
       audio.onerror = null;
       resolve(ok);
     };

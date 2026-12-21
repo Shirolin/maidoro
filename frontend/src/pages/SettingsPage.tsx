@@ -44,6 +44,7 @@ import {
   formatWeekdayZh,
   phaseLabelZh,
 } from "../utils/format";
+import { copyTextToClipboard } from "../utils/clipboard";
 import { playThemeSound } from "../utils/sound";
 import { MotionDebugPanel } from "../components/MotionDebugPanel";
 import { buildAssetUrl, isVideoMedia } from "../utils/theme";
@@ -258,16 +259,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const saveStatusTimerRef = useRef<number | null>(null);
   const [exporting, setExporting] = useState(false);
   const [importingTheme, setImportingTheme] = useState(false);
-  const [systemDark, setSystemDark] = useState<boolean>(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(prefers-color-scheme: dark)").matches
-      : false,
+  const [systemDark, setSystemDark] = useState<boolean>(
+    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const mql = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
     setSystemDark(mql.matches);
@@ -903,25 +901,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     [showToast],
   );
 
-  const copyTextToClipboard = useCallback(async (text: string): Promise<boolean> => {
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
+  const filteredOpenWindows = useMemo(() => {
+    const q = windowFilter.trim().toLowerCase();
+    if (!q) return openWindows;
+    return openWindows.filter(
+      (w) => w.processName.toLowerCase().includes(q) || w.title.toLowerCase().includes(q),
+    );
+  }, [openWindows, windowFilter]);
 
   const recordFilterOptions = useMemo(() => {
     const tagCounts = new Map<string, number>();
@@ -992,7 +978,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     const ok = await copyTextToClipboard(lines.join("\n"));
     showToast(ok ? "已复制今日 Markdown 专注日报" : "复制失败，请检查剪贴板权限", !ok);
   }, [
-    copyTextToClipboard,
     todayDateStr,
     recentRecords,
     todayRounds,
@@ -1095,7 +1080,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   }, [
     weeklyReport,
     weekOffset,
-    copyTextToClipboard,
     bond.currentStreak,
     bond.longestStreak,
     bond.level,
@@ -1843,25 +1827,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     onChange={(e) => setWindowFilter(e.target.value)}
                   />
                   <div className="guard-window-list">
-                    {(() => {
-                      const q = windowFilter.trim().toLowerCase();
-                      const filtered = q
-                        ? openWindows.filter(
-                            (w) =>
-                              w.processName.toLowerCase().includes(q) ||
-                              w.title.toLowerCase().includes(q),
-                          )
-                        : openWindows;
-                      if (filtered.length === 0) {
-                        return (
-                          <div className="guard-window-empty">
-                            {openWindows.length === 0
-                              ? "暂未检测到其他桌面窗口"
-                              : "未找到匹配窗口，试试换个关键词"}
-                          </div>
-                        );
-                      }
-                      return filtered.map((w, idx) => {
+                    {filteredOpenWindows.length === 0 ? (
+                      <div className="guard-window-empty">
+                        {openWindows.length === 0
+                          ? "暂未检测到其他桌面窗口"
+                          : "未找到匹配窗口，试试换个关键词"}
+                      </div>
+                    ) : (
+                      filteredOpenWindows.map((w, idx) => {
                         const procAdded = focusGuard.processes.some(
                           (p) => p.toLowerCase() === w.processName.toLowerCase(),
                         );
@@ -1899,8 +1872,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             </div>
                           </div>
                         );
-                      });
-                    })()}
+                      })
+                    )}
                   </div>
                 </div>
               )}

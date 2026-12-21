@@ -254,9 +254,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const dragTiltTargetRef = useRef(0);
 
   // Track window visibility so idle rAF & video decoding pause when hidden
-  const [documentHidden, setDocumentHidden] = useState<boolean>(() =>
-    typeof document !== "undefined" ? document.hidden : false,
-  );
+  const [documentHidden, setDocumentHidden] = useState<boolean>(() => document.hidden);
   const miniVideoRef = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
     const onVisibilityChange = () => setDocumentHidden(document.hidden);
@@ -799,7 +797,6 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     triggerActionAnim,
   ]);
 
-  // Trigger celebrate sequence helper
   const triggerCelebrate = useCallback(() => {
     setIsCelebrating(true);
     const isOneShotCelebrateVideo = celebrateMedia.isVideo && !celebrateMedia.loop;
@@ -846,7 +843,6 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     triggerActionAnim,
   ]);
 
-  // Clear bubble timers helper
   const clearBubbleTimers = useCallback(() => {
     if (bubbleTimerRef.current !== null) {
       window.clearTimeout(bubbleTimerRef.current);
@@ -926,7 +922,6 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     }
   }, [sound, settings.soundEnabled, settings.soundVolume, activeTheme.id, themeVersion, triggerCelebrate]);
 
-  // Cleanup timers on unmount
   useEffect(() => {
     return () => {
       clearBubbleTimers();
@@ -1315,7 +1310,6 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     };
   }, []);
 
-  // Context menu
   const handleContextMenu = useCallback((e: React.MouseEvent<HTMLElement>) => {
     e.preventDefault();
     void ShowContextMenu(Math.round(e.clientX), Math.round(e.clientY)).catch(() => {});

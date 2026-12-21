@@ -139,13 +139,9 @@ class AmbientMixerEngine {
 
   private ensureInitialized(): boolean {
     if (this.initialized && this.ctx && this.masterGain) return true;
-    if (typeof window === "undefined") return false;
-    const Ctor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return false;
+    if (typeof AudioContext === "undefined") return false;
 
-    const ctx = new Ctor();
+    const ctx = new AudioContext();
     const masterGain = ctx.createGain();
     masterGain.gain.value = 0;
     masterGain.connect(ctx.destination);
