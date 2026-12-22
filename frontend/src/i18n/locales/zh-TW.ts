@@ -38,6 +38,7 @@ export const zhTW: Messages = {
 
   "phase.focus": "專注",
   "phase.flow": "心流",
+  "phase.overtime": "加時",
   "phase.shortBreak": "短休",
   "phase.longBreak": "長休",
   "phase.paused": "暫停",
@@ -82,6 +83,8 @@ export const zhTW: Messages = {
   "pet.snoozeRound": "本輪放過我",
   "pet.finishFlowTitle": "完成心流並結算（滿 1 分鐘計入完成）",
   "pet.finishFlowAria": "完成心流並結算",
+  "pet.extend5MinTitle": "本輪延長 5 分鐘",
+  "pet.extend5MinAria": "本輪延長 5 分鐘",
   "pet.skipPhase": "跳過目前階段",
   "pet.resetPhase": "重設目前階段",
   "pet.toggleTagMode": "切換專注標籤與模式",
@@ -156,6 +159,8 @@ export const zhTW: Messages = {
   "settings.rhythm.autoBreakDesc": "專注結束後自動進入短休或長休倒數（預設關閉）",
   "settings.rhythm.autoFocusName": "自動開始專注",
   "settings.rhythm.autoFocusDesc": "休息結束後自動開始下一輪專注（預設關閉）",
+  "settings.rhythm.overtimeName": "心流超時續跑",
+  "settings.rhythm.overtimeDesc": "倒數專注到點後輕聲提示並自動正計時續跑，不打斷當前心流（預設關閉）",
 
   "settings.tags.title": "常用標籤庫",
   "settings.tags.countHint": "共 {count}/16 個 · 切換標籤與填寫小記請點桌寵膠囊",

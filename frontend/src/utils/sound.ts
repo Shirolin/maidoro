@@ -23,6 +23,7 @@ function playSynthChime(name: string, volume: number): void {
     start: [523.25, 659.25],
     break: [659.25, 587.33, 493.88],
     complete: [523.25, 659.25, 783.99, 1046.5],
+    overtime: [659.25, 783.99],
   };
   const notes = notesMap[name] ?? notesMap.complete;
   const now = ctx.currentTime;

@@ -38,6 +38,7 @@ export const ko: Messages = {
 
   "phase.focus": "집중",
   "phase.flow": "플로우",
+  "phase.overtime": "오버타임",
   "phase.shortBreak": "짧은 휴식",
   "phase.longBreak": "긴 휴식",
   "phase.paused": "일시정지",
@@ -82,6 +83,8 @@ export const ko: Messages = {
   "pet.snoozeRound": "이번 라운드 알림 끄기",
   "pet.finishFlowTitle": "플로우 종료 및 기록 (1분 이상 시 완료 처리)",
   "pet.finishFlowAria": "플로우 종료 및 기록",
+  "pet.extend5MinTitle": "이번 라운드 5분 연장",
+  "pet.extend5MinAria": "이번 라운드 5분 연장",
   "pet.skipPhase": "현재 단계 건너뛰기",
   "pet.resetPhase": "현재 단계 초기화",
   "pet.toggleTagMode": "집중 태그 및 모드 전환",
@@ -156,6 +159,8 @@ export const ko: Messages = {
   "settings.rhythm.autoBreakDesc": "집중 종료 후 자동으로 짧은/긴 휴식 시작 (기본 꺼짐)",
   "settings.rhythm.autoFocusName": "집중 자동 시작",
   "settings.rhythm.autoFocusDesc": "휴식 종료 후 자동으로 다음 집중 라운드 시작 (기본 꺼짐)",
+  "settings.rhythm.overtimeName": "플로우 오버타임",
+  "settings.rhythm.overtimeDesc": "집중 카운트다운이 0이 되면 부드럽게 알리고 오버타임으로 이어갑니다 (기본 꺼짐)",
 
   "settings.tags.title": "자주 쓰는 태그",
   "settings.tags.countHint": "{count}/16개 · 태그 전환 및 메모 작성은 펫 캡슐에서",

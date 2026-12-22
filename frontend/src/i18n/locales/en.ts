@@ -38,6 +38,7 @@ export const en: Messages = {
 
   "phase.focus": "Focus",
   "phase.flow": "Flow",
+  "phase.overtime": "Overtime",
   "phase.shortBreak": "Break",
   "phase.longBreak": "Long Break",
   "phase.paused": "Paused",
@@ -82,6 +83,8 @@ export const en: Messages = {
   "pet.snoozeRound": "Snooze this round",
   "pet.finishFlowTitle": "Finish & save flow session (1+ min counts as completed)",
   "pet.finishFlowAria": "Finish & save flow session",
+  "pet.extend5MinTitle": "Extend this round by 5 minutes",
+  "pet.extend5MinAria": "Extend this round by 5 minutes",
   "pet.skipPhase": "Skip current phase",
   "pet.resetPhase": "Reset current phase",
   "pet.toggleTagMode": "Switch focus tag & mode",
@@ -158,6 +161,9 @@ export const en: Messages = {
   "settings.rhythm.autoFocusName": "Auto-start Focus",
   "settings.rhythm.autoFocusDesc":
     "Automatically start the next focus round after a break ends (default off)",
+  "settings.rhythm.overtimeName": "Flow overtime",
+  "settings.rhythm.overtimeDesc":
+    "When countdown focus hits 0, gently chime and keep counting up instead of interrupting (default off)",
 
   "settings.tags.title": "Focus Tags",
   "settings.tags.countHint": "{count}/16 tags · Switch tags or add notes from the pet capsule",

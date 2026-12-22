@@ -26,6 +26,7 @@ var (
 	startBytes  []byte
 	breakBytes  []byte
 	completeBts []byte
+	overtimeBts []byte
 )
 
 func initSounds() {
@@ -51,6 +52,12 @@ func initSounds() {
 			{freq: 783.99, startSec: 0.20, durSec: 0.65, gain: 0.30, decay: 4.8},
 			{freq: 1046.50, startSec: 0.32, durSec: 0.95, gain: 0.34, decay: 3.8},
 		})
+
+		// Gentle overtime chime: two soft warm notes E5 -> G5 (not the celebrate arpeggio)
+		overtimeBts = synthWAV(0.85, []note{
+			{freq: 659.25, startSec: 0.00, durSec: 0.50, gain: 0.24, decay: 6.2},
+			{freq: 783.99, startSec: 0.14, durSec: 0.58, gain: 0.22, decay: 5.6},
+		})
 	})
 }
 
@@ -73,7 +80,7 @@ func CompleteWAV() []byte {
 }
 
 // BuiltinWAV returns a built-in chime by name ("start", "break", "complete",
-// optionally with a ".wav" suffix).
+// "overtime", optionally with a ".wav" suffix).
 func BuiltinWAV(name string) ([]byte, bool) {
 	initSounds()
 	key := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".wav")
@@ -84,6 +91,8 @@ func BuiltinWAV(name string) ([]byte, bool) {
 		return breakBytes, true
 	case "complete":
 		return completeBts, true
+	case "overtime":
+		return overtimeBts, true
 	default:
 		return nil, false
 	}

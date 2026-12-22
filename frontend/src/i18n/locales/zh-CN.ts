@@ -38,6 +38,7 @@ export const zhCN: Messages = {
 
   "phase.focus": "专注",
   "phase.flow": "心流",
+  "phase.overtime": "加时",
   "phase.shortBreak": "短休",
   "phase.longBreak": "长休",
   "phase.paused": "暂停",
@@ -82,6 +83,8 @@ export const zhCN: Messages = {
   "pet.snoozeRound": "本轮放过我",
   "pet.finishFlowTitle": "完成心流并结算（满 1 分钟计入完成）",
   "pet.finishFlowAria": "完成心流并结算",
+  "pet.extend5MinTitle": "本轮延长 5 分钟",
+  "pet.extend5MinAria": "本轮延长 5 分钟",
   "pet.skipPhase": "跳过当前阶段",
   "pet.resetPhase": "重置当前阶段",
   "pet.toggleTagMode": "切换专注标签与模式",
@@ -156,6 +159,8 @@ export const zhCN: Messages = {
   "settings.rhythm.autoBreakDesc": "专注结束后自动进入短休或长休倒计时（默认关闭）",
   "settings.rhythm.autoFocusName": "自动开始专注",
   "settings.rhythm.autoFocusDesc": "休息结束后自动开始下一轮专注（默认关闭）",
+  "settings.rhythm.overtimeName": "心流超时续跑",
+  "settings.rhythm.overtimeDesc": "倒计时专注到点后轻声提示并自动正计时续跑，不打断当前心流（默认关闭）",
 
   "settings.tags.title": "常用标签库",
   "settings.tags.countHint": "共 {count}/16 个 · 切换标签与填写小记请点桌宠胶囊",

@@ -7,7 +7,7 @@ import (
 )
 
 func TestBuiltinWAVsValid(t *testing.T) {
-	for _, name := range []string{"start", "break", "complete", "start.wav"} {
+	for _, name := range []string{"start", "break", "complete", "overtime", "start.wav"} {
 		data, ok := BuiltinWAV(name)
 		if !ok {
 			t.Fatalf("BuiltinWAV(%q) returned false", name)

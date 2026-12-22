@@ -337,6 +337,282 @@ func TestStopwatchLifecycleFinishSkipAndResume(t *testing.T) {
 	}
 }
 
+func TestExtendRunningPausedAndNearEnd(t *testing.T) {
+	clk := &fakeClock{now: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)}
+	cfg := store.DefaultSettings()
+	cfg.FocusMinutes = 10
+
+	var events []Event
+	var records []store.Record
+	eng := New(Options{
+		Settings: cfg,
+		Clock:    clk,
+		OnEvent:  func(ev Event) { events = append(events, ev) },
+		OnRecord: func(rec store.Record) { records = append(records, rec) },
+	})
+
+	eng.Start()
+	clk.Advance(3 * time.Minute)
+	eng.Tick()
+	events = nil
+	eng.Extend(5)
+	snap := eng.Snapshot()
+	if snap.TotalSeconds != 15*60 || snap.RemainingSeconds != 12*60 || snap.ElapsedSeconds != 3*60 {
+		t.Fatalf("unexpected snapshot after running extend: %+v", snap)
+	}
+	if snap.NearEnd || snap.Overtime {
+		t.Fatalf("extend should not be nearEnd/overtime: %+v", snap)
+	}
+	if !hasEventType(events, EventTick) {
+		t.Fatalf("expected EventTick after Extend, events=%+v", events)
+	}
+
+	// Advance to the original last-60s window (9m elapsed of original 10m, now 6m remaining of 15m).
+	clk.Advance(6 * time.Minute)
+	eng.Tick()
+	if eng.Snapshot().NearEnd {
+		t.Fatalf("should not be nearEnd with 6m remaining after extend")
+	}
+
+	// Reach new last 60s (14m elapsed of 15m) and re-trigger EventFocusEnd.
+	clk.Advance(5 * time.Minute)
+	events = nil
+	eng.Tick()
+	if !hasEventType(events, EventFocusEnd) {
+		t.Fatalf("expected EventFocusEnd at new last 60s, events=%+v", events)
+	}
+	if !eng.Snapshot().NearEnd {
+		t.Fatalf("expected NearEnd after re-trigger")
+	}
+
+	events = nil
+	eng.Extend(5)
+	snap = eng.Snapshot()
+	if snap.NearEnd || snap.RemainingSeconds != 6*60 || snap.TotalSeconds != 20*60 {
+		t.Fatalf("nearEnd extend should reset NearEnd and add 5m: %+v", snap)
+	}
+
+	// Paused extend
+	eng.Pause()
+	eng.Extend(5)
+	snap = eng.Snapshot()
+	if snap.State != StatePaused || snap.RemainingSeconds != 11*60 || snap.TotalSeconds != 25*60 {
+		t.Fatalf("unexpected paused extend snapshot: %+v", snap)
+	}
+
+	eng.Start()
+	clk.Advance(11 * time.Minute)
+	eng.Tick()
+	if len(records) != 1 {
+		t.Fatalf("expected 1 settled record, got %d: %+v", len(records), records)
+	}
+	if !records[0].Completed || records[0].PlannedSeconds != 25*60 || records[0].ActualSeconds != 25*60 {
+		t.Fatalf("extended round must settle as one record with full planned/actual: %+v", records[0])
+	}
+}
+
+func TestOvertimeFlowFinishSkipResetAndExtend(t *testing.T) {
+	clk := &fakeClock{now: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)}
+	cfg := store.DefaultSettings()
+	cfg.FocusMinutes = 10
+	cfg.ShortBreakMinutes = 3
+	cfg.OvertimeEnabled = true
+	cfg.AutoStartBreak = true
+
+	var events []Event
+	var records []store.Record
+	eng := New(Options{
+		Settings: cfg,
+		Clock:    clk,
+		OnEvent:  func(ev Event) { events = append(events, ev) },
+		OnRecord: func(rec store.Record) { records = append(records, rec) },
+	})
+
+	eng.Start()
+	clk.Advance(10 * time.Minute)
+	events = nil
+	eng.Tick()
+	if !hasEventType(events, EventOvertimeStart) {
+		t.Fatalf("expected EventOvertimeStart at 0, events=%+v", events)
+	}
+	if hasEventType(events, EventComplete) || len(records) != 0 {
+		t.Fatalf("overtime start must not settle a record, records=%+v events=%+v", records, events)
+	}
+	snap := eng.Snapshot()
+	if !snap.Overtime || snap.RemainingSeconds != 0 || snap.OvertimeSeconds != 0 || snap.ElapsedSeconds != 600 ||
+		snap.Progress != 1 || snap.NearEnd || snap.State != StateFocus {
+		t.Fatalf("unexpected overtime start snapshot: %+v", snap)
+	}
+
+	clk.Advance(192 * time.Second) // +03:12
+	eng.Tick()
+	snap = eng.Snapshot()
+	if snap.OvertimeSeconds != 192 || snap.ElapsedSeconds != 792 || snap.RemainingSeconds != 0 {
+		t.Fatalf("unexpected overtime tick snapshot: %+v", snap)
+	}
+
+	eng.Pause()
+	clk.Advance(2 * time.Minute) // paused time must not count
+	if eng.Snapshot().OvertimeSeconds != 192 {
+		t.Fatalf("paused overtime must freeze, got %d", eng.Snapshot().OvertimeSeconds)
+	}
+	eng.Start()
+	clk.Advance(8 * time.Second)
+	eng.Tick()
+	if eng.Snapshot().OvertimeSeconds != 200 {
+		t.Fatalf("expected 200s overtime after resume, got %+v", eng.Snapshot())
+	}
+
+	events = nil
+	eng.Finish()
+	if len(records) != 1 {
+		t.Fatalf("expected 1 overtime finish record, got %d: %+v", len(records), records)
+	}
+	rec := records[0]
+	if !rec.Completed || rec.PlannedSeconds != 600 || rec.ActualSeconds != 800 || rec.Phase != store.PhaseFocus {
+		t.Fatalf("unexpected overtime finish record: %+v", rec)
+	}
+	if !hasEventType(events, EventComplete) {
+		t.Fatalf("expected EventComplete on overtime finish, events=%+v", events)
+	}
+	if hasEventType(events, EventOvertimeStart) {
+		t.Fatalf("finish must not re-emit overtimeStart")
+	}
+	snap = eng.Snapshot()
+	if snap.Overtime || snap.State != StateShortBreak || snap.Phase != PhaseShortBreak || snap.CompletedFocusRounds != 1 {
+		t.Fatalf("AutoStartBreak should start short break after overtime finish, got %+v", snap)
+	}
+
+	// Skip idle break back to focus and test Skip/Reset/Extend-from-overtime.
+	eng.Skip()
+	cfg.AutoStartBreak = false
+	eng.UpdateSettings(cfg)
+
+	events = nil
+	records = nil
+	eng.Start()
+	clk.Advance(10 * time.Minute)
+	eng.Tick()
+	clk.Advance(90 * time.Second)
+	eng.Tick()
+	eng.Skip()
+	if len(records) != 1 {
+		t.Fatalf("expected 1 overtime skip record, got %d", len(records))
+	}
+	if records[0].Completed || records[0].ActualSeconds != 690 || records[0].PlannedSeconds != 600 {
+		t.Fatalf("skip must preserve full overtime actualSeconds, Completed=false: %+v", records[0])
+	}
+	if eng.Snapshot().CompletedFocusRounds != 1 {
+		t.Fatalf("skip must not increment completedFocusRounds, got %d", eng.Snapshot().CompletedFocusRounds)
+	}
+
+	eng.Skip() // idle break -> focus
+	records = nil
+	eng.Start()
+	clk.Advance(10 * time.Minute)
+	eng.Tick()
+	clk.Advance(30 * time.Second)
+	eng.Tick()
+	eng.Reset()
+	if len(records) != 0 {
+		t.Fatalf("reset during overtime must not write a record, got %+v", records)
+	}
+	snap = eng.Snapshot()
+	if snap.Overtime || snap.State != StateIdle || snap.NextPhase != PhaseFocus || snap.RemainingSeconds != 600 {
+		t.Fatalf("unexpected snapshot after overtime reset: %+v", snap)
+	}
+
+	records = nil
+	events = nil
+	eng.Start()
+	clk.Advance(10 * time.Minute)
+	eng.Tick()
+	clk.Advance(45 * time.Second)
+	eng.Tick()
+	eng.Extend(5)
+	snap = eng.Snapshot()
+	if snap.Overtime || snap.RemainingSeconds != 5*60 || snap.TotalSeconds != 945 || snap.ElapsedSeconds != 645 {
+		t.Fatalf("extend from overtime should resume countdown: %+v", snap)
+	}
+	clk.Advance(5 * time.Minute)
+	events = nil
+	eng.Tick()
+	if !hasEventType(events, EventOvertimeStart) || len(records) != 0 {
+		t.Fatalf("extended countdown with overtime enabled should re-enter overtime, not settle: records=%+v events=%+v", records, events)
+	}
+	eng.Finish()
+	if len(records) != 1 {
+		t.Fatalf("expected 1 record after overtime-extend completion, got %d: %+v", len(records), records)
+	}
+	if !records[0].Completed || records[0].PlannedSeconds != 945 || records[0].ActualSeconds != 945 {
+		t.Fatalf("extended overtime round must settle as one record: %+v", records[0])
+	}
+}
+
+func TestHandleResumeExtendedAndOvertime(t *testing.T) {
+	clk := &fakeClock{now: time.Date(2026, 12, 22, 11, 0, 0, 0, time.UTC)}
+	cfg := store.DefaultSettings()
+	cfg.FocusMinutes = 10
+	cfg.OvertimeEnabled = true
+
+	var events []Event
+	var records []store.Record
+	eng := New(Options{
+		Settings: cfg,
+		Clock:    clk,
+		OnEvent:  func(ev Event) { events = append(events, ev) },
+		OnRecord: func(rec store.Record) { records = append(records, rec) },
+	})
+
+	// Extended countdown not expired across sleep.
+	eng.Start()
+	clk.Advance(8 * time.Minute)
+	eng.Extend(5) // planned 15m, remaining 7m
+	events = nil
+	resumedAt := clk.now.Add(3 * time.Minute)
+	clk.now = resumedAt
+	eng.HandleResume(resumedAt)
+	snap := eng.Snapshot()
+	if snap.State != StateFocus || snap.RemainingSeconds != 4*60 || snap.TotalSeconds != 15*60 || snap.Overtime {
+		t.Fatalf("extended countdown should resume with remaining time, got %+v", snap)
+	}
+	if len(records) != 0 {
+		t.Fatalf("non-expired resume must not settle, got %+v", records)
+	}
+
+	// Countdown expired with OvertimeEnabled -> enter overtime with wall-clock overtime.
+	eng.Reset()
+	records = nil
+	events = nil
+	eng.Start()
+	resumedAt = clk.now.Add(12 * time.Minute) // 2m past 10m deadline
+	clk.now = resumedAt
+	eng.HandleResume(resumedAt)
+	if !hasEventType(events, EventOvertimeStart) || hasEventType(events, EventComplete) {
+		t.Fatalf("expired resume with overtime enabled should enter overtime, events=%+v", events)
+	}
+	if len(records) != 0 {
+		t.Fatalf("overtime resume must not settle yet, got %+v", records)
+	}
+	snap = eng.Snapshot()
+	if !snap.Overtime || snap.OvertimeSeconds != 120 || snap.ElapsedSeconds != 720 || snap.State != StateFocus {
+		t.Fatalf("expected 2m wall-clock overtime after sleep past deadline, got %+v", snap)
+	}
+
+	// Already in overtime across another sleep: accumulate wall-clock overtime.
+	events = nil
+	resumedAt = clk.now.Add(90 * time.Second)
+	clk.now = resumedAt
+	eng.HandleResume(resumedAt)
+	snap = eng.Snapshot()
+	if !snap.Overtime || snap.OvertimeSeconds != 210 || snap.ElapsedSeconds != 810 {
+		t.Fatalf("overtime across sleep should accumulate wall-clock overtime, got %+v", snap)
+	}
+	if hasEventType(events, EventComplete) || len(records) != 0 {
+		t.Fatalf("overtime resume must not complete, records=%+v events=%+v", records, events)
+	}
+}
+
 func hasEventType(events []Event, target EventType) bool {
 	for _, ev := range events {
 		if ev.Type == target {

@@ -34,28 +34,29 @@ var motionReportEvent = mygo.NewEvent[json.RawMessage]("motion:report")
 
 // SettingsPatch mirrors frontend SettingsPatch (all fields optional pointers).
 type SettingsPatch struct {
-	FocusMinutes          *int      `json:"focusMinutes,omitempty"`
-	ShortBreakMinutes     *int      `json:"shortBreakMinutes,omitempty"`
-	LongBreakMinutes      *int      `json:"longBreakMinutes,omitempty"`
-	RoundsBeforeLongBreak *int      `json:"roundsBeforeLongBreak,omitempty"`
-	AutoStartBreak        *bool     `json:"autoStartBreak,omitempty"`
-	AutoStartFocus        *bool     `json:"autoStartFocus,omitempty"`
-	SoundEnabled          *bool     `json:"soundEnabled,omitempty"`
-	SoundVolume           *float64  `json:"soundVolume,omitempty"`
-	ActiveTheme           *string   `json:"activeTheme,omitempty"`
-	OpenAtLogin           *bool     `json:"openAtLogin,omitempty"`
-	HotkeyToggle          *string   `json:"hotkeyToggle,omitempty"`
-	HotkeyVisibility      *string   `json:"hotkeyVisibility,omitempty"`
-	HotkeyClickThrough    *string   `json:"hotkeyClickThrough,omitempty"`
-	TimerMode             *string                `json:"timerMode,omitempty"`
-	Tags                  *[]string              `json:"tags,omitempty"`
-	ActiveTag             *string                `json:"activeTag,omitempty"`
-	ActiveNote            *string                `json:"activeNote,omitempty"`
+	FocusMinutes          *int                      `json:"focusMinutes,omitempty"`
+	ShortBreakMinutes     *int                      `json:"shortBreakMinutes,omitempty"`
+	LongBreakMinutes      *int                      `json:"longBreakMinutes,omitempty"`
+	RoundsBeforeLongBreak *int                      `json:"roundsBeforeLongBreak,omitempty"`
+	AutoStartBreak        *bool                     `json:"autoStartBreak,omitempty"`
+	AutoStartFocus        *bool                     `json:"autoStartFocus,omitempty"`
+	SoundEnabled          *bool                     `json:"soundEnabled,omitempty"`
+	SoundVolume           *float64                  `json:"soundVolume,omitempty"`
+	ActiveTheme           *string                   `json:"activeTheme,omitempty"`
+	OpenAtLogin           *bool                     `json:"openAtLogin,omitempty"`
+	HotkeyToggle          *string                   `json:"hotkeyToggle,omitempty"`
+	HotkeyVisibility      *string                   `json:"hotkeyVisibility,omitempty"`
+	HotkeyClickThrough    *string                   `json:"hotkeyClickThrough,omitempty"`
+	TimerMode             *string                   `json:"timerMode,omitempty"`
+	Tags                  *[]string                 `json:"tags,omitempty"`
+	ActiveTag             *string                   `json:"activeTag,omitempty"`
+	ActiveNote            *string                   `json:"activeNote,omitempty"`
 	Appearance            *string                   `json:"appearance,omitempty"`
 	Ambient               *store.AmbientSettings    `json:"ambient,omitempty"`
 	FocusGuard            *store.FocusGuardSettings `json:"focusGuard,omitempty"`
 	DailyGoalMinutes      *int                      `json:"dailyGoalMinutes,omitempty"`
 	WellnessReminders     *bool                     `json:"wellnessReminders,omitempty"`
+	OvertimeEnabled       *bool                     `json:"overtimeEnabled,omitempty"`
 	WheelScaleMode        *string                   `json:"wheelScaleMode,omitempty"`
 	PetOpacity            *float64                  `json:"petOpacity,omitempty"`
 	Language              *string                   `json:"language,omitempty"`
@@ -113,14 +114,14 @@ type ImportThemeResult struct {
 
 // AppStatePayload is the unified state object for GetBootstrap and state:update.
 type AppStatePayload struct {
-	Timer        timer.Snapshot     `json:"timer"`
-	Settings     store.Settings     `json:"settings"`
-	WindowState  store.WindowState  `json:"windowState"`
-	ActiveTheme  theme.Manifest     `json:"activeTheme"`
-	Themes       []theme.Summary    `json:"themes"`
-	Stats        store.StatsSummary `json:"stats"`
-	Dialogue      *DialogueEvent     `json:"dialogue,omitempty"`
-	Sound         *SoundEvent        `json:"sound,omitempty"`
+	Timer             timer.Snapshot     `json:"timer"`
+	Settings          store.Settings     `json:"settings"`
+	WindowState       store.WindowState  `json:"windowState"`
+	ActiveTheme       theme.Manifest     `json:"activeTheme"`
+	Themes            []theme.Summary    `json:"themes"`
+	Stats             store.StatsSummary `json:"stats"`
+	Dialogue          *DialogueEvent     `json:"dialogue,omitempty"`
+	Sound             *SoundEvent        `json:"sound,omitempty"`
 	ThemeVersion      int64              `json:"themeVersion"`
 	EffectiveDark     bool               `json:"effectiveDark"`
 	EffectiveLanguage string             `json:"effectiveLanguage"`
@@ -137,10 +138,10 @@ type Controller struct {
 	windowProvider guard.WindowProvider
 	userThemesDir  string
 
-	mu             sync.Mutex
-	settings       store.Settings
-	windowState    store.WindowState
-	petVisible     bool
+	mu                   sync.Mutex
+	settings             store.Settings
+	windowState          store.WindowState
+	petVisible           bool
 	lastBondLevel        int
 	pendingLevelUp       *store.BondSummary
 	lastGoalAchievedDate string
@@ -520,7 +521,9 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	case timer.StateFocus:
 		iconKey = "focus"
 		iconBytes = assets.TrayFocus
-		if snap.Mode == timer.ModeStopwatch {
+		if snap.Overtime {
+			statusLabel = i18n.T(locale, "tray.status.overtime")
+		} else if snap.Mode == timer.ModeStopwatch {
 			statusLabel = i18n.T(locale, "tray.status.flow")
 		} else {
 			statusLabel = i18n.T(locale, "tray.status.focus")
@@ -557,10 +560,16 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	}
 
 	displaySec := snap.RemainingSeconds
-	if snap.Mode == timer.ModeStopwatch {
+	if snap.Overtime {
+		displaySec = snap.OvertimeSeconds
+	} else if snap.Mode == timer.ModeStopwatch {
 		displaySec = snap.ElapsedSeconds
 	}
-	tip := fmt.Sprintf("Maidoro · %s %s", statusLabel, formatMMSS(displaySec))
+	timeLabel := formatMMSS(displaySec)
+	if snap.Overtime {
+		timeLabel = "+" + timeLabel
+	}
+	tip := fmt.Sprintf("Maidoro · %s %s", statusLabel, timeLabel)
 	if snap.ActiveTag != "" && snap.Phase == timer.PhaseFocus {
 		tip += " · #" + snap.ActiveTag
 	}
@@ -707,6 +716,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	dailyGoalMinutes := c.settings.DailyGoalMinutes
 	bondLevel := c.lastBondLevel
 	locale := i18n.Resolve(c.settings.Language)
+	petVisible := c.petVisible
 	var levelUp *store.BondSummary
 	var goalReached bool
 	if ev.Type == timer.EventComplete {
@@ -798,6 +808,17 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	case timer.EventPaused:
 		c.guardEval.ResetTracking()
 		dialogue = makeDialogue("paused")
+	case timer.EventOvertimeStart:
+		dialogue = &DialogueEvent{
+			ID:        c.nextID("dlg"),
+			Trigger:   "overtimeStart",
+			Text:      i18n.T(locale, "dialogue.overtimeStart"),
+			Timestamp: time.Now().UnixMilli(),
+		}
+		sound = makeSound("overtime")
+		if !petVisible {
+			c.sendNotification(i18n.T(locale, "notify.overtime.title"), dialogue.Text, soundEnabled)
+		}
 	case timer.EventTick:
 		// Fast path: per-second timer tick only changes timer.Snapshot unless the calendar day rolled over.
 		nowDay := int32(time.Now().YearDay())
@@ -1279,6 +1300,13 @@ func (a *AppRPC) TimerFinish() {
 	a.c.engine.Finish()
 }
 
+func (a *AppRPC) TimerExtend(minutes int) {
+	if minutes <= 0 {
+		minutes = 5
+	}
+	a.c.engine.Extend(minutes)
+}
+
 func (a *AppRPC) TimerReset() {
 	a.c.guardEval.ClearSnooze()
 	a.c.engine.Reset()
@@ -1438,6 +1466,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	}
 	if patch.WellnessReminders != nil {
 		cfg.WellnessReminders = *patch.WellnessReminders
+	}
+	if patch.OvertimeEnabled != nil {
+		cfg.OvertimeEnabled = *patch.OvertimeEnabled
 	}
 	if patch.WheelScaleMode != nil {
 		cfg.WheelScaleMode = *patch.WheelScaleMode
@@ -1952,6 +1983,12 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	canFinishStopwatch := snap.Mode == timer.ModeStopwatch &&
 		snap.Phase == timer.PhaseFocus &&
 		(snap.State == timer.StateFocus || snap.State == timer.StatePaused)
+	canExtendFocus := snap.Mode == timer.ModeCountdown &&
+		snap.Phase == timer.PhaseFocus &&
+		(snap.State == timer.StateFocus || snap.State == timer.StatePaused)
+	canFinishOvertime := snap.Overtime &&
+		snap.Phase == timer.PhaseFocus &&
+		(snap.State == timer.StateFocus || snap.State == timer.StatePaused)
 
 	items := []*mygo.MenuItem{
 		{
@@ -1959,7 +1996,13 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Toggle() },
 		},
 	}
-	if canFinishStopwatch {
+	if canExtendFocus {
+		items = append(items, &mygo.MenuItem{
+			Label: i18n.T(locale, "menu.extend5Min"),
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Extend(5) },
+		})
+	}
+	if canFinishStopwatch || canFinishOvertime {
 		items = append(items, &mygo.MenuItem{
 			Label: i18n.T(locale, "tray.finishFlow"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Finish() },
