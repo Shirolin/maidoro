@@ -69,6 +69,7 @@ type SettingsPatch struct {
 	SoundFadeInSec        *float64                  `json:"soundFadeInSec,omitempty"`
 	Profiles              *[]store.FocusProfile     `json:"profiles,omitempty"`
 	ActiveProfileID       *string                   `json:"activeProfileId,omitempty"`
+	NoteSync              *store.NoteSyncSettings   `json:"noteSync,omitempty"`
 }
 
 // InputRect represents an interactive bounding box in window DIPs.
@@ -760,6 +761,12 @@ func (c *Controller) onRecord(rec store.Record) {
 		c.pendingAchievements = append(c.pendingAchievements, newlyUnlocked...)
 	}
 	c.mu.Unlock()
+
+	if rec.Completed {
+		if err := c.syncDailyNote(now); err != nil {
+			log.Printf("maidoro: sync daily note failed: %v", err)
+		}
+	}
 }
 
 func (c *Controller) onTimerEvent(ev timer.Event) {
@@ -1868,6 +1875,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	}
 	if patch.ActiveProfileID != nil {
 		cfg.ActiveProfileID = *patch.ActiveProfileID
+	}
+	if patch.NoteSync != nil {
+		cfg.NoteSync = *patch.NoteSync
 	}
 	a.c.mu.Unlock()
 

@@ -245,6 +245,7 @@ type Settings struct {
 	SoundFadeInSec        float64            `json:"soundFadeInSec,omitempty"`
 	Profiles              []FocusProfile     `json:"profiles"`
 	ActiveProfileID       string             `json:"activeProfileId,omitempty"`
+	NoteSync              NoteSyncSettings   `json:"noteSync"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -275,6 +276,7 @@ func DefaultSettings() Settings {
 		SoundFadeIn:           false,
 		SoundFadeInSec:        defaultSoundFadeInSec,
 		Profiles:              DefaultFocusProfiles(),
+		NoteSync:              DefaultNoteSyncSettings(),
 	}
 }
 
@@ -650,6 +652,8 @@ func normalizeSettings(s Settings) Settings {
 	if s.BreakGuide.Kind != BreakGuideKindEyeRest {
 		s.BreakGuide.Kind = BreakGuideKindBreathing
 	}
+
+	s.NoteSync = normalizeNoteSyncSettings(s.NoteSync)
 
 	s.Profiles = normalizeFocusProfiles(s.Profiles)
 	s.ActiveProfileID = strings.TrimSpace(s.ActiveProfileID)
