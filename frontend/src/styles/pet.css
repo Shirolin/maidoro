@@ -823,6 +823,342 @@
   color: var(--nf-muted);
 }
 
+/* Native Focusable Task Flyout (/#/tasks) */
+.task-flyout-shell {
+  width: 100vw;
+  height: 100vh;
+  padding: 4px;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  background: transparent;
+  --tf-bg: #ffffff;
+  --tf-subtle: #f7eef2;
+  --tf-text: #263056;
+  --tf-muted: #7a83a2;
+  --tf-border: rgba(38, 48, 86, 0.12);
+}
+
+.task-flyout-shell[data-appearance="dark"] {
+  --tf-bg: #1c2237;
+  --tf-subtle: #252d47;
+  --tf-text: #f2f4fb;
+  --tf-muted: #9aa4c2;
+  --tf-border: rgba(255, 255, 255, 0.12);
+}
+
+.task-flyout-card {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 10px 11px 8px;
+  border-radius: 13px;
+  background: var(--tf-bg);
+  border: 1.5px solid var(--pet-bubble-border, var(--tf-border));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.task-flyout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.task-flyout-head-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.task-flyout-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--tf-text);
+}
+
+.task-flyout-count {
+  font-size: 10.5px;
+  color: var(--tf-muted);
+}
+
+.task-flyout-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.task-flyout-text-btn,
+.task-flyout-icon-btn,
+.task-flyout-btn,
+.task-flyout-stepper-btn,
+.task-flyout-mini-btn {
+  border: 1px solid var(--tf-border);
+  background: var(--tf-subtle);
+  color: var(--tf-text);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.task-flyout-text-btn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 10px;
+}
+
+.task-flyout-icon-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.task-flyout-text-btn:hover,
+.task-flyout-icon-btn:hover,
+.task-flyout-btn:hover,
+.task-flyout-stepper-btn:hover,
+.task-flyout-mini-btn:hover {
+  border-color: var(--pet-primary, #f27b9b);
+}
+
+.task-flyout-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.task-flyout-input {
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--tf-border);
+  background: var(--tf-subtle);
+  color: var(--tf-text);
+  font-size: 12px;
+  outline: none;
+}
+
+.task-flyout-input:focus {
+  border-color: var(--pet-primary, #f27b9b);
+}
+
+.task-flyout-add-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-flyout-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.task-flyout-stepper-btn {
+  width: 22px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.task-flyout-stepper-val {
+  min-width: 42px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--tf-text);
+}
+
+.task-flyout-tag {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--tf-border);
+  background: var(--tf-subtle);
+  color: var(--tf-text);
+  font-size: 11px;
+}
+
+.task-flyout-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.task-flyout-btn.is-primary {
+  border-color: var(--pet-primary, #f27b9b);
+  background: var(--pet-primary, #f27b9b);
+  color: #ffffff;
+}
+
+.task-flyout-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 2px;
+}
+
+.task-flyout-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.task-flyout-list::-webkit-scrollbar-thumb {
+  background: var(--tf-border);
+  border-radius: 999px;
+}
+
+.task-flyout-empty {
+  margin: auto;
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--tf-muted);
+  line-height: 1.45;
+}
+
+.task-flyout-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 9px;
+  background: var(--tf-subtle);
+  border: 1px solid transparent;
+}
+
+.task-flyout-row.is-active {
+  border-color: var(--pet-primary, #f27b9b);
+  background: color-mix(in srgb, var(--pet-primary, #f27b9b) 12%, var(--tf-subtle));
+}
+
+.task-flyout-row.is-done {
+  opacity: 0.62;
+}
+
+.task-flyout-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--tf-border);
+  background: var(--tf-bg);
+  color: var(--pet-primary, #f27b9b);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.task-flyout-check.is-checked {
+  border-color: var(--pet-primary, #f27b9b);
+  background: var(--pet-primary, #f27b9b);
+  color: #ffffff;
+}
+
+.task-flyout-body {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  color: inherit;
+}
+
+.task-flyout-body:disabled {
+  cursor: default;
+}
+
+.task-flyout-row-title {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--tf-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-flyout-row.is-done .task-flyout-row-title {
+  text-decoration: line-through;
+}
+
+.task-flyout-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--tf-muted);
+  min-width: 0;
+}
+
+.task-flyout-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--pet-primary, #f27b9b);
+}
+
+.task-flyout-chip {
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-flyout-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.task-flyout-mini-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  font-size: 10px;
+  line-height: 1;
+  padding: 0;
+}
+
+.task-flyout-mini-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.task-flyout-mini-btn.is-danger:hover {
+  border-color: #d45d7a;
+  color: #d45d7a;
+}
+
 .pet-capsule {
   display: flex;
   align-items: center;
@@ -1021,6 +1357,66 @@
   transition:
     background-color 140ms ease,
     color 140ms ease;
+}
+
+.pet-task-pill {
+  margin-left: 2px;
+  border: none;
+  background: rgba(242, 123, 155, 0.12);
+  color: rgba(38, 48, 86, 0.78);
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 6px 1px 5px;
+  border-radius: 999px;
+  cursor: pointer;
+  max-width: 108px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  line-height: 1.4;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.pet-task-pill-icon {
+  font-size: 9px;
+  line-height: 1;
+}
+
+.pet-task-pill-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pet-task-pill-count {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  color: rgba(38, 48, 86, 0.55);
+}
+
+.pet-task-btn {
+  margin-left: 2px;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(38, 48, 86, 0.06);
+  color: rgba(38, 48, 86, 0.62);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.pet-task-pill:hover,
+.pet-task-btn:hover {
+  background: rgba(242, 123, 155, 0.18);
+  color: var(--pet-primary);
 }
 
 .pet-tag-pill:hover {

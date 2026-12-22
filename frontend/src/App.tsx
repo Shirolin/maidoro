@@ -4,14 +4,16 @@ import { I18nProvider, resolveLocale, translate } from "./i18n";
 import { NoteFlyoutPage } from "./pages/NoteFlyoutPage";
 import { PetPage } from "./pages/PetPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { TaskFlyoutPage } from "./pages/TaskFlyoutPage";
 import type { AppStatePayload } from "./types";
 
-type RouteKind = "pet" | "settings" | "note";
+type RouteKind = "pet" | "settings" | "note" | "tasks";
 
 function parseHashRoute(): RouteKind {
   const hash = window.location.hash || "#/pet";
   if (hash.startsWith("#/settings")) return "settings";
   if (hash.startsWith("#/note")) return "note";
+  if (hash.startsWith("#/tasks")) return "tasks";
   return "pet";
 }
 
@@ -31,7 +33,7 @@ export const App: React.FC = () => {
   );
 
   useEffect(() => {
-    const isTransparentRoute = route === "pet" || route === "note";
+    const isTransparentRoute = route === "pet" || route === "note" || route === "tasks";
     document.documentElement.classList.toggle("route-pet", isTransparentRoute);
     document.body.classList.toggle("route-pet", isTransparentRoute);
     document.documentElement.lang = locale;
@@ -40,7 +42,9 @@ export const App: React.FC = () => {
         ? translate(locale, "app.title.settings")
         : route === "note"
           ? translate(locale, "app.title.note")
-          : translate(locale, "app.title.pet");
+          : route === "tasks"
+            ? translate(locale, "app.title.tasks")
+            : translate(locale, "app.title.pet");
   }, [route, locale]);
 
   useEffect(() => {
@@ -83,6 +87,8 @@ export const App: React.FC = () => {
         <SettingsPage state={state} />
       ) : route === "note" ? (
         <NoteFlyoutPage state={state} />
+      ) : route === "tasks" ? (
+        <TaskFlyoutPage state={state} />
       ) : (
         <PetPage state={state} />
       )}

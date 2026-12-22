@@ -46,6 +46,10 @@ const (
 	settingsFileName    = "settings.json"
 	recordsFileName     = "records.json"
 	windowStateFileName = "window_state.json"
+	tasksFileName       = "tasks.json"
+
+	maxTaskTitleLength = 80
+	maxTaskCount       = 64
 
 	BackupFormat   = "maidoro-backup"
 	BackupVersion  = 1
@@ -400,6 +404,8 @@ type Store struct {
 	recordsLoaded     bool
 	records           []Record
 	recordsGen        uint64
+	tasksLoaded       bool
+	tasks             TaskQueue
 
 	statsCache  cachedSlot[StatsSummary]
 	bondCache   cachedSlot[BondSummary]
@@ -749,7 +755,7 @@ func (s *Store) AddManualRecord(input ManualRecordInput, now time.Time) (Record,
 	return rec, nil
 }
 
-// BackupData is the portable JSON backup bundle for settings, window state, and records.
+// BackupData is the portable JSON backup bundle for settings, window state, records, and tasks.
 type BackupData struct {
 	Format      string      `json:"format"`
 	Version     int         `json:"version"`
@@ -757,6 +763,7 @@ type BackupData struct {
 	Settings    Settings    `json:"settings"`
 	WindowState WindowState `json:"windowState"`
 	Records     []Record    `json:"records"`
+	Tasks       *TaskQueue  `json:"tasks,omitempty"`
 }
 
 // RestoreSummary reports what was persisted after a backup import.
@@ -765,6 +772,8 @@ type RestoreSummary struct {
 	WindowState WindowState
 	RecordCount int
 	AddedCount  int
+	Tasks       TaskQueue
+	TaskCount   int
 }
 
 func normalizeRecord(r Record, fallbackIdx int) (Record, bool) {
@@ -802,10 +811,15 @@ func (s *Store) ExportBackupToFile(targetPath string) (int, error) {
 	if err == nil {
 		recs, err = s.loadRecordsLocked()
 	}
+	var tasks TaskQueue
+	if err == nil {
+		tasks, err = s.loadTasksLocked()
+	}
 	if err != nil {
 		s.mu.Unlock()
 		return 0, err
 	}
+	tasksCopy := cloneTaskQueue(tasks)
 	bundle := BackupData{
 		Format:      BackupFormat,
 		Version:     BackupVersion,
@@ -813,6 +827,7 @@ func (s *Store) ExportBackupToFile(targetPath string) (int, error) {
 		Settings:    cloneSettings(cfg),
 		WindowState: ws,
 		Records:     slices.Clone(recs),
+		Tasks:       &tasksCopy,
 	}
 	s.mu.Unlock()
 
@@ -901,6 +916,12 @@ func (s *Store) RestoreBackupFromFileLocalized(srcPath, mode, locale string) (Re
 	if err := s.saveRecordsLocked(finalRecords); err != nil {
 		return RestoreSummary{}, err
 	}
+
+	restoredTasks, err := s.restoreTasksLocked(bundle.Tasks, mode)
+	if err != nil {
+		return RestoreSummary{}, err
+	}
+
 	s.settings, s.settingsLoaded = cloneSettings(cfg), true
 	s.windowState, s.windowStateLoaded = ws, true
 	return RestoreSummary{
@@ -908,6 +929,8 @@ func (s *Store) RestoreBackupFromFileLocalized(srcPath, mode, locale string) (Re
 		WindowState: ws,
 		RecordCount: len(finalRecords),
 		AddedCount:  addedCount,
+		Tasks:       cloneTaskQueue(restoredTasks),
+		TaskCount:   len(restoredTasks.Tasks),
 	}, nil
 }
 

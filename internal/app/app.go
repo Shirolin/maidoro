@@ -127,6 +127,7 @@ type AppStatePayload struct {
 	EffectiveLanguage string             `json:"effectiveLanguage"`
 	GuardSnoozed      bool               `json:"guardSnoozed"`
 	PetVisible        bool               `json:"petVisible"`
+	Tasks             store.TaskQueue    `json:"tasks"`
 }
 
 // Controller orchestrates Maidoro's windows, tray, timer, store, theme manager, and lifecycle.
@@ -150,6 +151,7 @@ type Controller struct {
 	petWin      *mygo.Window
 	settingsWin *mygo.Window
 	noteFlyout  *mygo.Window
+	taskFlyout  *mygo.Window
 
 	tray             *mygo.Tray
 	trayToggleItem   *mygo.MenuItem
@@ -681,6 +683,27 @@ func (c *Controller) registerHotkeys() {
 }
 
 func (c *Controller) onRecord(rec store.Record) {
+	if rec.Phase == store.PhaseFocus {
+		var active *store.Task
+		var err error
+		if rec.Completed {
+			active, _, err = c.store.IncrementActiveTaskPomodoro()
+		} else {
+			active, err = c.store.ActiveTask()
+		}
+		if err != nil {
+			log.Printf("maidoro: active task lookup failed: %v", err)
+		} else if active != nil {
+			if active.Tag != "" {
+				rec.Tag = active.Tag
+			}
+			if rec.Note == "" {
+				rec.Note = active.Title
+			} else if rec.Note != active.Title {
+				rec.Note = store.NormalizeNote(active.Title + " · " + rec.Note)
+			}
+		}
+	}
 	if err := c.store.AppendRecord(rec); err != nil {
 		log.Printf("maidoro: append record failed: %v", err)
 		return
@@ -941,6 +964,12 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 	}
 	stats.Bond.Title = i18n.BondTitle(locale, stats.Bond.Level)
 
+	tasks, err := c.store.LoadTasks()
+	if err != nil {
+		log.Printf("maidoro: load tasks failed: %v", err)
+		tasks = store.TaskQueue{Tasks: []store.Task{}}
+	}
+
 	return AppStatePayload{
 		Timer:             c.engine.Snapshot(),
 		Settings:          cfg,
@@ -955,6 +984,7 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 		EffectiveLanguage: locale,
 		GuardSnoozed:      c.guardEval.IsSnoozed(),
 		PetVisible:        petVisible,
+		Tasks:             tasks,
 	}
 }
 
@@ -992,9 +1022,13 @@ func (c *Controller) togglePetVisibility() {
 		c.mu.Lock()
 		c.petVisible = false
 		nf := c.noteFlyout
+		tf := c.taskFlyout
 		c.mu.Unlock()
 		if nf != nil && !nf.IsDestroyed() {
 			nf.Hide()
+		}
+		if tf != nil && !tf.IsDestroyed() {
+			tf.Hide()
 		}
 	} else {
 		win.Show()
@@ -1137,6 +1171,8 @@ func (c *Controller) openSettings() {
 }
 
 func (c *Controller) openNoteFlyout(anchor InputRect) {
+	c.closeTaskFlyout()
+
 	c.mu.Lock()
 	petWin := c.petWin
 	win := c.noteFlyout
@@ -1195,6 +1231,73 @@ func (c *Controller) openNoteFlyout(anchor InputRect) {
 func (c *Controller) closeNoteFlyout() {
 	c.mu.Lock()
 	win := c.noteFlyout
+	c.mu.Unlock()
+	if win != nil && !win.IsDestroyed() {
+		win.Hide()
+	}
+}
+
+func (c *Controller) openTaskFlyout(anchor InputRect) {
+	c.closeNoteFlyout()
+
+	c.mu.Lock()
+	petWin := c.petWin
+	win := c.taskFlyout
+	c.mu.Unlock()
+
+	if petWin == nil || petWin.IsDestroyed() {
+		return
+	}
+
+	rect := mygo.Rectangle{
+		X:      int(math.Floor(anchor.X)),
+		Y:      int(math.Floor(anchor.Y)),
+		Width:  max(1, int(math.Ceil(anchor.Width))),
+		Height: max(1, int(math.Ceil(anchor.Height))),
+	}
+
+	if win != nil && !win.IsDestroyed() {
+		win.SetAnchor(rect)
+		win.Show()
+		win.Focus()
+		c.broadcast(nil, nil)
+		return
+	}
+
+	win = mygo.NewFlyout(mygo.FlyoutOptions{
+		Parent:       petWin,
+		Anchor:       rect,
+		Placement:    mygo.PlacementTop,
+		Gap:          8,
+		Width:        320,
+		Height:       380,
+		Focusable:    true,
+		Shadow:       true,
+		Hidden:       true,
+		CornerRadius: 14,
+		URL:          "/#/tasks",
+	})
+
+	win.OnReadyToShow(func() {
+		win.Show()
+		win.Focus()
+		c.broadcast(nil, nil)
+	})
+	win.OnClose(func(e *mygo.CloseEvent) {
+		if !e.Quitting {
+			e.PreventDefault()
+			win.Hide()
+		}
+	})
+
+	c.mu.Lock()
+	c.taskFlyout = win
+	c.mu.Unlock()
+}
+
+func (c *Controller) closeTaskFlyout() {
+	c.mu.Lock()
+	win := c.taskFlyout
 	c.mu.Unlock()
 	if win != nil && !win.IsDestroyed() {
 		win.Hide()
@@ -1666,6 +1769,83 @@ func (a *AppRPC) OpenNoteFlyout(anchor InputRect) {
 
 func (a *AppRPC) CloseNoteFlyout() {
 	a.c.closeNoteFlyout()
+}
+
+func (a *AppRPC) OpenTaskFlyout(anchor InputRect) {
+	a.c.openTaskFlyout(anchor)
+}
+
+func (a *AppRPC) CloseTaskFlyout() {
+	a.c.closeTaskFlyout()
+}
+
+func (a *AppRPC) AddTask(input store.TaskInput) error {
+	if _, _, err := a.c.store.AddTask(input, time.Now()); err != nil {
+		return err
+	}
+	a.c.broadcast(nil, nil)
+	return nil
+}
+
+func (a *AppRPC) UpdateTask(id string, patch store.TaskPatch) error {
+	if _, _, err := a.c.store.UpdateTask(id, patch); err != nil {
+		return err
+	}
+	a.c.broadcast(nil, nil)
+	return nil
+}
+
+func (a *AppRPC) ToggleTaskDone(id string) error {
+	task, found, becameDone, _, err := a.c.store.ToggleTaskDone(id, time.Now())
+	if err != nil {
+		return err
+	}
+	if found && becameDone {
+		a.c.mu.Lock()
+		locale := i18n.Resolve(a.c.settings.Language)
+		a.c.mu.Unlock()
+		a.c.broadcast(&DialogueEvent{
+			ID:        a.c.nextID("dlg"),
+			Trigger:   "taskComplete",
+			Text:      i18n.T(locale, "dialogue.taskComplete", task.Title),
+			Timestamp: time.Now().UnixMilli(),
+		}, nil)
+		return nil
+	}
+	a.c.broadcast(nil, nil)
+	return nil
+}
+
+func (a *AppRPC) DeleteTask(id string) error {
+	if _, _, err := a.c.store.DeleteTask(id); err != nil {
+		return err
+	}
+	a.c.broadcast(nil, nil)
+	return nil
+}
+
+func (a *AppRPC) ReorderTasks(ids []string) error {
+	if _, err := a.c.store.ReorderTasks(ids); err != nil {
+		return err
+	}
+	a.c.broadcast(nil, nil)
+	return nil
+}
+
+func (a *AppRPC) ClearCompletedTasks() error {
+	if _, _, err := a.c.store.ClearCompletedTasks(); err != nil {
+		return err
+	}
+	a.c.broadcast(nil, nil)
+	return nil
+}
+
+func (a *AppRPC) SelectActiveTask(id string) error {
+	if _, err := a.c.store.SelectActiveTask(id); err != nil {
+		return err
+	}
+	a.c.broadcast(nil, nil)
+	return nil
 }
 
 func (a *AppRPC) SettingsMinimize() {

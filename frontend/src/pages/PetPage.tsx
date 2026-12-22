@@ -4,6 +4,7 @@ import {
   MoveWindowBy,
   OpenNoteFlyout,
   OpenSettings,
+  OpenTaskFlyout,
   Poke,
   SetInputRegions,
   SetScale,
@@ -175,6 +176,16 @@ function TagIcon() {
   );
 }
 
+function TaskListIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.2 4.2h9.6" />
+      <path d="M3.2 8h9.6" />
+      <path d="M3.2 11.8h6.2" />
+    </svg>
+  );
+}
+
 function AmbientIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -189,7 +200,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const { t, phaseLabel } = useI18n();
   const tRef = useRef(t);
   tRef.current = t;
-  const { timer, settings, windowState, activeTheme, dialogue, sound, themeVersion } = state;
+  const { timer, settings, windowState, activeTheme, dialogue, sound, themeVersion, tasks } = state;
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -381,6 +392,26 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       : { x: 40, y: 180, width: 160, height: 46 };
     void OpenNoteFlyout(anchor).catch(() => {});
   }, []);
+
+  const handleOpenTaskFlyout = useCallback(() => {
+    setTagPickerOpen(false);
+    const rect = capsuleRef.current?.getBoundingClientRect();
+    const anchor: InputRect = rect
+      ? {
+          x: Math.round(rect.left),
+          y: Math.round(rect.top),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        }
+      : { x: 40, y: 180, width: 160, height: 46 };
+    void OpenTaskFlyout(anchor).catch(() => {});
+  }, []);
+
+  const activeTask = useMemo(() => {
+    const q = tasks;
+    if (!q?.activeTaskId) return undefined;
+    return q.tasks.find((item) => item.id === q.activeTaskId && !item.done);
+  }, [tasks]);
 
   const visualState: PetVisualState = useMemo(() => {
     if (windowState.miniMode) return "mini";
@@ -826,7 +857,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     triggerActionAnim,
   ]);
 
-  const triggerCelebrate = useCallback(() => {
+  const triggerCelebrate = useCallback((durationMs: number = CELEBRATE_DURATION_MS) => {
     setIsCelebrating(true);
     const isOneShotCelebrateVideo = celebrateMedia.isVideo && !celebrateMedia.loop;
     const celebrateEnterMs = celebrateTransitions.enter?.durationMs ?? 0;
@@ -836,8 +867,8 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       0;
     const celebrateDurationMs =
       celebrateEnterMs > 0
-        ? Math.max(CELEBRATE_DURATION_MS, prevExitMs + celebrateEnterMs + 3750)
-        : CELEBRATE_DURATION_MS;
+        ? Math.max(durationMs, prevExitMs + celebrateEnterMs + 3750)
+        : durationMs;
 
     if (windowState.miniMode) {
       triggerBurst("mini-celebrate");
@@ -915,6 +946,8 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
 
     if (dialogue.trigger === "complete") {
       triggerCelebrate();
+    } else if (dialogue.trigger === "taskComplete") {
+      triggerCelebrate(2400);
     } else if (dialogue.trigger === "distracted") {
       if (!windowState.miniMode) {
         triggerActionAnim("pet-action-shake", 320);
@@ -1685,6 +1718,15 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 </button>
                 <button
                   type="button"
+                  className="pet-ctrl-btn"
+                  title={t("pet.openTasksTitle")}
+                  aria-label={t("pet.openTasksAria")}
+                  onClick={handleOpenTaskFlyout}
+                >
+                  <TaskListIcon />
+                </button>
+                <button
+                  type="button"
                   className={`pet-ctrl-btn${tagPickerOpen ? " is-active" : ""}`}
                   title={t("pet.toggleTagMode")}
                   aria-label={t("pet.toggleTagMode")}
@@ -1859,6 +1901,42 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                         className={`pet-round-dot${i < filledDots ? " is-done" : ""}`}
                       />
                     ))}
+                    {activeTask ? (
+                      <button
+                        type="button"
+                        className="pet-task-pill"
+                        data-input-region="true"
+                        title={t("pet.activeTaskTitle", {
+                          title: activeTask.title,
+                          done: activeTask.completedPomodoros,
+                          est: activeTask.estimatedPomodoros,
+                        })}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenTaskFlyout();
+                        }}
+                      >
+                        <span className="pet-task-pill-icon" aria-hidden="true">🍅</span>
+                        <span className="pet-task-pill-title">{activeTask.title}</span>
+                        <span className="pet-task-pill-count tabular-nums">
+                          {activeTask.completedPomodoros}/{activeTask.estimatedPomodoros}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="pet-task-btn"
+                        data-input-region="true"
+                        title={t("pet.openTasksTitle")}
+                        aria-label={t("pet.openTasksAria")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenTaskFlyout();
+                        }}
+                      >
+                        <TaskListIcon />
+                      </button>
+                    )}
                     {activeTag && (
                       <button
                         type="button"

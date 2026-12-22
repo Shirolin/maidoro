@@ -9,6 +9,7 @@ export interface Messages {
   "app.title.pet": string;
   "app.title.settings": string;
   "app.title.note": string;
+  "app.title.tasks": string;
   "app.subtitle": string;
 
   // Language names
@@ -114,12 +115,35 @@ export interface Messages {
   "pet.rehearsalMiniBlocked": string;
   "pet.rehearsalHiddenBlocked": string;
   "pet.rehearsalUnknownScenario": string;
+  "pet.openTasksTitle": string;
+  "pet.openTasksAria": string;
+  "pet.activeTaskTitle": string; // {title}, {done}, {est}
 
   // NoteFlyoutPage
   "note.title": string;
   "note.placeholder": string;
   "note.clearTitle": string;
   "note.hint": string;
+
+  // TaskFlyoutPage
+  "tasks.title": string;
+  "tasks.progress": string; // {done}, {total}
+  "tasks.clearCompleted": string;
+  "tasks.clearCompletedTitle": string;
+  "tasks.addPlaceholder": string;
+  "tasks.addBtn": string;
+  "tasks.empty": string;
+  "tasks.estDec": string;
+  "tasks.estInc": string;
+  "tasks.tagNone": string;
+  "tasks.activeBadge": string;
+  "tasks.selectTitle": string;
+  "tasks.deselectTitle": string;
+  "tasks.moveUp": string;
+  "tasks.moveDown": string;
+  "tasks.deleteAria": string; // {title}
+  "tasks.pomoProgress": string; // {done}, {est}
+  "tasks.closeAria": string;
 
   // SettingsPage: Header & Nav
   "settings.tabsAria": string;
