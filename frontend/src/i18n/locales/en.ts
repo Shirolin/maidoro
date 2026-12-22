@@ -385,6 +385,10 @@ export const en: Messages = {
   "settings.autoHide.previewOn": "on",
   "settings.autoHide.previewOff": "off",
 
+  "settings.focusAssist.name": "Windows Focus Assist / Do Not Disturb",
+  "settings.focusAssist.unavailableDesc":
+    "Windows 10/11 does not expose an official non-admin API for third-party apps to toggle Focus Assist / Do Not Disturb automatically, so this toggle is unavailable. You can turn on Windows Do Not Disturb yourself when you need it.",
+
   "settings.appearance.title": "Appearance & Pet",
   "settings.appearance.languageName": "Language",
   "settings.appearance.languageDesc":

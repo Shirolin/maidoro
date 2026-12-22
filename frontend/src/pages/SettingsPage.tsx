@@ -2971,6 +2971,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     onChange={(v) => patchAutoHide({ muteSound: v })}
                   />
                 </div>
+                <div className="setting-row is-disabled">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.focusAssist.name")}</span>
+                    <span className="setting-desc">{t("settings.focusAssist.unavailableDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.focusAssist.name")}
+                    checked={false}
+                    disabled
+                    onChange={() => {}}
+                  />
+                </div>
               </div>
 
               {(autoHide.hidePet || autoHide.muteSound) && (

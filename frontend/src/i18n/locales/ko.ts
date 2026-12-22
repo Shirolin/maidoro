@@ -378,6 +378,10 @@ export const ko: Messages = {
   "settings.autoHide.previewOn": "켜짐",
   "settings.autoHide.previewOff": "꺼짐",
 
+  "settings.focusAssist.name": "Windows 집중 지원 / 방해 금지",
+  "settings.focusAssist.unavailableDesc":
+    "Windows 10/11은 관리자 권한 없이 타사 앱이 집중 지원(Focus Assist) / 방해 금지를 자동으로 켜고 끌 수 있는 공식 API를 제공하지 않아 이 스위치를 사용할 수 없습니다. 필요할 때는 Windows 설정에서 방해 금지를 직접 켜 주세요.",
+
   "settings.appearance.title": "외관 및 펫",
   "settings.appearance.languageName": "표시 언어",
   "settings.appearance.languageDesc": "UI, 트레이 메뉴, 알림 및 기본 테마 대사 언어 전환",

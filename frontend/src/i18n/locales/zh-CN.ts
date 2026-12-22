@@ -377,6 +377,10 @@ export const zhCN: Messages = {
   "settings.autoHide.previewOn": "开",
   "settings.autoHide.previewOff": "关",
 
+  "settings.focusAssist.name": "Windows 专注助手 / 勿扰联动",
+  "settings.focusAssist.unavailableDesc":
+    "Windows 10/11 没有向第三方应用开放无需管理员权限的官方接口来自动开关「专注助手 / 勿扰」，因此该开关暂不可用。需要时请在系统设置中手动开启勿扰。",
+
   "settings.appearance.title": "外观与桌宠",
   "settings.appearance.languageName": "界面语言",
   "settings.appearance.languageDesc": "切换界面、托盘菜单、系统通知与内置主题台词语言",

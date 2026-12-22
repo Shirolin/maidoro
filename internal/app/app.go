@@ -195,6 +195,7 @@ type Controller struct {
 	cancel             context.CancelFunc
 	releaseKeepRunning func()
 	offThemeUpdated    func()
+	offTrayAppearance  func()
 
 	savePosMu    sync.Mutex
 	savePosTimer *time.Timer
@@ -341,6 +342,10 @@ func (c *Controller) Shutdown() {
 	if c.offThemeUpdated != nil {
 		c.offThemeUpdated()
 		c.offThemeUpdated = nil
+	}
+	if c.offTrayAppearance != nil {
+		c.offTrayAppearance()
+		c.offTrayAppearance = nil
 	}
 	c.stopBreakGuideSnoozeTimer()
 	c.mu.Lock()
@@ -542,49 +547,28 @@ func (c *Controller) createTray() {
 	})
 	c.mu.Lock()
 	c.tray = tray
-	c.lastTrayIconKey = fmt.Sprintf("%s:%d:idle", activeTheme, c.themeMgr.Version())
+	c.lastTrayIconKey = fmt.Sprintf("static:%s:%d:idle", activeTheme, c.themeMgr.Version())
 	c.mu.Unlock()
+
+	off := tray.OnAppearanceChange(func() {
+		c.refreshTray(c.engine.Snapshot())
+	})
+	c.mu.Lock()
+	c.offTrayAppearance = off
+	c.mu.Unlock()
+
 	c.refreshTray(c.engine.Snapshot())
 }
 
 func (c *Controller) refreshTray(snap timer.Snapshot) {
 	locale := c.effectiveLocale()
-	var iconKey string
-	var iconBytes []byte
-	var statusLabel string
-	var toggleLabel string
-
+	toggleLabel := i18n.T(locale, "tray.startFocus")
 	switch snap.State {
-	case timer.StateFocus:
-		iconKey = "focus"
-		iconBytes = assets.TrayFocus
-		if snap.Overtime {
-			statusLabel = i18n.T(locale, "tray.status.overtime")
-		} else if snap.Mode == timer.ModeStopwatch {
-			statusLabel = i18n.T(locale, "tray.status.flow")
-		} else {
-			statusLabel = i18n.T(locale, "tray.status.focus")
-		}
-		toggleLabel = i18n.T(locale, "tray.pause")
-	case timer.StateShortBreak:
-		iconKey = "break"
-		iconBytes = assets.TrayBreak
-		statusLabel = i18n.T(locale, "tray.status.shortBreak")
-		toggleLabel = i18n.T(locale, "tray.pause")
-	case timer.StateLongBreak:
-		iconKey = "break"
-		iconBytes = assets.TrayBreak
-		statusLabel = i18n.T(locale, "tray.status.longBreak")
+	case timer.StateFocus, timer.StateShortBreak, timer.StateLongBreak:
 		toggleLabel = i18n.T(locale, "tray.pause")
 	case timer.StatePaused:
-		iconKey = "paused"
-		iconBytes = assets.TrayPaused
-		statusLabel = i18n.T(locale, "tray.status.paused")
 		toggleLabel = i18n.T(locale, "tray.resume")
 	default:
-		iconKey = "idle"
-		iconBytes = assets.TrayIdle
-		statusLabel = i18n.T(locale, "tray.status.idle")
 		if snap.NextPhase == timer.PhaseFocus {
 			if snap.Mode == timer.ModeStopwatch {
 				toggleLabel = i18n.T(locale, "tray.startFlow")
@@ -596,24 +580,20 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 		}
 	}
 
-	displaySec := snap.RemainingSeconds
-	if snap.Overtime {
-		displaySec = snap.OvertimeSeconds
-	} else if snap.Mode == timer.ModeStopwatch {
-		displaySec = snap.ElapsedSeconds
-	}
-	timeLabel := formatMMSS(displaySec)
-	if snap.Overtime {
-		timeLabel = "+" + timeLabel
-	}
-	tip := fmt.Sprintf("Maidoro · %s %s", statusLabel, timeLabel)
-	if snap.ActiveTag != "" && snap.Phase == timer.PhaseFocus {
-		tip += " · #" + snap.ActiveTag
-	}
-	themeVer := c.themeMgr.Version()
-
 	c.mu.Lock()
 	tray := c.tray
+	if tray == nil {
+		c.mu.Unlock()
+		return
+	}
+	c.mu.Unlock()
+
+	taskbarDark := tray.Dark()
+	themeVer := c.themeMgr.Version()
+	tip := formatTrayTooltip(locale, snap)
+
+	c.mu.Lock()
+	tray = c.tray
 	if tray == nil {
 		c.mu.Unlock()
 		return
@@ -629,7 +609,7 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	settingsItem := c.traySettingsItem
 	quitItem := c.trayQuitItem
 
-	fullIconKey := fmt.Sprintf("%s:%d:%s", activeTheme, themeVer, iconKey)
+	fullIconKey := trayIconKey(activeTheme, themeVer, taskbarDark, snap)
 	iconChanged := fullIconKey != c.lastTrayIconKey
 	if iconChanged {
 		c.lastTrayIconKey = fullIconKey
@@ -646,8 +626,17 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	c.mu.Unlock()
 
 	if iconChanged {
-		if b, ok := c.themeMgr.TrayIconBytes(activeTheme, iconKey); ok {
-			iconBytes = b
+		var iconBytes []byte
+		if snap.State == timer.StateIdle {
+			iconBytes = resolveStaticTrayIcon(c.themeMgr, activeTheme, snap)
+		} else {
+			rendered, err := renderTrayProgressIcon(snap, taskbarDark)
+			if err != nil {
+				log.Printf("maidoro: render tray progress icon: %v", err)
+				iconBytes = resolveStaticTrayIcon(c.themeMgr, activeTheme, snap)
+			} else {
+				iconBytes = rendered
+			}
 		}
 		_ = tray.SetIcon(iconBytes, false)
 	}
@@ -1542,6 +1531,23 @@ func formatMMSS(sec int) string {
 		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
 	}
 	return fmt.Sprintf("%02d:%02d", sec/60, sec%60)
+}
+
+func resolveStaticTrayIcon(mgr *theme.Manager, activeTheme string, snap timer.Snapshot) []byte {
+	state := "idle"
+	fallback := assets.TrayIdle
+	switch snap.State {
+	case timer.StateFocus:
+		state, fallback = "focus", assets.TrayFocus
+	case timer.StateShortBreak, timer.StateLongBreak:
+		state, fallback = "break", assets.TrayBreak
+	case timer.StatePaused:
+		state, fallback = "paused", assets.TrayPaused
+	}
+	if b, ok := mgr.TrayIconBytes(activeTheme, state); ok {
+		return b
+	}
+	return fallback
 }
 
 /* -------------------------------------------------------------------------- */
