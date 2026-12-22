@@ -46,6 +46,7 @@ export interface Messages {
   // Phase & status labels
   "phase.focus": string;
   "phase.flow": string;
+  "phase.overtime": string;
   "phase.shortBreak": string;
   "phase.longBreak": string;
   "phase.paused": string;
@@ -93,6 +94,8 @@ export interface Messages {
   "pet.snoozeRound": string;
   "pet.finishFlowTitle": string;
   "pet.finishFlowAria": string;
+  "pet.extend5MinTitle": string;
+  "pet.extend5MinAria": string;
   "pet.skipPhase": string;
   "pet.resetPhase": string;
   "pet.toggleTagMode": string;
@@ -167,6 +170,8 @@ export interface Messages {
   "settings.rhythm.autoBreakDesc": string;
   "settings.rhythm.autoFocusName": string;
   "settings.rhythm.autoFocusDesc": string;
+  "settings.rhythm.overtimeName": string;
+  "settings.rhythm.overtimeDesc": string;
 
   // SettingsPage: Tags
   "settings.tags.title": string;

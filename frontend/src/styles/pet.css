@@ -542,6 +542,23 @@
   color: #218f8f;
 }
 
+.pet-ctrl-btn.is-extend {
+  width: auto;
+  min-width: 26px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: #c88228;
+  background: rgba(229, 161, 75, 0.18);
+}
+
+.pet-ctrl-btn.is-extend:hover {
+  background: rgba(229, 161, 75, 0.28);
+  color: #b07020;
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Timer Capsule                                                             */
 /* -------------------------------------------------------------------------- */
@@ -838,6 +855,10 @@
   border-color: rgba(229, 161, 75, 0.48);
 }
 
+.pet-capsule.is-overtime {
+  border-color: rgba(229, 161, 75, 0.58);
+}
+
 .pet-capsule.is-focus-end {
   border-color: var(--pet-primary);
   animation: capsuleFocusEndPulse 1.8s ease-in-out infinite;
@@ -922,6 +943,64 @@
 
 .pet-phase-tag.is-stopwatch {
   color: #c88228;
+}
+
+.pet-phase-tag.is-overtime {
+  color: #c88228;
+}
+
+.pet-capsule-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+}
+
+.pet-capsule-action {
+  height: 18px;
+  border: none;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  color: #c88228;
+  background: rgba(229, 161, 75, 0.18);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms ease;
+}
+
+.pet-capsule-action:hover {
+  background: rgba(229, 161, 75, 0.3);
+  color: #b07020;
+}
+
+.pet-capsule-action:active {
+  transform: scale(0.94);
+}
+
+.pet-capsule-action.is-finish {
+  width: 18px;
+  padding: 0;
+  background: var(--pet-accent);
+  color: #ffffff;
+}
+
+.pet-capsule-action.is-finish:hover {
+  filter: brightness(1.06);
+  color: #ffffff;
+}
+
+.pet-capsule-action.is-finish svg {
+  width: 10px;
+  height: 10px;
 }
 
 .pet-tag-pill {

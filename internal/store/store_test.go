@@ -26,11 +26,15 @@ func TestStoreAtomicWriteAndDefaults(t *testing.T) {
 	if cfg.FocusMinutes != 25 || cfg.ActiveTheme != "pink-maid" || cfg.HotkeyToggle != "Ctrl+Alt+P" {
 		t.Fatalf("unexpected default settings: %+v", cfg)
 	}
+	if cfg.OvertimeEnabled {
+		t.Fatalf("expected default OvertimeEnabled=false, got %+v", cfg)
+	}
 
 	// Save custom settings including cleared hotkey, then overwrite to test atomic replace.
 	cfg.FocusMinutes = 30
 	cfg.SoundVolume = 0.45
 	cfg.HotkeyClickThrough = ""
+	cfg.OvertimeEnabled = true
 	if err := st.SaveSettings(cfg); err != nil {
 		t.Fatalf("SaveSettings 1: %v", err)
 	}
@@ -43,7 +47,7 @@ func TestStoreAtomicWriteAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSettings after save: %v", err)
 	}
-	if loaded.FocusMinutes != 40 || loaded.SoundVolume != 0.45 || loaded.HotkeyClickThrough != "" {
+	if loaded.FocusMinutes != 40 || loaded.SoundVolume != 0.45 || loaded.HotkeyClickThrough != "" || !loaded.OvertimeEnabled {
 		t.Fatalf("unexpected loaded settings: %+v", loaded)
 	}
 
@@ -237,6 +241,9 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	}
 	if cfg.DailyGoalMinutes != 100 || !cfg.WellnessReminders || cfg.WheelScaleMode != WheelScaleCtrl || cfg.PetOpacity != 1.0 {
 		t.Fatalf("expected default dailyGoalMinutes=100, wellnessReminders=true, wheelScaleMode=ctrl & petOpacity=1.0 on legacy load, got %+v", cfg)
+	}
+	if cfg.OvertimeEnabled {
+		t.Fatalf("expected default OvertimeEnabled=false on legacy load, got %+v", cfg)
 	}
 
 	// Normalization: trim, dedupe, clamp length, invalid timerMode fallback, ambient & focusGuard clamp.

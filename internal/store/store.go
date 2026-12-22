@@ -121,6 +121,7 @@ type Settings struct {
 	FocusGuard            FocusGuardSettings `json:"focusGuard"`
 	DailyGoalMinutes      int                `json:"dailyGoalMinutes"`
 	WellnessReminders     bool               `json:"wellnessReminders"`
+	OvertimeEnabled       bool               `json:"overtimeEnabled"`
 	WheelScaleMode        string             `json:"wheelScaleMode,omitempty"`
 	PetOpacity            float64            `json:"petOpacity,omitempty"`
 	Language              string             `json:"language,omitempty"`

@@ -9,6 +9,7 @@ import {
   SetScale,
   ShowContextMenu,
   SnoozeFocusGuard,
+  TimerExtend,
   TimerFinish,
   TimerReset,
   TimerSkip,
@@ -288,9 +289,18 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const isRunning =
     timer.state === "focus" || timer.state === "shortBreak" || timer.state === "longBreak";
   const isStopwatch = timer.mode === "stopwatch";
+  const isOvertime = Boolean(timer.overtime);
   const displaySeconds = isStopwatch ? timer.elapsedSeconds : timer.remainingSeconds;
-  const canFinishStopwatch =
-    isStopwatch && timer.phase === "focus" && (timer.state === "focus" || timer.state === "paused");
+  const displayTimeText = isOvertime
+    ? `+${formatMMSS(timer.overtimeSeconds ?? 0)}`
+    : formatMMSS(displaySeconds);
+  const canFinish =
+    (isStopwatch || isOvertime) &&
+    timer.phase === "focus" &&
+    (timer.state === "focus" || timer.state === "paused");
+  const canExtendFocus =
+    !isStopwatch && timer.phase === "focus" && (timer.state === "focus" || timer.state === "paused");
+  const showCapsuleExtend = canExtendFocus && (Boolean(timer.nearEnd) || isOvertime);
   const activeTag = timer.activeTag ?? settings.activeTag ?? "";
   const activeNote = (settings.activeNote ?? "").trim();
   const petOpacity = clamp(settings.petOpacity ?? 1, 0.6, 1);
@@ -1361,9 +1371,11 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       ? "pet-phase-tag is-paused"
       : timer.phase !== "focus"
         ? "pet-phase-tag is-break"
-        : isStopwatch
-          ? "pet-phase-tag is-stopwatch"
-          : "pet-phase-tag";
+        : isOvertime
+          ? "pet-phase-tag is-overtime"
+          : isStopwatch
+            ? "pet-phase-tag is-stopwatch"
+            : "pet-phase-tag";
 
   const capsuleMoodClass =
     visualState === "celebrate"
@@ -1374,11 +1386,18 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
           ? " is-focus-end"
           : timer.phase !== "focus"
             ? " is-break"
-            : isStopwatch
-              ? " is-stopwatch"
-              : "";
+            : isOvertime
+              ? " is-overtime"
+              : isStopwatch
+                ? " is-stopwatch"
+                : "";
 
-  const phaseText = timer.state === "paused" ? t("phase.paused") : phaseLabel(timer.phase, timer.mode);
+  const phaseText =
+    timer.state === "paused"
+      ? t("phase.paused")
+      : isOvertime
+        ? t("phase.overtime")
+        : phaseLabel(timer.phase, timer.mode);
 
   const anchorY = useMemo(() => {
     const parts = anchorOrigin.trim().split(/\s+/);
@@ -1507,7 +1526,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
             </div>
 
             <div className="pet-mini-info">
-              <span className="pet-mini-time tabular-nums">{formatMMSS(displaySeconds)}</span>
+              <span className="pet-mini-time tabular-nums">{displayTimeText}</span>
               <span className="pet-mini-sub">
                 {activeTag && timer.phase === "focus" ? `${phaseText} · #${activeTag}` : phaseText}
               </span>
@@ -1624,7 +1643,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 >
                   {isRunning ? <PauseIcon /> : <PlayIcon />}
                 </button>
-                {canFinishStopwatch && (
+                {canFinish && (
                   <button
                     type="button"
                     className="pet-ctrl-btn is-finish"
@@ -1633,6 +1652,17 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                     onClick={() => void TimerFinish().catch(() => {})}
                   >
                     <CheckIcon />
+                  </button>
+                )}
+                {canExtendFocus && (
+                  <button
+                    type="button"
+                    className="pet-ctrl-btn is-extend"
+                    title={t("pet.extend5MinTitle")}
+                    aria-label={t("pet.extend5MinAria")}
+                    onClick={() => void TimerExtend(5).catch(() => {})}
+                  >
+                    +5m
                   </button>
                 )}
                 <button
@@ -1782,9 +1812,45 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 <div className="pet-capsule-body">
                   <div className="pet-capsule-top">
                     <span className="pet-time-text tabular-nums">
-                      {formatMMSS(displaySeconds)}
+                      {displayTimeText}
                     </span>
                     <span className={phaseTagClass}>{phaseText}</span>
+                    {(showCapsuleExtend || isOvertime) && (
+                      <span
+                        className="pet-capsule-actions"
+                        onClick={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => e.stopPropagation()}
+                      >
+                        {showCapsuleExtend && (
+                          <button
+                            type="button"
+                            className="pet-capsule-action is-extend"
+                            title={t("pet.extend5MinTitle")}
+                            aria-label={t("pet.extend5MinAria")}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void TimerExtend(5).catch(() => {});
+                            }}
+                          >
+                            +5m
+                          </button>
+                        )}
+                        {isOvertime && (
+                          <button
+                            type="button"
+                            className="pet-capsule-action is-finish"
+                            title={t("pet.finishFlowTitle")}
+                            aria-label={t("pet.finishFlowAria")}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void TimerFinish().catch(() => {});
+                            }}
+                          >
+                            <CheckIcon />
+                          </button>
+                        )}
+                      </span>
+                    )}
                   </div>
                   <div className="pet-rounds-row" aria-label={t("pet.roundsAria", { done: filledDots, total: totalRoundDots })}>
                     {Array.from({ length: totalRoundDots }).map((_, i) => (

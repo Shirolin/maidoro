@@ -308,6 +308,7 @@ const MOCK_DIALOGUES: Record<string, string[]> = {
   breakStart: ["时间到啦，起来活动活动，我给你倒茶。", "休息时间到，给眼睛也放个小假吧。"],
   breakEnd: ["休息结束啦，随时准备好就可以继续。"],
   complete: ["完成一轮！主人今天超棒的。", "叮咚~ 又替主人收下一颗饱满的番茄！"],
+  overtimeStart: ["预定时间到啦，已进入加时续跑。准备好了再结算哦。"],
   paused: ["先暂停一下，忙完手头的事我再等你回来。"],
   poke: ["欸？！主人快专心啦。", "呀，会痒的啦~ 我在认真帮你看时间呢！", "戳我也要先把这一轮做完哦。"],
 };
@@ -363,6 +364,7 @@ class MockBackend {
       },
       dailyGoalMinutes: 100,
       wellnessReminders: true,
+      overtimeEnabled: false,
       wheelScaleMode: "ctrl",
       petOpacity: 1.0,
       language: "system",
@@ -387,6 +389,8 @@ class MockBackend {
         roundsBeforeLongBreak: settings.roundsBeforeLongBreak,
         progress: 0,
         nearEnd: false,
+        overtime: false,
+        overtimeSeconds: 0,
       },
       settings,
       windowState: {
@@ -511,6 +515,17 @@ class MockBackend {
         return;
       }
 
+      if (t.overtime) {
+        const cap = Math.max(0, 12 * 3600 - t.totalSeconds);
+        t.overtimeSeconds = Math.min(cap, (t.overtimeSeconds ?? 0) + 1);
+        t.elapsedSeconds = t.totalSeconds + t.overtimeSeconds;
+        t.remainingSeconds = 0;
+        t.progress = 1;
+        t.nearEnd = false;
+        this.emit();
+        return;
+      }
+
       t.remainingSeconds = Math.max(0, t.remainingSeconds - 1);
       t.elapsedSeconds += 1;
       t.progress = t.totalSeconds > 0 ? clamp(t.elapsedSeconds / t.totalSeconds, 0, 1) : 0;
@@ -522,6 +537,16 @@ class MockBackend {
       }
 
       if (t.remainingSeconds <= 0) {
+        if (t.state === "focus" && this.state.settings.overtimeEnabled) {
+          t.overtime = true;
+          t.overtimeSeconds = 0;
+          t.remainingSeconds = 0;
+          t.progress = 1;
+          t.nearEnd = false;
+          t.elapsedSeconds = t.totalSeconds;
+          this.emit("overtimeStart", "overtime");
+          return;
+        }
         this.completeCurrentRound();
         return;
       }
@@ -583,6 +608,8 @@ class MockBackend {
     t.elapsedSeconds = 0;
     t.progress = 0;
     t.nearEnd = false;
+    t.overtime = false;
+    t.overtimeSeconds = 0;
 
     this.emit("complete", "complete");
 
@@ -620,6 +647,8 @@ class MockBackend {
       t.elapsedSeconds = 0;
       t.progress = 0;
       t.nearEnd = false;
+      t.overtime = false;
+      t.overtimeSeconds = 0;
     }
     this.startLoop();
     this.emit(
@@ -671,23 +700,61 @@ class MockBackend {
     t.elapsedSeconds = 0;
     t.progress = 0;
     t.nearEnd = false;
+    t.overtime = false;
+    t.overtimeSeconds = 0;
     this.emit();
   }
 
   async timerFinish(): Promise<void> {
     const t = this.state.timer;
     if (
-      t.mode !== "stopwatch" ||
+      t.phase !== "focus" ||
+      (t.state !== "focus" && t.state !== "paused") ||
+      (t.mode !== "stopwatch" && !t.overtime)
+    ) {
+      return;
+    }
+    if (t.elapsedSeconds < 60 && !t.overtime) {
+      await this.timerReset();
+      return;
+    }
+    this.completeCurrentRound(t.elapsedSeconds);
+  }
+
+  async timerExtend(minutes = 5): Promise<void> {
+    const t = this.state.timer;
+    if (minutes <= 0) minutes = 5;
+    if (
+      t.mode !== "countdown" ||
       t.phase !== "focus" ||
       (t.state !== "focus" && t.state !== "paused")
     ) {
       return;
     }
-    if (t.elapsedSeconds < 60) {
-      await this.timerReset();
+    const maxSec = 12 * 3600;
+    const delta = minutes * 60;
+    if (t.overtime) {
+      const elapsedSoFar = t.totalSeconds + (t.overtimeSeconds ?? 0);
+      if (elapsedSoFar >= maxSec) return;
+      const nextTotal = Math.min(maxSec, elapsedSoFar + delta);
+      t.overtime = false;
+      t.overtimeSeconds = 0;
+      t.totalSeconds = nextTotal;
+      t.elapsedSeconds = elapsedSoFar;
+      t.remainingSeconds = nextTotal - elapsedSoFar;
+      t.progress = nextTotal > 0 ? clamp(elapsedSoFar / nextTotal, 0, 1) : 0;
+      t.nearEnd = t.remainingSeconds > 0 && t.remainingSeconds <= 60;
+      this.emit();
       return;
     }
-    this.completeCurrentRound(t.elapsedSeconds);
+    if (t.totalSeconds >= maxSec) return;
+    const add = Math.min(delta, maxSec - t.totalSeconds);
+    t.totalSeconds += add;
+    t.remainingSeconds += add;
+    t.elapsedSeconds = t.totalSeconds - t.remainingSeconds;
+    t.progress = t.totalSeconds > 0 ? clamp(t.elapsedSeconds / t.totalSeconds, 0, 1) : 0;
+    t.nearEnd = t.state === "focus" && t.remainingSeconds > 0 && t.remainingSeconds <= 60;
+    this.emit();
   }
 
   async timerReset(): Promise<void> {
@@ -700,6 +767,8 @@ class MockBackend {
     t.elapsedSeconds = 0;
     t.progress = 0;
     t.nearEnd = false;
+    t.overtime = false;
+    t.overtimeSeconds = 0;
     this.emit();
   }
 
@@ -1071,6 +1140,10 @@ export function TimerFinish(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("TimerFinish") : mockBackend.timerFinish();
 }
 
+export function TimerExtend(minutes = 5): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("TimerExtend", minutes) : mockBackend.timerExtend(minutes);
+}
+
 export function TimerReset(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("TimerReset") : mockBackend.timerReset();
 }
@@ -1307,6 +1380,7 @@ export const bridge = {
   TimerToggle,
   TimerSkip,
   TimerFinish,
+  TimerExtend,
   TimerReset,
   UpdateSettings,
   MoveWindowBy,

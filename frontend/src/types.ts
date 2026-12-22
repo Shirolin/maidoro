@@ -58,6 +58,8 @@ export interface TimerState {
   roundsBeforeLongBreak: number;
   progress?: number;
   nearEnd?: boolean;
+  overtime?: boolean;
+  overtimeSeconds?: number;
 }
 
 export interface Settings {
@@ -83,6 +85,7 @@ export interface Settings {
   focusGuard: FocusGuardSettings;
   dailyGoalMinutes: number;
   wellnessReminders: boolean;
+  overtimeEnabled?: boolean;
   wheelScaleMode?: WheelScaleMode;
   petOpacity?: number;
   language?: LanguageMode;

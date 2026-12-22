@@ -38,6 +38,7 @@ export const ja: Messages = {
 
   "phase.focus": "集中",
   "phase.flow": "フロー",
+  "phase.overtime": "延長",
   "phase.shortBreak": "小休憩",
   "phase.longBreak": "長休憩",
   "phase.paused": "一時停止",
@@ -82,6 +83,8 @@ export const ja: Messages = {
   "pet.snoozeRound": "このラウンドは通知しない",
   "pet.finishFlowTitle": "フローを終了して記録（1分以上で完了扱い）",
   "pet.finishFlowAria": "フローを終了して記録",
+  "pet.extend5MinTitle": "このラウンドを5分延長",
+  "pet.extend5MinAria": "このラウンドを5分延長",
   "pet.skipPhase": "現在のフェーズをスキップ",
   "pet.resetPhase": "現在のフェーズをリセット",
   "pet.toggleTagMode": "集中タグとモードを切り替え",
@@ -156,6 +159,8 @@ export const ja: Messages = {
   "settings.rhythm.autoBreakDesc": "集中終了後に自動で小休憩・長休憩を開始（初期値オフ）",
   "settings.rhythm.autoFocusName": "集中を自動開始",
   "settings.rhythm.autoFocusDesc": "休憩終了後に自動で次の集中ラウンドを開始（初期値オフ）",
+  "settings.rhythm.overtimeName": "フロー延長",
+  "settings.rhythm.overtimeDesc": "集中のカウントダウンが0になると、やさしくお知らせして延長計測を続けます（初期値オフ）",
 
   "settings.tags.title": "よく使うタグ",
   "settings.tags.countHint": "{count}/16 件 · タグ切替やメモ入力はペットのカプセルから",

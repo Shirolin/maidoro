@@ -974,6 +974,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       ...DEFAULT_RHYTHM,
       autoStartBreak: false,
       autoStartFocus: false,
+      overtimeEnabled: false,
       soundEnabled: true,
       soundVolume: 0.7,
       activeTheme: "pink-maid",
@@ -1696,6 +1697,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     label={t("settings.rhythm.autoFocusName")}
                     checked={settings.autoStartFocus}
                     onChange={(v) => patchSettings({ autoStartFocus: v })}
+                  />
+                </div>
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.rhythm.overtimeName")}</span>
+                    <span className="setting-desc">{t("settings.rhythm.overtimeDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.rhythm.overtimeName")}
+                    checked={Boolean(settings.overtimeEnabled)}
+                    onChange={(v) => patchSettings({ overtimeEnabled: v })}
                   />
                 </div>
               </div>
