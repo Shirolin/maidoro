@@ -37,6 +37,13 @@ const (
 	WheelScaleCtrl   = "ctrl"
 	WheelScaleOff    = "off"
 
+	BreakGuideModeOff  = "off"
+	BreakGuideModeCard = "card"
+	BreakGuideModeMask = "mask"
+
+	BreakGuideKindBreathing = "breathing"
+	BreakGuideKindEyeRest   = "eyeRest"
+
 	maxTagLength       = 20
 	maxTagCount        = 16
 	maxNoteLength      = 120
@@ -104,6 +111,20 @@ func DefaultAutoHideSettings() AutoHideSettings {
 	}
 }
 
+// BreakGuideSettings holds gentle rest-guide preferences shown during breaks.
+type BreakGuideSettings struct {
+	Mode string `json:"mode"` // "off" | "card" | "mask"
+	Kind string `json:"kind"` // "breathing" | "eyeRest"
+}
+
+// DefaultBreakGuideSettings returns gentle defaults (lightweight card guide enabled by default).
+func DefaultBreakGuideSettings() BreakGuideSettings {
+	return BreakGuideSettings{
+		Mode: BreakGuideModeCard,
+		Kind: BreakGuideKindBreathing,
+	}
+}
+
 // AmbientSettings holds multi-track ambient white-noise mixer preferences.
 type AmbientSettings struct {
 	Enabled     bool               `json:"enabled"`
@@ -153,6 +174,7 @@ type Settings struct {
 	DailyGoalMinutes      int                `json:"dailyGoalMinutes"`
 	WellnessReminders     bool               `json:"wellnessReminders"`
 	OvertimeEnabled       bool               `json:"overtimeEnabled"`
+	BreakGuide            BreakGuideSettings `json:"breakGuide"`
 	WheelScaleMode        string             `json:"wheelScaleMode,omitempty"`
 	PetOpacity            float64            `json:"petOpacity,omitempty"`
 	Language              string             `json:"language,omitempty"`
@@ -179,6 +201,7 @@ func DefaultSettings() Settings {
 		AutoHide:              DefaultAutoHideSettings(),
 		DailyGoalMinutes:      100,
 		WellnessReminders:     true,
+		BreakGuide:            DefaultBreakGuideSettings(),
 		WheelScaleMode:        WheelScaleCtrl,
 		PetOpacity:            1.0,
 		Language:              i18n.System,
@@ -314,6 +337,12 @@ func normalizeSettings(s Settings) Settings {
 	s.FocusGuard.TitleKeywords = normalizeStringList(s.FocusGuard.TitleKeywords, false, true, maxGuardKeywordLen, maxGuardItems)
 	s.AutoHide.WhitelistProcesses = normalizeStringList(s.AutoHide.WhitelistProcesses, true, true, 64, maxGuardItems)
 	s.DailyGoalMinutes = clampOrDefaultInt(s.DailyGoalMinutes, def.DailyGoalMinutes, 15, 720)
+	if s.BreakGuide.Mode != BreakGuideModeCard && s.BreakGuide.Mode != BreakGuideModeMask && s.BreakGuide.Mode != BreakGuideModeOff {
+		s.BreakGuide.Mode = def.BreakGuide.Mode
+	}
+	if s.BreakGuide.Kind != BreakGuideKindEyeRest {
+		s.BreakGuide.Kind = BreakGuideKindBreathing
+	}
 	return s
 }
 

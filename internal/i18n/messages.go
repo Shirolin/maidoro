@@ -3,7 +3,8 @@ package i18n
 var catalog = map[string]map[string]string{
 	En: {
 		// Window titles
-		"window.settings.title": "Maidoro Settings & Stats",
+		"window.settings.title":   "Maidoro Settings & Stats",
+		"window.breakGuide.title": "Maidoro Rest Guide",
 
 		// Tray & Context Menu
 		"tray.startFocus":        "Start Focus",
@@ -118,7 +119,8 @@ var catalog = map[string]map[string]string{
 		"backup.err.unsupportedVer": "Unsupported backup version: v%d",
 	},
 	ZhCN: {
-		"window.settings.title": "Maidoro 设置与统计",
+		"window.settings.title":   "Maidoro 设置与统计",
+		"window.breakGuide.title": "Maidoro 休息引导",
 
 		"tray.startFocus":        "开始专注",
 		"tray.startFlow":         "开始心流",
@@ -224,7 +226,8 @@ var catalog = map[string]map[string]string{
 		"backup.err.unsupportedVer": "不支持的备份版本：v%d",
 	},
 	ZhTW: {
-		"window.settings.title": "Maidoro 設定與統計",
+		"window.settings.title":   "Maidoro 設定與統計",
+		"window.breakGuide.title": "Maidoro 休息引導",
 
 		"tray.startFocus":        "開始專注",
 		"tray.startFlow":         "開始心流",
@@ -330,7 +333,8 @@ var catalog = map[string]map[string]string{
 		"backup.err.unsupportedVer": "不支援的備份版本：v%d",
 	},
 	Ja: {
-		"window.settings.title": "Maidoro 設定と統計",
+		"window.settings.title":   "Maidoro 設定と統計",
+		"window.breakGuide.title": "Maidoro 休憩ガイド",
 
 		"tray.startFocus":        "集中を開始",
 		"tray.startFlow":         "フロー計測を開始",
@@ -436,7 +440,8 @@ var catalog = map[string]map[string]string{
 		"backup.err.unsupportedVer": "未対応のバックアップバージョンです：v%d",
 	},
 	Ko: {
-		"window.settings.title": "Maidoro 설정 및 통계",
+		"window.settings.title":   "Maidoro 설정 및 통계",
+		"window.breakGuide.title": "Maidoro 휴식 가이드",
 
 		"tray.startFocus":        "집중 시작",
 		"tray.startFlow":         "플로우 시작",

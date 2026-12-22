@@ -29,6 +29,9 @@ func TestStoreAtomicWriteAndDefaults(t *testing.T) {
 	if cfg.OvertimeEnabled {
 		t.Fatalf("expected default OvertimeEnabled=false, got %+v", cfg)
 	}
+	if cfg.BreakGuide.Mode != BreakGuideModeCard || cfg.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("expected default BreakGuide card/breathing, got %+v", cfg.BreakGuide)
+	}
 
 	// Save custom settings including cleared hotkey, then overwrite to test atomic replace.
 	cfg.FocusMinutes = 30
@@ -244,6 +247,9 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	}
 	if cfg.OvertimeEnabled {
 		t.Fatalf("expected default OvertimeEnabled=false on legacy load, got %+v", cfg)
+	}
+	if cfg.BreakGuide.Mode != BreakGuideModeCard || cfg.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("expected default breakGuide card/breathing on legacy load, got %+v", cfg.BreakGuide)
 	}
 	if !cfg.AutoHide.HidePet || !cfg.AutoHide.MuteSound || !cfg.AutoHide.DetectFullscreen || len(cfg.AutoHide.WhitelistProcesses) == 0 {
 		t.Fatalf("expected default autoHide preserved on legacy load, got %+v", cfg.AutoHide)
@@ -1121,5 +1127,126 @@ func TestAutoHideSettingsPersistence(t *testing.T) {
 	}
 	if len(newer.Settings.AutoHide.WhitelistProcesses) != 1 || newer.Settings.AutoHide.WhitelistProcesses[0] != "obs64.exe" {
 		t.Fatalf("newer backup whitelist not applied: %v", newer.Settings.AutoHide.WhitelistProcesses)
+	}
+}
+
+func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	cfg, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings: %v", err)
+	}
+	if cfg.BreakGuide.Mode != BreakGuideModeCard || cfg.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("expected default breakGuide card/breathing, got %+v", cfg.BreakGuide)
+	}
+
+	cfg.BreakGuide = BreakGuideSettings{Mode: BreakGuideModeMask, Kind: BreakGuideKindEyeRest}
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings mask/eyeRest: %v", err)
+	}
+	loaded, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings after save: %v", err)
+	}
+	if loaded.BreakGuide.Mode != BreakGuideModeMask || loaded.BreakGuide.Kind != BreakGuideKindEyeRest {
+		t.Fatalf("expected persisted mask/eyeRest, got %+v", loaded.BreakGuide)
+	}
+
+	loaded.BreakGuide = BreakGuideSettings{Mode: "fullscreen", Kind: "stretch"}
+	if err := st.SaveSettings(loaded); err != nil {
+		t.Fatalf("SaveSettings invalid: %v", err)
+	}
+	normalized, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings after invalid: %v", err)
+	}
+	if normalized.BreakGuide.Mode != BreakGuideModeCard || normalized.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("expected invalid mode/kind normalized to default card/breathing, got %+v", normalized.BreakGuide)
+	}
+
+	legacyJSON := `{"focusMinutes":25,"shortBreakMinutes":5,"longBreakMinutes":15,"roundsBeforeLongBreak":4,"soundEnabled":true,"soundVolume":0.7,"activeTheme":"pink-maid"}`
+	legacyDir := t.TempDir()
+	stLegacy, err := New(legacyDir)
+	if err != nil {
+		t.Fatalf("New legacy: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, settingsFileName), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy settings: %v", err)
+	}
+	legacyCfg, err := stLegacy.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings missing breakGuide: %v", err)
+	}
+	if legacyCfg.BreakGuide.Mode != BreakGuideModeCard || legacyCfg.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("legacy JSON missing breakGuide should default to card/breathing, got %+v", legacyCfg.BreakGuide)
+	}
+
+	exportCfg, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings before export: %v", err)
+	}
+	exportCfg.BreakGuide = BreakGuideSettings{Mode: BreakGuideModeCard, Kind: BreakGuideKindBreathing}
+	if err := st.SaveSettings(exportCfg); err != nil {
+		t.Fatalf("SaveSettings card before export: %v", err)
+	}
+	backupPath := filepath.Join(t.TempDir(), "maidoro-backup.json")
+	if _, err := st.ExportBackupToFile(backupPath); err != nil {
+		t.Fatalf("ExportBackupToFile: %v", err)
+	}
+	raw, err := os.ReadFile(backupPath)
+	if err != nil {
+		t.Fatalf("read backup: %v", err)
+	}
+	if !bytes.Contains(raw, []byte(`"breakGuide"`)) || !bytes.Contains(raw, []byte(`"card"`)) {
+		t.Fatalf("export missing breakGuide card: %s", raw)
+	}
+
+	stRestore, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New restore: %v", err)
+	}
+	res, err := stRestore.RestoreBackupFromFile(backupPath, "replace")
+	if err != nil {
+		t.Fatalf("restore with breakGuide: %v", err)
+	}
+	if res.Settings.BreakGuide.Mode != BreakGuideModeCard || res.Settings.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("restore should apply breakGuide, got %+v", res.Settings.BreakGuide)
+	}
+
+	legacyBackupPath := filepath.Join(t.TempDir(), "legacy-no-breakguide.json")
+	legacyBackup := `{
+  "format": "maidoro-backup",
+  "version": 1,
+  "exportedAt": "2026-12-01T00:00:00Z",
+  "settings": {
+    "focusMinutes": 25,
+    "shortBreakMinutes": 5,
+    "longBreakMinutes": 15,
+    "roundsBeforeLongBreak": 4,
+    "soundEnabled": true,
+    "soundVolume": 0.7,
+    "activeTheme": "pink-maid"
+  },
+  "windowState": {"scale": 1},
+  "records": []
+}`
+	if err := os.WriteFile(legacyBackupPath, []byte(legacyBackup), 0o644); err != nil {
+		t.Fatalf("write legacy backup: %v", err)
+	}
+	stLegacyBackup, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New legacy backup: %v", err)
+	}
+	legacyRes, err := stLegacyBackup.RestoreBackupFromFile(legacyBackupPath, "replace")
+	if err != nil {
+		t.Fatalf("restore legacy without breakGuide: %v", err)
+	}
+	if legacyRes.Settings.BreakGuide.Mode != BreakGuideModeCard || legacyRes.Settings.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("legacy backup must keep default breakGuide card/breathing, got %+v", legacyRes.Settings.BreakGuide)
 	}
 }

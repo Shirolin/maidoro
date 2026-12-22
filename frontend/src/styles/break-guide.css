@@ -1,0 +1,276 @@
+.break-guide-shell {
+  --bg-card: rgba(255, 252, 250, 0.78);
+  --bg-veil-start: rgba(242, 123, 155, 0);
+  --bg-veil-end: rgba(242, 123, 155, 0.22);
+  --text: #263056;
+  --muted: #5c6586;
+  --btn-bg: rgba(255, 255, 255, 0.72);
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-sans);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.break-guide-shell[data-appearance="dark"] {
+  --bg-card: rgba(24, 30, 48, 0.78);
+  --bg-veil-start: rgba(20, 24, 40, 0);
+  --bg-veil-end: rgba(36, 44, 72, 0.55);
+  --text: #f2f4fb;
+  --muted: #9aa4c2;
+  --btn-bg: rgba(36, 44, 68, 0.78);
+}
+
+.break-guide-shell[data-mode="card"] {
+  padding: 0;
+  align-items: stretch;
+}
+
+.break-guide-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 80% at 50% 120%, color-mix(in srgb, var(--pet-primary) 28%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--bg-veil-start) 0%, var(--bg-veil-end) 100%);
+}
+
+.break-guide-card {
+  pointer-events: auto;
+  position: relative;
+  z-index: 1;
+  width: min(380px, 100%);
+  max-height: 100%;
+  margin: 0 auto 18px;
+  padding: 16px 18px 14px;
+  border-radius: 22px;
+  background: var(--bg-card);
+  border: 1.5px solid var(--pet-bubble-border, rgba(246, 166, 188, 0.7));
+  box-shadow: 0 18px 40px rgba(38, 48, 86, 0.12);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.break-guide-shell[data-mode="card"] .break-guide-card {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: 20px;
+}
+
+.break-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.break-guide-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.break-guide-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pet-primary) 16%, transparent);
+  color: var(--text);
+}
+
+.break-guide-badge.is-mode {
+  background: color-mix(in srgb, var(--pet-accent) 18%, transparent);
+}
+
+.break-guide-badge.is-preview {
+  background: rgba(229, 161, 75, 0.18);
+}
+
+.break-guide-remaining {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(38, 48, 86, 0.08);
+  color: var(--muted);
+}
+
+.break-guide-shell[data-appearance="dark"] .break-guide-remaining {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.break-guide-visual {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.break-guide-orb {
+  position: relative;
+  width: 116px;
+  height: 116px;
+  transform: scale(var(--orb-scale, 1));
+  will-change: transform;
+}
+
+.break-guide-orb-core,
+.break-guide-orb-glow {
+  position: absolute;
+  inset: 18px;
+  border-radius: 50%;
+}
+
+.break-guide-orb-core {
+  background:
+    radial-gradient(circle at 35% 30%, #fff 0%, color-mix(in srgb, var(--pet-primary) 70%, white) 42%, var(--pet-accent) 100%);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--pet-primary) 35%, transparent);
+}
+
+.break-guide-orb-glow {
+  inset: 0;
+  background: radial-gradient(circle, color-mix(in srgb, var(--pet-primary) 28%, transparent), transparent 68%);
+  filter: blur(4px);
+}
+
+.break-guide-ring-wrap {
+  width: 116px;
+  height: 116px;
+  transform: scale(var(--orb-scale, 1));
+  color: var(--pet-primary);
+}
+
+.break-guide-ring {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.break-guide-ring-track,
+.break-guide-ring-value {
+  fill: none;
+  stroke-width: 7;
+}
+
+.break-guide-ring-track {
+  stroke: color-mix(in srgb, var(--pet-primary) 18%, transparent);
+}
+
+.break-guide-ring-value {
+  stroke: var(--pet-primary);
+  stroke-linecap: round;
+  stroke-dasharray: 289.027;
+  transition: stroke-dashoffset 120ms linear;
+}
+
+.break-guide-horizon {
+  transform: rotate(90deg);
+  transform-origin: 60px 60px;
+  color: var(--text);
+  opacity: 0.78;
+}
+
+.break-guide-phase {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.break-guide-phase-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.break-guide-phase-count {
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+}
+
+.break-guide-cycle {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pet-accent);
+}
+
+.break-guide-copy {
+  margin: 0;
+  max-width: 28em;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.break-guide-progress-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.break-guide-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.break-guide-btn {
+  flex: 1;
+  height: 36px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--pet-bubble-border) 70%, transparent);
+  background: var(--btn-bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.break-guide-btn.is-primary {
+  border-color: color-mix(in srgb, var(--pet-primary) 55%, transparent);
+  background: color-mix(in srgb, var(--pet-primary) 86%, white);
+  color: #fff;
+}
+
+.break-guide-btn:hover {
+  filter: brightness(1.03);
+}
+
+.break-guide-btn:focus-visible {
+  outline: 2px solid var(--pet-accent);
+  outline-offset: 2px;
+}
+
+.break-guide-shell.is-reduced .break-guide-orb,
+.break-guide-shell.is-reduced .break-guide-ring-wrap {
+  transform: none;
+}
+
+.break-guide-shell.is-reduced .break-guide-ring-value {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .break-guide-orb,
+  .break-guide-ring-wrap {
+    transform: none !important;
+  }
+}

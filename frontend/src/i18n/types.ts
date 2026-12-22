@@ -10,6 +10,7 @@ export interface Messages {
   "app.title.settings": string;
   "app.title.note": string;
   "app.title.tasks": string;
+  "app.title.breakGuide": string;
   "app.subtitle": string;
 
   // Language names
@@ -205,6 +206,49 @@ export interface Messages {
   "settings.tags.removeTitle": string;
   "settings.tags.placeholder": string;
   "settings.tags.addBtn": string;
+
+  // SettingsPage: Break Guide
+  "settings.breakGuide.title": string;
+  "settings.breakGuide.statusOff": string;
+  "settings.breakGuide.statusCard": string;
+  "settings.breakGuide.statusMask": string;
+  "settings.breakGuide.previewBtn": string;
+  "settings.breakGuide.modeAria": string;
+  "settings.breakGuide.modeOff": string;
+  "settings.breakGuide.modeCard": string;
+  "settings.breakGuide.modeMask": string;
+  "settings.breakGuide.modeHintOff": string;
+  "settings.breakGuide.modeHintCard": string;
+  "settings.breakGuide.modeHintMask": string;
+  "settings.breakGuide.kindAria": string;
+  "settings.breakGuide.kindBreathing": string;
+  "settings.breakGuide.kindBreathingSub": string;
+  "settings.breakGuide.kindEyeRest": string;
+  "settings.breakGuide.kindEyeRestSub": string;
+
+  // BreakGuidePage
+  "breakGuide.badge.card": string;
+  "breakGuide.badge.mask": string;
+  "breakGuide.badge.preview": string;
+  "breakGuide.kind.breathing": string;
+  "breakGuide.kind.eyeRest": string;
+  "breakGuide.phase.inhale": string;
+  "breakGuide.phase.hold": string;
+  "breakGuide.phase.exhale": string;
+  "breakGuide.phase.lookAway": string;
+  "breakGuide.phase.done": string;
+  "breakGuide.cycle": string; // {current}, {total}
+  "breakGuide.copy.inhale": string;
+  "breakGuide.copy.hold": string;
+  "breakGuide.copy.exhale": string;
+  "breakGuide.copy.lookAway": string;
+  "breakGuide.copy.doneBreathing": string;
+  "breakGuide.copy.doneEyeRest": string;
+  "breakGuide.skip": string;
+  "breakGuide.snooze": string;
+  "breakGuide.closePreview": string;
+  "breakGuide.done": string;
+  "breakGuide.breakRemaining": string;
 
   // SettingsPage: Sound
   "settings.sound.title": string;

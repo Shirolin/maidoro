@@ -1,19 +1,21 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { GetBootstrap, onStateUpdate, onTimerTick } from "./bridge";
 import { I18nProvider, resolveLocale, translate } from "./i18n";
+import { BreakGuidePage } from "./pages/BreakGuidePage";
 import { NoteFlyoutPage } from "./pages/NoteFlyoutPage";
 import { PetPage } from "./pages/PetPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TaskFlyoutPage } from "./pages/TaskFlyoutPage";
 import type { AppStatePayload } from "./types";
 
-type RouteKind = "pet" | "settings" | "note" | "tasks";
+type RouteKind = "pet" | "settings" | "note" | "tasks" | "break-guide";
 
 function parseHashRoute(): RouteKind {
   const hash = window.location.hash || "#/pet";
   if (hash.startsWith("#/settings")) return "settings";
   if (hash.startsWith("#/note")) return "note";
   if (hash.startsWith("#/tasks")) return "tasks";
+  if (hash.startsWith("#/break-guide")) return "break-guide";
   return "pet";
 }
 
@@ -33,7 +35,8 @@ export const App: React.FC = () => {
   );
 
   useEffect(() => {
-    const isTransparentRoute = route === "pet" || route === "note" || route === "tasks";
+    const isTransparentRoute =
+      route === "pet" || route === "note" || route === "tasks" || route === "break-guide";
     document.documentElement.classList.toggle("route-pet", isTransparentRoute);
     document.body.classList.toggle("route-pet", isTransparentRoute);
     document.documentElement.lang = locale;
@@ -44,7 +47,9 @@ export const App: React.FC = () => {
           ? translate(locale, "app.title.note")
           : route === "tasks"
             ? translate(locale, "app.title.tasks")
-            : translate(locale, "app.title.pet");
+            : route === "break-guide"
+              ? translate(locale, "app.title.breakGuide")
+              : translate(locale, "app.title.pet");
   }, [route, locale]);
 
   useEffect(() => {
@@ -89,6 +94,8 @@ export const App: React.FC = () => {
         <NoteFlyoutPage state={state} />
       ) : route === "tasks" ? (
         <TaskFlyoutPage state={state} />
+      ) : route === "break-guide" ? (
+        <BreakGuidePage state={state} />
       ) : (
         <PetPage state={state} />
       )}
