@@ -378,6 +378,10 @@ export const ja: Messages = {
   "settings.autoHide.previewOn": "オン",
   "settings.autoHide.previewOff": "オフ",
 
+  "settings.focusAssist.name": "Windows 集中モード / サイレント",
+  "settings.focusAssist.unavailableDesc":
+    "Windows 10/11 は、管理者権限なしでサードパーティアプリが集中モード（Focus Assist / サイレント）を自動切り替えできる公式 API を公開していないため、このスイッチは利用できません。必要なときは Windows の設定から手動でサイレントをオンにしてください。",
+
   "settings.appearance.title": "外観とペット",
   "settings.appearance.languageName": "表示言語",
   "settings.appearance.languageDesc": "UI、トレイメニュー、通知、内蔵テーマのセリフ言語を切り替え",

@@ -393,6 +393,10 @@ export interface Messages {
   "settings.autoHide.previewOn": string;
   "settings.autoHide.previewOff": string;
 
+  // SettingsPage: Windows Focus Assist (honest unavailable fallback)
+  "settings.focusAssist.name": string;
+  "settings.focusAssist.unavailableDesc": string;
+
   // SettingsPage: Appearance & Pet
   "settings.appearance.title": string;
   "settings.appearance.languageName": string;
