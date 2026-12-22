@@ -13,6 +13,10 @@ import type {
   Settings,
   SettingsPatch,
   TagStat,
+  TaskInput,
+  TaskItem,
+  TaskPatch,
+  TaskQueue,
   ThemeManifest,
   ThemeSummary,
   TimerMode,
@@ -423,6 +427,38 @@ class MockBackend {
         },
         recent: mockRecords,
       },
+      tasks: {
+        activeTaskId: "task-1",
+        tasks: [
+          {
+            id: "task-1",
+            title: "写今日待办队列",
+            estimatedPomodoros: 3,
+            completedPomodoros: 1,
+            tag: "编码",
+            done: false,
+            createdAt: new Date().toISOString(),
+          },
+          {
+            id: "task-2",
+            title: "读一章文档",
+            estimatedPomodoros: 2,
+            completedPomodoros: 0,
+            tag: "阅读",
+            done: false,
+            createdAt: new Date().toISOString(),
+          },
+          {
+            id: "task-3",
+            title: "整理桌面",
+            estimatedPomodoros: 1,
+            completedPomodoros: 1,
+            done: true,
+            createdAt: new Date().toISOString(),
+            completedAt: new Date().toISOString(),
+          },
+        ],
+      },
       dialogue: {
         id: "init-1",
         trigger: "focusStart",
@@ -460,7 +496,63 @@ class MockBackend {
     return list[this.pokeIdx];
   }
 
-  private emit(dialogueTrigger?: string, soundName?: string): void {
+  private cloneTasks(): TaskQueue {
+    const q = this.state.tasks ?? { tasks: [] };
+    return {
+      activeTaskId: q.activeTaskId,
+      tasks: q.tasks.map((t) => ({ ...t })),
+    };
+  }
+
+  private ensureTasks(): TaskQueue {
+    if (!this.state.tasks) {
+      this.state.tasks = { tasks: [] };
+    }
+    if (!this.state.tasks.tasks) {
+      this.state.tasks.tasks = [];
+    }
+    return this.state.tasks;
+  }
+
+  private activeTask(): TaskItem | undefined {
+    const q = this.state.tasks;
+    if (!q?.activeTaskId) return undefined;
+    return q.tasks.find((t) => t.id === q.activeTaskId && !t.done);
+  }
+
+  private applyActiveTaskToRecord(rec: RecordItem, increment: boolean): void {
+    const task = this.activeTask();
+    if (!task) return;
+    if (increment) {
+      task.completedPomodoros += 1;
+    }
+    if (task.tag) {
+      rec.tag = task.tag;
+    }
+    const note = rec.note ?? "";
+    if (!note) {
+      rec.note = task.title;
+    } else if (note !== task.title) {
+      rec.note = `${task.title} · ${note}`.replace(/\s+/g, " ").trim().slice(0, 120);
+    }
+  }
+
+  private taskCompleteText(title: string): string {
+    const loc = resolveLocale(this.state.settings.language, this.state.effectiveLanguage);
+    switch (loc) {
+      case "zh-CN":
+      case "zh-TW":
+        return `太棒啦！完成了「${title}」✨`;
+      case "ja":
+        return `すごい！「${title}」を完了しました ✨`;
+      case "ko":
+        return `대단해요! "${title}" 완료했어요 ✨`;
+      default:
+        return `Awesome! Completed "${title}" ✨`;
+    }
+  }
+
+  private emit(dialogueTrigger?: string, soundName?: string, dialogueText?: string): void {
     const next: AppStatePayload = {
       ...this.state,
       timer: { ...this.state.timer },
@@ -474,11 +566,12 @@ class MockBackend {
         bond: this.state.stats.bond ? { ...this.state.stats.bond } : undefined,
         recent: [...this.state.stats.recent],
       },
+      tasks: this.cloneTasks(),
       dialogue: dialogueTrigger
         ? {
             id: this.nextId("dlg"),
             trigger: dialogueTrigger,
-            text: this.pickDialogue(dialogueTrigger),
+            text: dialogueText ?? this.pickDialogue(dialogueTrigger),
             timestamp: Date.now(),
           }
         : undefined,
@@ -581,6 +674,9 @@ class MockBackend {
       tag: finishedPhase === "focus" ? this.state.settings.activeTag || undefined : undefined,
       note: finishedPhase === "focus" ? this.state.settings.activeNote || undefined : undefined,
     };
+    if (finishedPhase === "focus") {
+      this.applyActiveTaskToRecord(rec, true);
+    }
     this.state.stats.recent.unshift(rec);
 
     let nextPhase: Phase = "focus";
@@ -631,7 +727,7 @@ class MockBackend {
   }
 
   async getBootstrap(): Promise<AppStatePayload> {
-    return { ...this.state };
+    return { ...this.state, tasks: this.cloneTasks() };
   }
 
   async timerStart(): Promise<void> {
@@ -678,7 +774,7 @@ class MockBackend {
     const t = this.state.timer;
     if (t.elapsedSeconds >= 60) {
       const now = new Date();
-      this.state.stats.recent.unshift({
+      const skipped: RecordItem = {
         id: this.nextId("rec"),
         startedAt: new Date(now.getTime() - t.elapsedSeconds * 1000).toISOString(),
         endedAt: now.toISOString(),
@@ -688,7 +784,12 @@ class MockBackend {
         completed: false,
         mode: t.mode,
         tag: t.phase === "focus" ? this.state.settings.activeTag || undefined : undefined,
-      });
+        note: t.phase === "focus" ? this.state.settings.activeNote || undefined : undefined,
+      };
+      if (t.phase === "focus") {
+        this.applyActiveTaskToRecord(skipped, false);
+      }
+      this.state.stats.recent.unshift(skipped);
     }
     const nextPhase: Phase = t.phase === "focus" ? "shortBreak" : "focus";
     t.phase = nextPhase;
@@ -1094,6 +1195,132 @@ class MockBackend {
     };
   }
 
+  async addTask(input: TaskInput): Promise<void> {
+    const title = input.title.replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!title) {
+      throw new Error("task title is empty");
+    }
+    const q = this.ensureTasks();
+    if (q.tasks.length >= 64) {
+      throw new Error("task queue is full");
+    }
+    const est = Math.min(20, Math.max(1, Math.round(input.estimatedPomodoros) || 1));
+    const tag = (input.tag ?? "").trim().slice(0, 20);
+    let id = this.nextId("task");
+    while (q.tasks.some((t) => t.id === id)) {
+      id = this.nextId("task");
+    }
+    q.tasks = [
+      ...q.tasks,
+      {
+        id,
+        title,
+        estimatedPomodoros: est,
+        completedPomodoros: 0,
+        tag: tag || undefined,
+        done: false,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    this.emit();
+  }
+
+  async updateTask(id: string, patch: TaskPatch): Promise<void> {
+    const q = this.ensureTasks();
+    const idx = q.tasks.findIndex((t) => t.id === id);
+    if (idx < 0) {
+      this.emit();
+      return;
+    }
+    const next = { ...q.tasks[idx] };
+    if (patch.title !== undefined) {
+      const title = patch.title.replace(/\s+/g, " ").trim().slice(0, 80);
+      if (!title) {
+        throw new Error("task title is empty");
+      }
+      next.title = title;
+    }
+    if (patch.estimatedPomodoros !== undefined) {
+      next.estimatedPomodoros = Math.min(20, Math.max(1, Math.round(patch.estimatedPomodoros) || 1));
+    }
+    if (patch.tag !== undefined) {
+      next.tag = patch.tag.trim().slice(0, 20) || undefined;
+    }
+    q.tasks = q.tasks.map((t, i) => (i === idx ? next : t));
+    this.emit();
+  }
+
+  async toggleTaskDone(id: string): Promise<void> {
+    const q = this.ensureTasks();
+    const idx = q.tasks.findIndex((t) => t.id === id);
+    if (idx < 0) {
+      this.emit();
+      return;
+    }
+    const next = { ...q.tasks[idx], done: !q.tasks[idx].done };
+    if (next.done) {
+      next.completedAt = new Date().toISOString();
+      if (q.activeTaskId === next.id) {
+        q.activeTaskId = undefined;
+      }
+    } else {
+      next.completedAt = undefined;
+    }
+    q.tasks = q.tasks.map((t, i) => (i === idx ? next : t));
+    if (next.done) {
+      this.emit("taskComplete", undefined, this.taskCompleteText(next.title));
+      return;
+    }
+    this.emit();
+  }
+
+  async deleteTask(id: string): Promise<void> {
+    const q = this.ensureTasks();
+    q.tasks = q.tasks.filter((t) => t.id !== id);
+    if (q.activeTaskId === id) {
+      q.activeTaskId = undefined;
+    }
+    this.emit();
+  }
+
+  async reorderTasks(ids: string[]): Promise<void> {
+    const q = this.ensureTasks();
+    const byId = new Map(q.tasks.map((t) => [t.id, t]));
+    const seen = new Set<string>();
+    const ordered: TaskItem[] = [];
+    for (const id of ids) {
+      const task = byId.get(id);
+      if (!task || seen.has(id)) continue;
+      seen.add(id);
+      ordered.push(task);
+    }
+    for (const task of q.tasks) {
+      if (!seen.has(task.id)) ordered.push(task);
+    }
+    q.tasks = ordered;
+    this.emit();
+  }
+
+  async clearCompletedTasks(): Promise<void> {
+    const q = this.ensureTasks();
+    q.tasks = q.tasks.filter((t) => !t.done);
+    this.emit();
+  }
+
+  async selectActiveTask(id: string): Promise<void> {
+    const q = this.ensureTasks();
+    if (!id) {
+      q.activeTaskId = undefined;
+      this.emit();
+      return;
+    }
+    const found = q.tasks.find((t) => t.id === id && !t.done);
+    if (found) {
+      q.activeTaskId = found.id;
+    }
+    this.emit();
+  }
+
   async resetPetPosition(): Promise<void> {
     this.state.windowState.x = 100;
     this.state.windowState.y = 100;
@@ -1194,6 +1421,42 @@ export function OpenNoteFlyout(anchor: InputRect): Promise<void> {
 
 export function CloseNoteFlyout(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("CloseNoteFlyout") : Promise.resolve();
+}
+
+export function OpenTaskFlyout(anchor: InputRect): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("OpenTaskFlyout", anchor) : Promise.resolve();
+}
+
+export function CloseTaskFlyout(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("CloseTaskFlyout") : Promise.resolve();
+}
+
+export function AddTask(input: TaskInput): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("AddTask", input) : mockBackend.addTask(input);
+}
+
+export function UpdateTask(id: string, patch: TaskPatch): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("UpdateTask", id, patch) : mockBackend.updateTask(id, patch);
+}
+
+export function ToggleTaskDone(id: string): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("ToggleTaskDone", id) : mockBackend.toggleTaskDone(id);
+}
+
+export function DeleteTask(id: string): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("DeleteTask", id) : mockBackend.deleteTask(id);
+}
+
+export function ReorderTasks(ids: string[]): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("ReorderTasks", ids) : mockBackend.reorderTasks(ids);
+}
+
+export function ClearCompletedTasks(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("ClearCompletedTasks") : mockBackend.clearCompletedTasks();
+}
+
+export function SelectActiveTask(id: string): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("SelectActiveTask", id) : mockBackend.selectActiveTask(id);
 }
 
 export function SettingsMinimize(): Promise<void> {
@@ -1394,6 +1657,15 @@ export const bridge = {
   OpenSettings,
   OpenNoteFlyout,
   CloseNoteFlyout,
+  OpenTaskFlyout,
+  CloseTaskFlyout,
+  AddTask,
+  UpdateTask,
+  ToggleTaskDone,
+  DeleteTask,
+  ReorderTasks,
+  ClearCompletedTasks,
+  SelectActiveTask,
   SettingsMinimize,
   SettingsToggleMaximize,
   SettingsClose,

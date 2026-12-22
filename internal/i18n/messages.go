@@ -62,6 +62,7 @@ var catalog = map[string]map[string]string{
 		"dialogue.goalReached":         "Daily %d-minute focus goal reached! You did amazing today!",
 		"dialogue.distracted.fallback": "Caught you! Did you get a little distracted?",
 		"dialogue.poke.fallback":       "Hey—eyes back on your work, please!",
+		"dialogue.taskComplete":        "Awesome! Completed \"%s\" ✨",
 
 		// Bond titles
 		"bond.title.1": "First Meeting",
@@ -172,6 +173,7 @@ var catalog = map[string]map[string]string{
 		"dialogue.goalReached":         "今日 %d 分钟专注目标达成啦，今天超棒！",
 		"dialogue.distracted.fallback": "抓到啦，是不是偷偷分心了？",
 		"dialogue.poke.fallback":       "欸？！专心啦。",
+		"dialogue.taskComplete":        "太棒啦！完成了「%s」✨",
 
 		"bond.title.1": "初次见面",
 		"bond.title.2": "默契搭档",
@@ -277,6 +279,7 @@ var catalog = map[string]map[string]string{
 		"dialogue.goalReached":         "今日 %d 分鐘專注目標達成啦，今天超棒！",
 		"dialogue.distracted.fallback": "抓到啦，是不是偷偷分心了？",
 		"dialogue.poke.fallback":       "欸？！快專心啦。",
+		"dialogue.taskComplete":        "太棒啦！完成了「%s」✨",
 
 		"bond.title.1": "初次見面",
 		"bond.title.2": "默契搭檔",
@@ -382,6 +385,7 @@ var catalog = map[string]map[string]string{
 		"dialogue.goalReached":         "本日の集中目標 %d 分を達成しました！とても素晴らしいです！",
 		"dialogue.distracted.fallback": "見つけちゃいましたよ？ もしかして少し気が散っていますか？",
 		"dialogue.poke.fallback":       "えっ？！集中してくださいね。",
+		"dialogue.taskComplete":        "すごい！「%s」を完了しました ✨",
 
 		"bond.title.1": "はじめまして",
 		"bond.title.2": "息ぴったり",
@@ -487,6 +491,7 @@ var catalog = map[string]map[string]string{
 		"dialogue.goalReached":         "오늘의 %d분 집중 목표를 달성했어요! 정말 멋져요!",
 		"dialogue.distracted.fallback": "딱 걸렸어요! 혹시 잠깐 딴짓하셨나요?",
 		"dialogue.poke.fallback":       "앗?! 집중해 주세요.",
+		"dialogue.taskComplete":        "대단해요! \"%s\" 완료했어요 ✨",
 
 		"bond.title.1": "첫 만남",
 		"bond.title.2": "찰떡 파트너",

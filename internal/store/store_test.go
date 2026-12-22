@@ -762,3 +762,231 @@ func TestStoreCacheInvalidationIsolationAndEquivalence(t *testing.T) {
 		t.Fatalf("expected bond rounds %d after delete, got %d err=%v", prevRounds-1, bondAfterDel.TotalRounds, err)
 	}
 }
+
+func assertNoTempFiles(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".maidoro-tmp-") {
+			t.Fatalf("leftover temp file found: %s", e.Name())
+		}
+	}
+}
+
+func TestTasksPersistenceCRUDAndReorder(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	q, err := st.LoadTasks()
+	if err != nil {
+		t.Fatalf("LoadTasks missing: %v", err)
+	}
+	if q.Tasks == nil || len(q.Tasks) != 0 || q.ActiveTaskID != "" {
+		t.Fatalf("unexpected default tasks: %+v", q)
+	}
+
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	longTitle := strings.Repeat("番茄", 50) // 100 runes
+	first, q, err := st.AddTask(TaskInput{
+		Title:              "  写今日队列\n  ",
+		EstimatedPomodoros: 0,
+		Tag:                " 编码 ",
+	}, now)
+	if err != nil {
+		t.Fatalf("AddTask first: %v", err)
+	}
+	if first.Title != "写今日队列" || first.EstimatedPomodoros != 1 || first.Tag != "编码" || first.ID == "" {
+		t.Fatalf("unexpected first task: %+v", first)
+	}
+	if len(q.Tasks) != 1 {
+		t.Fatalf("expected 1 task, got %d", len(q.Tasks))
+	}
+
+	second, _, err := st.AddTask(TaskInput{Title: longTitle, EstimatedPomodoros: 99, Tag: "阅读"}, now.Add(time.Second))
+	if err != nil {
+		t.Fatalf("AddTask second: %v", err)
+	}
+	if n := len([]rune(second.Title)); n != maxTaskTitleLength {
+		t.Fatalf("expected title clamped to %d runes, got %d", maxTaskTitleLength, n)
+	}
+	if second.EstimatedPomodoros != 20 {
+		t.Fatalf("expected est clamped to 20, got %d", second.EstimatedPomodoros)
+	}
+
+	third, _, err := st.AddTask(TaskInput{Title: "整理桌面", EstimatedPomodoros: 2}, now.Add(2*time.Second))
+	if err != nil {
+		t.Fatalf("AddTask third: %v", err)
+	}
+
+	if _, _, err := st.AddTask(TaskInput{Title: "   \n\t  "}, now); err == nil {
+		t.Fatal("expected empty title error")
+	}
+
+	q, err = st.SelectActiveTask(first.ID)
+	if err != nil || q.ActiveTaskID != first.ID {
+		t.Fatalf("SelectActiveTask: id=%q err=%v", q.ActiveTaskID, err)
+	}
+	q, err = st.SelectActiveTask("missing")
+	if err != nil || q.ActiveTaskID != first.ID {
+		t.Fatalf("invalid select should keep active, got %q err=%v", q.ActiveTaskID, err)
+	}
+
+	done, found, becameDone, q, err := st.ToggleTaskDone(first.ID, now.Add(time.Minute))
+	if err != nil || !found || !becameDone || !done.Done || done.CompletedAt == nil {
+		t.Fatalf("ToggleTaskDone: %+v found=%v became=%v err=%v", done, found, becameDone, err)
+	}
+	if q.ActiveTaskID != "" {
+		t.Fatalf("expected active cleared after done, got %q", q.ActiveTaskID)
+	}
+
+	q, err = st.ReorderTasks([]string{third.ID, "unknown", second.ID})
+	if err != nil {
+		t.Fatalf("ReorderTasks: %v", err)
+	}
+	if len(q.Tasks) != 3 || q.Tasks[0].ID != third.ID || q.Tasks[1].ID != second.ID || q.Tasks[2].ID != first.ID {
+		t.Fatalf("unexpected reorder: %+v", q.Tasks)
+	}
+
+	removed, q, err := st.ClearCompletedTasks()
+	if err != nil || removed != 1 || len(q.Tasks) != 2 {
+		t.Fatalf("ClearCompletedTasks: removed=%d len=%d err=%v", removed, len(q.Tasks), err)
+	}
+
+	deleted, q, err := st.DeleteTask(second.ID)
+	if err != nil || !deleted || len(q.Tasks) != 1 || q.Tasks[0].ID != third.ID {
+		t.Fatalf("DeleteTask: deleted=%v q=%+v err=%v", deleted, q, err)
+	}
+
+	q, err = st.SelectActiveTask(third.ID)
+	if err != nil || q.ActiveTaskID != third.ID {
+		t.Fatalf("reselect active: %+v err=%v", q, err)
+	}
+	inc, q, err := st.IncrementActiveTaskPomodoro()
+	if err != nil || inc == nil || inc.CompletedPomodoros != 1 || q.Tasks[0].CompletedPomodoros != 1 {
+		t.Fatalf("IncrementActiveTaskPomodoro: %+v q=%+v err=%v", inc, q, err)
+	}
+
+	assertNoTempFiles(t, dir)
+
+	st2, err := New(dir)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	reloaded, err := st2.LoadTasks()
+	if err != nil || len(reloaded.Tasks) != 1 || reloaded.Tasks[0].Title != "整理桌面" || reloaded.ActiveTaskID != third.ID {
+		t.Fatalf("unexpected reloaded tasks: %+v err=%v", reloaded, err)
+	}
+}
+
+func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	now := time.Date(2026, 12, 22, 11, 0, 0, 0, time.UTC)
+	alpha, _, err := st.AddTask(TaskInput{Title: "备份任务 A", EstimatedPomodoros: 3, Tag: "编码"}, now)
+	if err != nil {
+		t.Fatalf("AddTask A: %v", err)
+	}
+	_, _, err = st.AddTask(TaskInput{Title: "备份任务 B", EstimatedPomodoros: 1}, now.Add(time.Second))
+	if err != nil {
+		t.Fatalf("AddTask B: %v", err)
+	}
+	if _, err := st.SelectActiveTask(alpha.ID); err != nil {
+		t.Fatalf("SelectActiveTask: %v", err)
+	}
+
+	backupPath := filepath.Join(t.TempDir(), "maidoro-backup.json")
+	if _, err := st.ExportBackupToFile(backupPath); err != nil {
+		t.Fatalf("ExportBackupToFile: %v", err)
+	}
+	raw, err := os.ReadFile(backupPath)
+	if err != nil {
+		t.Fatalf("read backup: %v", err)
+	}
+	if !bytes.Contains(raw, []byte(`"tasks"`)) || !bytes.Contains(raw, []byte("备份任务 A")) {
+		t.Fatalf("export missing tasks: %s", raw)
+	}
+
+	stMerge, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New merge: %v", err)
+	}
+	local, _, err := stMerge.AddTask(TaskInput{Title: "本地已有"}, now.Add(3*time.Hour))
+	if err != nil {
+		t.Fatalf("local AddTask: %v", err)
+	}
+	if _, err := stMerge.SelectActiveTask(local.ID); err != nil {
+		t.Fatalf("local SelectActiveTask: %v", err)
+	}
+	merged, err := stMerge.RestoreBackupFromFile(backupPath, "merge")
+	if err != nil {
+		t.Fatalf("merge restore: %v", err)
+	}
+	if merged.TaskCount != 3 {
+		t.Fatalf("expected 3 merged tasks, got %d (%+v)", merged.TaskCount, merged.Tasks)
+	}
+	if merged.Tasks.ActiveTaskID != local.ID {
+		t.Fatalf("merge should keep existing active, got %q want %q", merged.Tasks.ActiveTaskID, local.ID)
+	}
+
+	stReplace, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New replace: %v", err)
+	}
+	if _, _, err := stReplace.AddTask(TaskInput{Title: "将被覆盖"}, now); err != nil {
+		t.Fatalf("replace seed: %v", err)
+	}
+	replaced, err := stReplace.RestoreBackupFromFile(backupPath, "replace")
+	if err != nil {
+		t.Fatalf("replace restore: %v", err)
+	}
+	if replaced.TaskCount != 2 || replaced.Tasks.ActiveTaskID != alpha.ID {
+		t.Fatalf("unexpected replace summary: %+v", replaced)
+	}
+
+	legacyPath := filepath.Join(t.TempDir(), "legacy-backup.json")
+	legacy := BackupData{
+		Format:      BackupFormat,
+		Version:     BackupVersion,
+		ExportedAt:  now,
+		Settings:    DefaultSettings(),
+		WindowState: DefaultWindowState(),
+		Records:     []Record{},
+	}
+	if err := writeJSONAtomic(legacyPath, legacy); err != nil {
+		t.Fatalf("write legacy: %v", err)
+	}
+
+	for _, mode := range []string{"merge", "replace"} {
+		stLegacy, err := New(t.TempDir())
+		if err != nil {
+			t.Fatalf("New legacy %s: %v", mode, err)
+		}
+		kept, _, err := stLegacy.AddTask(TaskInput{Title: "请勿抹掉"}, now)
+		if err != nil {
+			t.Fatalf("legacy seed: %v", err)
+		}
+		if _, err := stLegacy.SelectActiveTask(kept.ID); err != nil {
+			t.Fatalf("legacy select: %v", err)
+		}
+		res, err := stLegacy.RestoreBackupFromFile(legacyPath, mode)
+		if err != nil {
+			t.Fatalf("legacy restore %s: %v", mode, err)
+		}
+		if res.TaskCount != 1 || len(res.Tasks.Tasks) != 1 || res.Tasks.Tasks[0].Title != "请勿抹掉" {
+			t.Fatalf("legacy %s wiped tasks: %+v", mode, res.Tasks)
+		}
+		reloaded, err := stLegacy.LoadTasks()
+		if err != nil || len(reloaded.Tasks) != 1 || reloaded.Tasks[0].ID != kept.ID {
+			t.Fatalf("legacy %s persisted wipe: %+v err=%v", mode, reloaded, err)
+		}
+	}
+}

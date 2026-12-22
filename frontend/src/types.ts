@@ -324,6 +324,34 @@ export interface ImportThemeResult {
   canceled?: boolean;
 }
 
+export interface TaskItem {
+  id: string;
+  title: string;
+  estimatedPomodoros: number;
+  completedPomodoros: number;
+  tag?: string;
+  done: boolean;
+  createdAt: string;
+  completedAt?: string;
+}
+
+export interface TaskQueue {
+  activeTaskId?: string;
+  tasks: TaskItem[];
+}
+
+export interface TaskInput {
+  title: string;
+  estimatedPomodoros: number;
+  tag?: string;
+}
+
+export interface TaskPatch {
+  title?: string;
+  estimatedPomodoros?: number;
+  tag?: string;
+}
+
 export interface AppStatePayload {
   timer: TimerState;
   settings: Settings;
@@ -338,6 +366,7 @@ export interface AppStatePayload {
   effectiveLanguage?: string;
   guardSnoozed?: boolean;
   petVisible?: boolean;
+  tasks?: TaskQueue;
 }
 
 export interface MyGoRuntime {
