@@ -27,6 +27,11 @@ import type {
   TimerState,
   WeeklyNoteItem,
   WeeklyReport,
+  FocusRhythm,
+  FocusRhythmRange,
+  HourBucket,
+  TimeSlotBucket,
+  WeekdayBucket,
 } from "./types";
 import { clamp } from "./utils/format";
 import { formatBondTitle, resolveLocale, translate } from "./i18n";
@@ -307,6 +312,289 @@ function computeMockTagStats(records: RecordItem[]): TagStat[] {
     map.set(tag, cur);
   }
   return Array.from(map.values()).sort((a, b) => b.focusSeconds - a.focusSeconds);
+}
+
+const MOCK_RHYTHM_SLOTS: Array<{ key: string; startHour: number; endHour: number }> = [
+  { key: "earlyMorning", startHour: 5, endHour: 9 },
+  { key: "morning", startHour: 9, endHour: 12 },
+  { key: "afternoon", startHour: 12, endHour: 17 },
+  { key: "evening", startHour: 17, endHour: 20 },
+  { key: "night", startHour: 20, endHour: 23 },
+  { key: "lateNight", startHour: 23, endHour: 5 },
+];
+
+const MOCK_RHYTHM_WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+function normalizeMockRhythmRange(range?: string): FocusRhythmRange {
+  if (range === "90d" || range === "all") return range;
+  return "30d";
+}
+
+function mockHourToSlot(hour: number): number {
+  if (hour >= 5 && hour < 9) return 0;
+  if (hour >= 9 && hour < 12) return 1;
+  if (hour >= 12 && hour < 17) return 2;
+  if (hour >= 17 && hour < 20) return 3;
+  if (hour >= 20 && hour < 23) return 4;
+  return 5;
+}
+
+function mockRecordStart(r: RecordItem): Date | null {
+  const started = r.startedAt ? new Date(r.startedAt) : null;
+  if (started && !Number.isNaN(started.getTime())) return started;
+  const ended = r.endedAt ? new Date(r.endedAt) : null;
+  if (ended && !Number.isNaN(ended.getTime())) {
+    return new Date(ended.getTime() - Math.max(0, r.actualSeconds) * 1000);
+  }
+  return null;
+}
+
+function mockLocalMidnight(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+function mockCountWeekdays(start: Date, end: Date): number[] {
+  const counts = [0, 0, 0, 0, 0, 0, 0];
+  const cur = mockLocalMidnight(start);
+  const last = mockLocalMidnight(end);
+  while (cur.getTime() <= last.getTime()) {
+    counts[cur.getDay()] += 1;
+    cur.setDate(cur.getDate() + 1);
+  }
+  return counts;
+}
+
+function mockDayKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function createMockRhythmHistory(now: Date): RecordItem[] {
+  const recs: RecordItem[] = [];
+  const tags = ["编码", "工作", "阅读", "", "学习"];
+  const weekdayHours = [
+    [21, 22],
+    [9, 10, 14, 21],
+    [10, 11, 15, 20],
+    [9, 14, 16, 21],
+    [10, 15, 20],
+    [9, 11, 16],
+    [11, 16, 22],
+  ];
+  for (let ago = 1; ago <= 90; ago++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago);
+    if (ago % 11 === 0) continue;
+    const hours = weekdayHours[d.getDay()] ?? [10];
+    hours.forEach((h, idx) => {
+      if (ago > 30 && idx > 1 && ago % 2 === 0) return;
+      const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, 8);
+      const mins = 20 + ((ago + h) % 16);
+      const sec = mins * 60;
+      const tag = tags[(ago + h) % tags.length];
+      recs.push({
+        id: `rhythm-hist-${ago}-${h}`,
+        startedAt: start.toISOString(),
+        endedAt: new Date(start.getTime() + sec * 1000).toISOString(),
+        phase: "focus",
+        plannedSeconds: 1500,
+        actualSeconds: sec,
+        completed: mins >= 15,
+        mode: "countdown",
+        tag: tag || undefined,
+      });
+    });
+  }
+  return recs;
+}
+
+function buildMockFocusRhythm(
+  records: RecordItem[],
+  now: Date,
+  rangeKey: FocusRhythmRange,
+  tagFilter: string,
+): FocusRhythm {
+  const today = mockLocalMidnight(now);
+  const todayEnd = new Date(today);
+  todayEnd.setDate(todayEnd.getDate() + 1);
+  const windowDays = rangeKey === "90d" ? 90 : rangeKey === "30d" ? 30 : 0;
+  const windowStart = new Date(today);
+  if (windowDays > 0) windowStart.setDate(windowStart.getDate() - (windowDays - 1));
+
+  const hours: HourBucket[] = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    focusSeconds: 0,
+    sessions: 0,
+    completedRounds: 0,
+  }));
+  const timeSlots: TimeSlotBucket[] = MOCK_RHYTHM_SLOTS.map((s) => ({
+    key: s.key,
+    startHour: s.startHour,
+    endHour: s.endHour,
+    focusSeconds: 0,
+    sessions: 0,
+    completedRounds: 0,
+    sharePct: 0,
+  }));
+  const wdFocus = Array(7).fill(0);
+  const wdSessions = Array(7).fill(0);
+  const wdRounds = Array(7).fill(0);
+  const wdActive = Array.from({ length: 7 }, () => new Set<string>());
+  const allActive = new Set<string>();
+  const tagMap = new Map<string, TagStat>();
+
+  let minDay: Date | null = null;
+  let maxDay: Date | null = null;
+  let totalFocusSec = 0;
+  let totalSessions = 0;
+  let completedRounds = 0;
+
+  const inWindow = (start: Date) => {
+    if (rangeKey === "all") return true;
+    const t = start.getTime();
+    return t >= windowStart.getTime() && t < todayEnd.getTime();
+  };
+
+  for (const rec of records) {
+    if (rec.phase !== "focus" || rec.actualSeconds <= 0) continue;
+    const start = mockRecordStart(rec);
+    if (!start) continue;
+    if (!inWindow(start)) continue;
+
+    const tag = (rec.tag || "").trim();
+    const tagEntry = tagMap.get(tag) ?? { tag, completedRounds: 0, focusSeconds: 0 };
+    tagEntry.focusSeconds += rec.actualSeconds;
+    if (rec.completed) tagEntry.completedRounds += 1;
+    tagMap.set(tag, tagEntry);
+
+    const matches =
+      tagFilter === ""
+        ? true
+        : tagFilter === "__untagged__"
+          ? tag === ""
+          : tag === tagFilter;
+    if (!matches) continue;
+
+    const hour = start.getHours();
+    const wd = start.getDay();
+    const day = mockLocalMidnight(start);
+    const dayKey = mockDayKey(day);
+
+    hours[hour].focusSeconds += rec.actualSeconds;
+    hours[hour].sessions += 1;
+    if (rec.completed) hours[hour].completedRounds += 1;
+
+    const si = mockHourToSlot(hour);
+    timeSlots[si].focusSeconds += rec.actualSeconds;
+    timeSlots[si].sessions += 1;
+    if (rec.completed) timeSlots[si].completedRounds += 1;
+
+    wdFocus[wd] += rec.actualSeconds;
+    wdSessions[wd] += 1;
+    if (rec.completed) wdRounds[wd] += 1;
+    wdActive[wd].add(dayKey);
+    allActive.add(dayKey);
+
+    totalFocusSec += rec.actualSeconds;
+    totalSessions += 1;
+    if (rec.completed) completedRounds += 1;
+
+    if (!minDay || day.getTime() < minDay.getTime()) minDay = day;
+    if (!maxDay || day.getTime() > maxDay.getTime()) maxDay = day;
+  }
+
+  let weekdayTotals = [0, 0, 0, 0, 0, 0, 0];
+  if (windowDays > 0) {
+    weekdayTotals = mockCountWeekdays(windowStart, today);
+  } else if (minDay) {
+    const spanEnd = maxDay && maxDay.getTime() > today.getTime() ? maxDay : today;
+    weekdayTotals = mockCountWeekdays(minDay, spanEnd);
+  }
+
+  if (totalFocusSec > 0) {
+    for (const slot of timeSlots) {
+      slot.sharePct = Math.floor((slot.focusSeconds * 100) / totalFocusSec);
+    }
+  }
+
+  const weekdays: WeekdayBucket[] = MOCK_RHYTHM_WEEKDAY_ORDER.map((weekday) => {
+    const totalDays = weekdayTotals[weekday] ?? 0;
+    return {
+      weekday,
+      focusSeconds: wdFocus[weekday],
+      avgFocusSeconds: totalDays > 0 ? Math.floor(wdFocus[weekday] / totalDays) : 0,
+      activeDays: wdActive[weekday].size,
+      totalDays,
+      sessions: wdSessions[weekday],
+      completedRounds: wdRounds[weekday],
+    };
+  });
+
+  const tags = Array.from(tagMap.values()).sort((a, b) => {
+    if (a.focusSeconds !== b.focusSeconds) return b.focusSeconds - a.focusSeconds;
+    if (a.completedRounds !== b.completedRounds) return b.completedRounds - a.completedRounds;
+    if (a.tag === "") return 1;
+    if (b.tag === "") return -1;
+    return a.tag.localeCompare(b.tag);
+  });
+
+  const out: FocusRhythm = {
+    range: rangeKey,
+    tag: tagFilter,
+    totalFocusSec,
+    totalSessions,
+    completedRounds,
+    activeDays: allActive.size,
+    peakHour: -1,
+    peakHourFocusSec: 0,
+    peakSlot: "",
+    peakSlotFocusSec: 0,
+    peakSlotSharePct: 0,
+    peakWeekday: -1,
+    peakWeekdayFocusSec: 0,
+    hours,
+    timeSlots,
+    weekdays,
+    tags,
+  };
+
+  if (totalFocusSec <= 0) return out;
+
+  let peakHour = 0;
+  for (let h = 1; h < 24; h++) {
+    const cur = hours[h];
+    const best = hours[peakHour];
+    if (cur.focusSeconds > best.focusSeconds || (cur.focusSeconds === best.focusSeconds && cur.sessions > best.sessions)) {
+      peakHour = h;
+    }
+  }
+  out.peakHour = peakHour;
+  out.peakHourFocusSec = hours[peakHour].focusSeconds;
+
+  let peakSlot = 0;
+  for (let i = 1; i < timeSlots.length; i++) {
+    const cur = timeSlots[i];
+    const best = timeSlots[peakSlot];
+    if (cur.focusSeconds > best.focusSeconds || (cur.focusSeconds === best.focusSeconds && cur.sessions > best.sessions)) {
+      peakSlot = i;
+    }
+  }
+  out.peakSlot = timeSlots[peakSlot].key;
+  out.peakSlotFocusSec = timeSlots[peakSlot].focusSeconds;
+  out.peakSlotSharePct = timeSlots[peakSlot].sharePct;
+
+  let peakWd = 0;
+  for (let i = 1; i < weekdays.length; i++) {
+    const cur = weekdays[i];
+    const best = weekdays[peakWd];
+    if (
+      cur.focusSeconds > best.focusSeconds ||
+      (cur.focusSeconds === best.focusSeconds && cur.avgFocusSeconds > best.avgFocusSeconds)
+    ) {
+      peakWd = i;
+    }
+  }
+  out.peakWeekday = weekdays[peakWd].weekday;
+  out.peakWeekdayFocusSec = weekdays[peakWd].focusSeconds;
+  return out;
 }
 
 const MOCK_DIALOGUES: Record<string, string[]> = {
@@ -1443,6 +1731,14 @@ class MockBackend {
     };
   }
 
+  async getFocusRhythm(range?: FocusRhythmRange, tag?: string): Promise<FocusRhythm> {
+    const rangeKey = normalizeMockRhythmRange(range);
+    const tagFilter = tag === "__untagged__" ? "__untagged__" : (tag ?? "").trim();
+    const history = createMockRhythmHistory(new Date());
+    const recs = [...history, ...this.state.stats.recent];
+    return buildMockFocusRhythm(recs, new Date(), rangeKey, tagFilter);
+  }
+
   async addTask(input: TaskInput): Promise<void> {
     const title = input.title.replace(/\s+/g, " ").trim().slice(0, 80);
     if (!title) {
@@ -1800,6 +2096,12 @@ export function GetWeeklyReport(weekOffset = 0): Promise<WeeklyReport> {
   return isMyGoRuntime() ? invoke<WeeklyReport>("GetWeeklyReport", weekOffset) : mockBackend.getWeeklyReport(weekOffset);
 }
 
+export function GetFocusRhythm(range: FocusRhythmRange = "30d", tag = ""): Promise<FocusRhythm> {
+  return isMyGoRuntime()
+    ? invoke<FocusRhythm>("GetFocusRhythm", range, tag)
+    : mockBackend.getFocusRhythm(range, tag);
+}
+
 export function ShowContextMenu(x: number, y: number): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("ShowContextMenu", x, y) : mockBackend.showContextMenu(x, y);
 }
@@ -1968,6 +2270,7 @@ export const bridge = {
   ExportBackupJSON,
   ImportBackupJSON,
   GetWeeklyReport,
+  GetFocusRhythm,
   ShowContextMenu,
   Quit,
   MotionDebugCommand,

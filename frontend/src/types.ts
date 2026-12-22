@@ -292,6 +292,55 @@ export interface WeeklyReport {
   notes: WeeklyNoteItem[];
 }
 
+export type FocusRhythmRange = "30d" | "90d" | "all";
+
+export interface HourBucket {
+  hour: number;
+  focusSeconds: number;
+  sessions: number;
+  completedRounds: number;
+}
+
+export interface TimeSlotBucket {
+  key: string;
+  startHour: number;
+  endHour: number;
+  focusSeconds: number;
+  sessions: number;
+  completedRounds: number;
+  sharePct: number;
+}
+
+export interface WeekdayBucket {
+  weekday: number;
+  focusSeconds: number;
+  avgFocusSeconds: number;
+  activeDays: number;
+  totalDays: number;
+  sessions: number;
+  completedRounds: number;
+}
+
+export interface FocusRhythm {
+  range: FocusRhythmRange | string;
+  tag: string;
+  totalFocusSec: number;
+  totalSessions: number;
+  completedRounds: number;
+  activeDays: number;
+  peakHour: number;
+  peakHourFocusSec: number;
+  peakSlot: string;
+  peakSlotFocusSec: number;
+  peakSlotSharePct: number;
+  peakWeekday: number;
+  peakWeekdayFocusSec: number;
+  hours: HourBucket[];
+  timeSlots: TimeSlotBucket[];
+  weekdays: WeekdayBucket[];
+  tags: TagStat[];
+}
+
 export interface Achievement {
   id: string;
   unlocked: boolean;

@@ -471,6 +471,7 @@ type Store struct {
 	statsCache  cachedSlot[StatsSummary]
 	bondCache   cachedSlot[BondSummary]
 	weeklyCache cachedSlot[WeeklyReport]
+	rhythmCache cachedRhythmSlot
 }
 
 func cloneSettings(cfg Settings) Settings {
@@ -681,6 +682,7 @@ func (s *Store) saveRecordsLocked(records []Record) error {
 	s.statsCache.valid = false
 	s.bondCache.valid = false
 	s.weeklyCache.valid = false
+	s.rhythmCache.valid = false
 	return nil
 }
 
