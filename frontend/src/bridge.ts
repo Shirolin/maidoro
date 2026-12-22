@@ -8,6 +8,7 @@ import type {
   BreakGuideSettings,
   DailyStat,
   ExportCSVResult,
+  FocusProfile,
   ImportThemeResult,
   InputRect,
   ManualRecordInput,
@@ -615,6 +616,101 @@ const DEFAULT_MOCK_BREAK_GUIDE: BreakGuideSettings = {
   kind: "breathing",
 };
 
+const MAX_FOCUS_PROFILES = 16;
+const AMBIENT_TRACK_IDS = ["rain", "fireplace", "wind", "cafe", "pink"] as const;
+
+function emptyAmbientTracks(): FocusProfile["ambient"]["tracks"] {
+  return { rain: 0, fireplace: 0, wind: 0, cafe: 0, pink: 0 };
+}
+
+function cloneProfileTracks(
+  src?: Partial<Record<string, number>> | null,
+): FocusProfile["ambient"]["tracks"] {
+  const tracks = emptyAmbientTracks();
+  for (const id of AMBIENT_TRACK_IDS) {
+    const v = src?.[id];
+    tracks[id] = typeof v === "number" && Number.isFinite(v) ? clamp(v, 0, 1) : 0;
+  }
+  return tracks;
+}
+
+export const DEFAULT_FOCUS_PROFILES: FocusProfile[] = [
+  {
+    id: "builtin-coding",
+    name: "深度编码",
+    timerMode: "countdown",
+    focusMinutes: 50,
+    shortBreakMinutes: 10,
+    longBreakMinutes: 20,
+    roundsBeforeLongBreak: 4,
+    tag: "编码",
+    ambient: {
+      enabled: true,
+      tracks: { rain: 0.65, fireplace: 0, wind: 0, cafe: 0, pink: 0 },
+      tickingEnabled: false,
+    },
+    focusGuardEnabled: true,
+  },
+  {
+    id: "builtin-reading",
+    name: "静心阅读",
+    timerMode: "countdown",
+    focusMinutes: 25,
+    shortBreakMinutes: 5,
+    longBreakMinutes: 15,
+    roundsBeforeLongBreak: 4,
+    tag: "阅读",
+    ambient: {
+      enabled: true,
+      tracks: { rain: 0, fireplace: 0.6, wind: 0, cafe: 0, pink: 0 },
+      tickingEnabled: false,
+    },
+    focusGuardEnabled: false,
+  },
+  {
+    id: "builtin-flow",
+    name: "心流冲刺",
+    timerMode: "stopwatch",
+    focusMinutes: 25,
+    shortBreakMinutes: 5,
+    longBreakMinutes: 15,
+    roundsBeforeLongBreak: 4,
+    tag: "工作",
+    ambient: {
+      enabled: true,
+      tracks: { rain: 0, fireplace: 0, wind: 0, cafe: 0.55, pink: 0 },
+      tickingEnabled: false,
+    },
+    focusGuardEnabled: true,
+  },
+];
+
+function normalizeMockProfile(input: FocusProfile): FocusProfile {
+  const name = (input.name ?? "").trim().slice(0, 32);
+  const id = (input.id ?? "").trim().slice(0, 48);
+  const tag = (input.tag ?? "").trim().slice(0, 20);
+  const clampMin = (v: number, defVal: number, maxVal: number) => {
+    if (!Number.isFinite(v) || v <= 0) return defVal;
+    return Math.min(Math.round(v), maxVal);
+  };
+  return {
+    id,
+    name,
+    timerMode: input.timerMode === "stopwatch" ? "stopwatch" : "countdown",
+    focusMinutes: clampMin(input.focusMinutes, 25, 180),
+    shortBreakMinutes: clampMin(input.shortBreakMinutes, 5, 60),
+    longBreakMinutes: clampMin(input.longBreakMinutes, 15, 90),
+    roundsBeforeLongBreak: clampMin(input.roundsBeforeLongBreak, 4, 12),
+    tag,
+    ambient: {
+      enabled: Boolean(input.ambient?.enabled),
+      tracks: cloneProfileTracks(input.ambient?.tracks),
+      tickingEnabled: Boolean(input.ambient?.tickingEnabled),
+    },
+    focusGuardEnabled: Boolean(input.focusGuardEnabled),
+  };
+}
+
 const DEFAULT_MOCK_AUTO_HIDE: AutoHideSettings = {
   hidePet: true,
   muteSound: true,
@@ -704,6 +800,11 @@ class MockBackend {
       wheelScaleMode: "ctrl",
       petOpacity: 1.0,
       language: "system",
+      profiles: DEFAULT_FOCUS_PROFILES.map((p) => ({
+        ...p,
+        ambient: { ...p.ambient, tracks: { ...p.ambient.tracks } },
+      })),
+      activeProfileId: "",
     };
 
     const weekly = createMockWeekly();
@@ -1397,6 +1498,101 @@ class MockBackend {
     this.emit();
   }
 
+  private syncIdleTimerFromSettings(): void {
+    this.state.timer.roundsBeforeLongBreak = this.state.settings.roundsBeforeLongBreak;
+    this.state.timer.activeTag = this.state.settings.activeTag;
+    if (this.state.timer.state === "idle") {
+      this.state.timer.mode = this.modeForPhase(this.state.timer.phase);
+      const secs =
+        this.state.timer.mode === "stopwatch" ? 0 : this.phaseSeconds(this.state.timer.phase);
+      this.state.timer.totalSeconds = secs;
+      this.state.timer.remainingSeconds = secs;
+    }
+  }
+
+  async saveFocusProfile(input: FocusProfile): Promise<FocusProfile> {
+    const name = (input.name ?? "").trim();
+    if (!name) {
+      throw new Error("profile name is required");
+    }
+    const profiles = [...(this.state.settings.profiles ?? [])];
+    let id = (input.id ?? "").trim();
+    if (!id) {
+      id = `profile-${Date.now()}`;
+      let n = 2;
+      while (profiles.some((p) => p.id === id)) {
+        id = `profile-${Date.now()}-${n}`;
+        n += 1;
+      }
+    }
+    const saved = normalizeMockProfile({ ...input, id, name });
+    const idx = profiles.findIndex((p) => p.id === saved.id);
+    if (idx >= 0) {
+      profiles[idx] = saved;
+    } else {
+      if (profiles.length >= MAX_FOCUS_PROFILES) {
+        throw new Error("maximum of 16 focus profiles");
+      }
+      profiles.push(saved);
+    }
+    this.state.settings = { ...this.state.settings, profiles };
+    this.emit();
+    return saved;
+  }
+
+  async deleteFocusProfile(id: string): Promise<void> {
+    const target = (id ?? "").trim();
+    const profiles = (this.state.settings.profiles ?? []).filter((p) => p.id !== target);
+    const activeProfileId =
+      this.state.settings.activeProfileId === target ? "" : this.state.settings.activeProfileId;
+    this.state.settings = { ...this.state.settings, profiles, activeProfileId };
+    this.emit();
+  }
+
+  async applyFocusProfile(id: string): Promise<void> {
+    const target = (id ?? "").trim();
+    const profiles = this.state.settings.profiles ?? [];
+    const prof = profiles.find((p) => p.id === target);
+    if (!prof) {
+      throw new Error(`focus profile not found: ${id}`);
+    }
+    const prev = this.state.settings;
+    const tags = [...(prev.tags ?? [])];
+    const tag = (prof.tag ?? "").trim();
+    if (tag && !tags.includes(tag) && tags.length < 16) {
+      tags.push(tag);
+    }
+    const tracks = cloneProfileTracks(prof.ambient.tracks);
+    let master = prev.ambient.master;
+    if (prof.ambient.enabled && master <= 0.01) {
+      master = 0.55;
+    }
+    this.state.settings = {
+      ...prev,
+      activeProfileId: prof.id,
+      timerMode: prof.timerMode,
+      focusMinutes: prof.focusMinutes,
+      shortBreakMinutes: prof.shortBreakMinutes,
+      longBreakMinutes: prof.longBreakMinutes,
+      roundsBeforeLongBreak: prof.roundsBeforeLongBreak,
+      tags,
+      activeTag: tag,
+      ambient: {
+        ...prev.ambient,
+        enabled: prof.ambient.enabled,
+        tracks,
+        tickingEnabled: Boolean(prof.ambient.tickingEnabled),
+        master,
+      },
+      focusGuard: {
+        ...prev.focusGuard,
+        enabled: prof.focusGuardEnabled,
+      },
+    };
+    this.syncIdleTimerFromSettings();
+    this.emit();
+  }
+
   async moveWindowBy(dx: number, dy: number): Promise<void> {
     this.state.windowState.x += Math.round(dx);
     this.state.windowState.y += Math.round(dy);
@@ -1938,6 +2134,24 @@ export function UpdateSettings(patch: SettingsPatch): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("UpdateSettings", patch) : mockBackend.updateSettings(patch);
 }
 
+export function SaveFocusProfile(input: FocusProfile): Promise<FocusProfile> {
+  return isMyGoRuntime()
+    ? invoke<FocusProfile>("SaveFocusProfile", input)
+    : mockBackend.saveFocusProfile(input);
+}
+
+export function DeleteFocusProfile(id: string): Promise<void> {
+  return isMyGoRuntime()
+    ? invoke<void>("DeleteFocusProfile", id)
+    : mockBackend.deleteFocusProfile(id);
+}
+
+export function ApplyFocusProfile(id: string): Promise<void> {
+  return isMyGoRuntime()
+    ? invoke<void>("ApplyFocusProfile", id)
+    : mockBackend.applyFocusProfile(id);
+}
+
 export function MoveWindowBy(dx: number, dy: number): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("MoveWindowBy", dx, dy) : mockBackend.moveWindowBy(dx, dy);
 }
@@ -2247,6 +2461,9 @@ export const bridge = {
   TimerExtend,
   TimerReset,
   UpdateSettings,
+  SaveFocusProfile,
+  DeleteFocusProfile,
+  ApplyFocusProfile,
   MoveWindowBy,
   SetWindowPos,
   SetScale,

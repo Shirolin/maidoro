@@ -22,6 +22,25 @@ export interface AmbientSettings {
   customTrackVolume?: number;
 }
 
+export interface FocusProfileAmbient {
+  enabled: boolean;
+  tracks: Record<AmbientTrackId, number>;
+  tickingEnabled?: boolean;
+}
+
+export interface FocusProfile {
+  id: string;
+  name: string;
+  timerMode: TimerMode;
+  focusMinutes: number;
+  shortBreakMinutes: number;
+  longBreakMinutes: number;
+  roundsBeforeLongBreak: number;
+  tag?: string;
+  ambient: FocusProfileAmbient;
+  focusGuardEnabled: boolean;
+}
+
 export interface FocusGuardSettings {
   enabled: boolean;
   soundAlert: boolean;
@@ -123,6 +142,8 @@ export interface Settings {
   language?: LanguageMode;
   soundFadeIn?: boolean;
   soundFadeInSec?: number;
+  profiles?: FocusProfile[];
+  activeProfileId?: string;
 }
 
 export type SettingsPatch = Partial<Settings>;

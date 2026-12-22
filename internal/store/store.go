@@ -50,6 +50,18 @@ const (
 	maxGuardItems      = 32
 	maxGuardKeywordLen = 32
 
+	maxProfileCount      = 16
+	maxProfileNameLength = 32
+	maxProfileIDLength   = 48
+
+	ProfileIDBuiltinCoding  = "builtin-coding"
+	ProfileIDBuiltinReading = "builtin-reading"
+	ProfileIDBuiltinFlow    = "builtin-flow"
+
+	defaultProfileNameCoding  = "深度编码"
+	defaultProfileNameReading = "静心阅读"
+	defaultProfileNameFlow    = "心流冲刺"
+
 	settingsFileName    = "settings.json"
 	recordsFileName     = "records.json"
 	windowStateFileName = "window_state.json"
@@ -177,6 +189,28 @@ func DefaultAmbientSettings() AmbientSettings {
 	}
 }
 
+// FocusProfileAmbient is the subset of ambient mixer state a profile may switch.
+// Custom track path/name, master volume, and followFocus stay with the user's live prefs.
+type FocusProfileAmbient struct {
+	Enabled        bool               `json:"enabled"`
+	Tracks         map[string]float64 `json:"tracks"`
+	TickingEnabled bool               `json:"tickingEnabled,omitempty"`
+}
+
+// FocusProfile is a one-click focus scene: duration, tag, ambient mix, and focus guard.
+type FocusProfile struct {
+	ID                    string              `json:"id"`
+	Name                  string              `json:"name"`
+	TimerMode             string              `json:"timerMode"`
+	FocusMinutes          int                 `json:"focusMinutes"`
+	ShortBreakMinutes     int                 `json:"shortBreakMinutes"`
+	LongBreakMinutes      int                 `json:"longBreakMinutes"`
+	RoundsBeforeLongBreak int                 `json:"roundsBeforeLongBreak"`
+	Tag                   string              `json:"tag,omitempty"`
+	Ambient               FocusProfileAmbient `json:"ambient"`
+	FocusGuardEnabled     bool                `json:"focusGuardEnabled"`
+}
+
 // Settings holds persisted user preferences.
 type Settings struct {
 	FocusMinutes          int                `json:"focusMinutes"`
@@ -209,6 +243,8 @@ type Settings struct {
 	Language              string             `json:"language,omitempty"`
 	SoundFadeIn           bool               `json:"soundFadeIn,omitempty"`
 	SoundFadeInSec        float64            `json:"soundFadeInSec,omitempty"`
+	Profiles              []FocusProfile     `json:"profiles"`
+	ActiveProfileID       string             `json:"activeProfileId,omitempty"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -238,6 +274,75 @@ func DefaultSettings() Settings {
 		Language:              i18n.System,
 		SoundFadeIn:           false,
 		SoundFadeInSec:        defaultSoundFadeInSec,
+		Profiles:              DefaultFocusProfiles(),
+	}
+}
+
+// DefaultFocusProfiles returns the three built-in, user-editable focus scene templates.
+func DefaultFocusProfiles() []FocusProfile {
+	return []FocusProfile{
+		{
+			ID:                    ProfileIDBuiltinCoding,
+			Name:                  defaultProfileNameCoding,
+			TimerMode:             TimerModeCountdown,
+			FocusMinutes:          50,
+			ShortBreakMinutes:     10,
+			LongBreakMinutes:      20,
+			RoundsBeforeLongBreak: 4,
+			Tag:                   "编码",
+			Ambient: FocusProfileAmbient{
+				Enabled: true,
+				Tracks: map[string]float64{
+					"rain":      0.65,
+					"fireplace": 0,
+					"wind":      0,
+					"cafe":      0,
+					"pink":      0,
+				},
+			},
+			FocusGuardEnabled: true,
+		},
+		{
+			ID:                    ProfileIDBuiltinReading,
+			Name:                  defaultProfileNameReading,
+			TimerMode:             TimerModeCountdown,
+			FocusMinutes:          25,
+			ShortBreakMinutes:     5,
+			LongBreakMinutes:      15,
+			RoundsBeforeLongBreak: 4,
+			Tag:                   "阅读",
+			Ambient: FocusProfileAmbient{
+				Enabled: true,
+				Tracks: map[string]float64{
+					"rain":      0,
+					"fireplace": 0.6,
+					"wind":      0,
+					"cafe":      0,
+					"pink":      0,
+				},
+			},
+		},
+		{
+			ID:                    ProfileIDBuiltinFlow,
+			Name:                  defaultProfileNameFlow,
+			TimerMode:             TimerModeStopwatch,
+			FocusMinutes:          25,
+			ShortBreakMinutes:     5,
+			LongBreakMinutes:      15,
+			RoundsBeforeLongBreak: 4,
+			Tag:                   "工作",
+			Ambient: FocusProfileAmbient{
+				Enabled: true,
+				Tracks: map[string]float64{
+					"rain":      0,
+					"fireplace": 0,
+					"wind":      0,
+					"cafe":      0.55,
+					"pink":      0,
+				},
+			},
+			FocusGuardEnabled: true,
+		},
 	}
 }
 
@@ -344,6 +449,144 @@ func normalizeSoundFadeInSec(v float64) float64 {
 	return math.Round(v*10) / 10
 }
 
+func clampRunes(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if max <= 0 {
+		return s
+	}
+	if runes := []rune(s); len(runes) > max {
+		return strings.TrimSpace(string(runes[:max]))
+	}
+	return s
+}
+
+func cloneVolumeMap(src map[string]float64) map[string]float64 {
+	if src == nil {
+		return nil
+	}
+	out := make(map[string]float64, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+func cloneFocusProfiles(profiles []FocusProfile) []FocusProfile {
+	if profiles == nil {
+		return nil
+	}
+	out := make([]FocusProfile, len(profiles))
+	for i, p := range profiles {
+		out[i] = p
+		out[i].Ambient.Tracks = cloneVolumeMap(p.Ambient.Tracks)
+	}
+	return out
+}
+
+func normalizeAmbientTracks(src map[string]float64) map[string]float64 {
+	tracks := make(map[string]float64, len(allowedAmbientTracks))
+	for _, key := range allowedAmbientTracks {
+		tracks[key] = clampUnitVolume(src[key], 0)
+	}
+	return tracks
+}
+
+func normalizeDurationMinutes(v, defVal, maxVal int) int {
+	if v <= 0 {
+		return defVal
+	}
+	return min(v, maxVal)
+}
+
+// NormalizeFocusProfile trims, clamps, and fills a single focus profile.
+func NormalizeFocusProfile(p FocusProfile) FocusProfile {
+	p.ID = clampRunes(p.ID, maxProfileIDLength)
+	p.Name = clampRunes(p.Name, maxProfileNameLength)
+	p.TimerMode = normalizeTimerMode(p.TimerMode)
+	p.FocusMinutes = normalizeDurationMinutes(p.FocusMinutes, 25, 180)
+	p.ShortBreakMinutes = normalizeDurationMinutes(p.ShortBreakMinutes, 5, 60)
+	p.LongBreakMinutes = normalizeDurationMinutes(p.LongBreakMinutes, 15, 90)
+	p.RoundsBeforeLongBreak = normalizeDurationMinutes(p.RoundsBeforeLongBreak, 4, 12)
+	p.Tag = NormalizeTag(p.Tag)
+	p.Ambient.Tracks = normalizeAmbientTracks(p.Ambient.Tracks)
+	return p
+}
+
+func normalizeFocusProfiles(profiles []FocusProfile) []FocusProfile {
+	if profiles == nil {
+		return []FocusProfile{}
+	}
+	seen := make(map[string]struct{}, len(profiles))
+	out := make([]FocusProfile, 0, min(len(profiles), maxProfileCount))
+	for _, raw := range profiles {
+		p := NormalizeFocusProfile(raw)
+		if p.ID == "" || p.Name == "" {
+			continue
+		}
+		if _, dup := seen[p.ID]; dup {
+			continue
+		}
+		seen[p.ID] = struct{}{}
+		out = append(out, p)
+		if len(out) >= maxProfileCount {
+			break
+		}
+	}
+	return out
+}
+
+func profileIndexByID(profiles []FocusProfile, id string) int {
+	for i, p := range profiles {
+		if p.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// ApplyFocusProfile copies a saved profile onto live settings in one step.
+// Unrelated preferences (ambient master/custom track/followFocus, guard lists,
+// theme, hotkeys, etc.) stay as they are. The saved profile itself is not mutated.
+func ApplyFocusProfile(cfg Settings, profileID string) (Settings, FocusProfile, bool) {
+	id := strings.TrimSpace(profileID)
+	if id == "" {
+		return cfg, FocusProfile{}, false
+	}
+	idx := profileIndexByID(cfg.Profiles, id)
+	if idx < 0 {
+		return cfg, FocusProfile{}, false
+	}
+	prof := NormalizeFocusProfile(cfg.Profiles[idx])
+	next := cloneSettings(cfg)
+	next.ActiveProfileID = prof.ID
+	next.TimerMode = prof.TimerMode
+	next.FocusMinutes = prof.FocusMinutes
+	next.ShortBreakMinutes = prof.ShortBreakMinutes
+	next.LongBreakMinutes = prof.LongBreakMinutes
+	next.RoundsBeforeLongBreak = prof.RoundsBeforeLongBreak
+	next.ActiveTag = prof.Tag
+	if prof.Tag != "" && len(next.Tags) < maxTagCount {
+		found := false
+		for _, tag := range next.Tags {
+			if tag == prof.Tag {
+				found = true
+				break
+			}
+		}
+		if !found {
+			next.Tags = append(next.Tags, prof.Tag)
+		}
+	}
+	next.Ambient.Enabled = prof.Ambient.Enabled
+	next.Ambient.Tracks = cloneVolumeMap(prof.Ambient.Tracks)
+	next.Ambient.TickingEnabled = prof.Ambient.TickingEnabled
+	if prof.Ambient.Enabled && next.Ambient.Master <= 0.01 {
+		next.Ambient.Master = 0.55
+	}
+	next.FocusGuard.Enabled = prof.FocusGuardEnabled
+	return normalizeSettings(next), prof, true
+}
+
 func normalizeSettings(s Settings) Settings {
 	def := DefaultSettings()
 	if s.FocusMinutes <= 0 {
@@ -406,6 +649,12 @@ func normalizeSettings(s Settings) Settings {
 	}
 	if s.BreakGuide.Kind != BreakGuideKindEyeRest {
 		s.BreakGuide.Kind = BreakGuideKindBreathing
+	}
+
+	s.Profiles = normalizeFocusProfiles(s.Profiles)
+	s.ActiveProfileID = strings.TrimSpace(s.ActiveProfileID)
+	if s.ActiveProfileID != "" && profileIndexByID(s.Profiles, s.ActiveProfileID) < 0 {
+		s.ActiveProfileID = ""
 	}
 	return s
 }
@@ -540,16 +789,11 @@ type Store struct {
 
 func cloneSettings(cfg Settings) Settings {
 	cfg.Tags = slices.Clone(cfg.Tags)
-	if cfg.Ambient.Tracks != nil {
-		tracks := make(map[string]float64, len(cfg.Ambient.Tracks))
-		for k, v := range cfg.Ambient.Tracks {
-			tracks[k] = v
-		}
-		cfg.Ambient.Tracks = tracks
-	}
+	cfg.Ambient.Tracks = cloneVolumeMap(cfg.Ambient.Tracks)
 	cfg.FocusGuard.Processes = slices.Clone(cfg.FocusGuard.Processes)
 	cfg.FocusGuard.TitleKeywords = slices.Clone(cfg.FocusGuard.TitleKeywords)
 	cfg.AutoHide.WhitelistProcesses = slices.Clone(cfg.AutoHide.WhitelistProcesses)
+	cfg.Profiles = cloneFocusProfiles(cfg.Profiles)
 	return cfg
 }
 

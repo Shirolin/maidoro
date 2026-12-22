@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AddManualRecord,
+  ApplyFocusProfile,
+  DeleteFocusProfile,
   DeleteRecord,
   ExportBackupJSON,
   ExportCSV,
@@ -13,6 +15,7 @@ import {
   OpenThemesDir,
   PreviewBreakGuide,
   ResetPetPosition,
+  SaveFocusProfile,
   SetScale,
   SettingsClose,
   SettingsMinimize,
@@ -35,6 +38,7 @@ import type {
   BreakGuideMode,
   BreakGuideSettings,
   FocusGuardSettings,
+  FocusProfile,
   FocusRhythm,
   FocusRhythmRange,
   LanguageMode,
@@ -148,6 +152,87 @@ const QUICK_GUARD_KEYWORDS_BY_LOCALE: Record<string, string[]> = {
   ja: ["YouTube", "X", "ニコニコ", "Twitch", "TikTok", "Instagram"],
   ko: ["YouTube", "치지직", "인스타그램", "X", "네이버 웹툰", "TikTok"],
 };
+
+const BUILTIN_PROFILE_DEFAULT_NAMES: Record<string, keyof Messages> = {
+  "builtin-coding": "settings.profiles.builtin.coding",
+  "builtin-reading": "settings.profiles.builtin.reading",
+  "builtin-flow": "settings.profiles.builtin.flow",
+};
+
+const BUILTIN_PROFILE_STORED_NAMES: Record<string, string> = {
+  "builtin-coding": "深度编码",
+  "builtin-reading": "静心阅读",
+  "builtin-flow": "心流冲刺",
+};
+
+const PROFILE_TRACK_IDS: AmbientTrackId[] = ["rain", "fireplace", "wind", "cafe", "pink"];
+
+function emptyProfileTracks(): Record<AmbientTrackId, number> {
+  return { rain: 0, fireplace: 0, wind: 0, cafe: 0, pink: 0 };
+}
+
+function cloneProfileTracks(src?: Partial<Record<string, number>> | null): Record<AmbientTrackId, number> {
+  const tracks = emptyProfileTracks();
+  for (const id of PROFILE_TRACK_IDS) {
+    const v = src?.[id];
+    tracks[id] = typeof v === "number" && Number.isFinite(v) ? clamp(v, 0, 1) : 0;
+  }
+  return tracks;
+}
+
+function blankFocusProfile(): FocusProfile {
+  return {
+    id: "",
+    name: "",
+    timerMode: "countdown",
+    focusMinutes: 25,
+    shortBreakMinutes: 5,
+    longBreakMinutes: 15,
+    roundsBeforeLongBreak: 4,
+    tag: "",
+    ambient: { enabled: false, tracks: emptyProfileTracks(), tickingEnabled: false },
+    focusGuardEnabled: false,
+  };
+}
+
+function profileFromSettings(settings: Settings, id = "", name = ""): FocusProfile {
+  return {
+    id,
+    name,
+    timerMode: settings.timerMode === "stopwatch" ? "stopwatch" : "countdown",
+    focusMinutes: settings.focusMinutes,
+    shortBreakMinutes: settings.shortBreakMinutes,
+    longBreakMinutes: settings.longBreakMinutes,
+    roundsBeforeLongBreak: settings.roundsBeforeLongBreak,
+    tag: settings.activeTag ?? "",
+    ambient: {
+      enabled: Boolean(settings.ambient?.enabled),
+      tracks: cloneProfileTracks(settings.ambient?.tracks),
+      tickingEnabled: Boolean(settings.ambient?.tickingEnabled),
+    },
+    focusGuardEnabled: Boolean(settings.focusGuard?.enabled),
+  };
+}
+
+function profileMatchesSettings(profile: FocusProfile, settings: Settings): boolean {
+  const tracks = settings.ambient?.tracks ?? {};
+  for (const id of PROFILE_TRACK_IDS) {
+    if (Math.abs((profile.ambient.tracks[id] ?? 0) - (tracks[id] ?? 0)) > 0.005) {
+      return false;
+    }
+  }
+  return (
+    profile.timerMode === settings.timerMode &&
+    profile.focusMinutes === settings.focusMinutes &&
+    profile.shortBreakMinutes === settings.shortBreakMinutes &&
+    profile.longBreakMinutes === settings.longBreakMinutes &&
+    profile.roundsBeforeLongBreak === settings.roundsBeforeLongBreak &&
+    (profile.tag ?? "") === (settings.activeTag ?? "") &&
+    Boolean(profile.ambient.enabled) === Boolean(settings.ambient?.enabled) &&
+    Boolean(profile.ambient.tickingEnabled) === Boolean(settings.ambient?.tickingEnabled) &&
+    Boolean(profile.focusGuardEnabled) === Boolean(settings.focusGuard?.enabled)
+  );
+}
 
 const AMBIENT_TRACK_I18N: Record<AmbientTrackId, { labelKey: keyof Messages; descKey: keyof Messages }> = {
   rain: { labelKey: "ambient.track.rain.label", descKey: "ambient.track.rain.desc" },
@@ -476,6 +561,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const [showMotionDebug, setShowMotionDebug] = useState(false);
   const [confirmReplaceBackup, setConfirmReplaceBackup] = useState(false);
   const [confirmResetAll, setConfirmResetAll] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<FocusProfile | null>(null);
+  const [confirmDeleteProfileId, setConfirmDeleteProfileId] = useState<string | null>(null);
+  const confirmDeleteProfileTimerRef = useRef<number | null>(null);
+  const [profileBusy, setProfileBusy] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const saveStatusTimerRef = useRef<number | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -514,6 +603,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       }
       if (confirmDeleteTimerRef.current !== null) {
         window.clearTimeout(confirmDeleteTimerRef.current);
+      }
+      if (confirmDeleteProfileTimerRef.current !== null) {
+        window.clearTimeout(confirmDeleteProfileTimerRef.current);
       }
     };
   }, []);
@@ -918,6 +1010,111 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       patchSettings(patch);
     },
     [tags, activeTag, patchSettings],
+  );
+
+  const profiles = settings.profiles ?? [];
+  const activeProfileId = settings.activeProfileId ?? "";
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null;
+  const activeProfileCustomized = Boolean(
+    activeProfile && !profileMatchesSettings(activeProfile, settings),
+  );
+
+  const profileDisplayName = useCallback(
+    (profile: FocusProfile) => {
+      const key = BUILTIN_PROFILE_DEFAULT_NAMES[profile.id];
+      if (key && profile.name === BUILTIN_PROFILE_STORED_NAMES[profile.id]) {
+        return t(key);
+      }
+      return profile.name;
+    },
+    [t],
+  );
+
+  const handleApplyProfile = useCallback(
+    async (profile: FocusProfile, reapply = false) => {
+      if (profileBusy) return;
+      setProfileBusy(true);
+      try {
+        await ApplyFocusProfile(profile.id);
+        const name = profileDisplayName(profile);
+        showToast(
+          isTimerActive
+            ? t("toast.profileAppliedNext", { name })
+            : t("toast.profileApplied", { name }),
+        );
+        if (reapply) {
+          setEditingProfile(null);
+        }
+      } catch (err) {
+        showToast(t("toast.saveFailed", { err: err instanceof Error ? err.message : String(err) }), true);
+      } finally {
+        setProfileBusy(false);
+      }
+    },
+    [isTimerActive, profileBusy, profileDisplayName, showToast, t],
+  );
+
+  const handleSaveProfile = useCallback(async () => {
+    if (!editingProfile || profileBusy) return;
+    const name = editingProfile.name.trim();
+    if (!name) {
+      showToast(t("toast.profileNameRequired"), true);
+      return;
+    }
+    if (!editingProfile.id && profiles.length >= 16) {
+      showToast(t("toast.profileLimit"), true);
+      return;
+    }
+    setProfileBusy(true);
+    try {
+      const saved = await SaveFocusProfile({ ...editingProfile, name });
+      showToast(t("toast.profileSaved", { name: profileDisplayName(saved) }));
+      setEditingProfile(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("profile name is required")) {
+        showToast(t("toast.profileNameRequired"), true);
+      } else if (msg.includes("16")) {
+        showToast(t("toast.profileLimit"), true);
+      } else {
+        showToast(t("toast.saveFailed", { err: msg }), true);
+      }
+    } finally {
+      setProfileBusy(false);
+    }
+  }, [editingProfile, profileBusy, profileDisplayName, profiles.length, showToast, t]);
+
+  const handleDeleteProfile = useCallback(
+    async (profile: FocusProfile) => {
+      if (confirmDeleteProfileId !== profile.id) {
+        setConfirmDeleteProfileId(profile.id);
+        if (confirmDeleteProfileTimerRef.current !== null) {
+          window.clearTimeout(confirmDeleteProfileTimerRef.current);
+        }
+        confirmDeleteProfileTimerRef.current = window.setTimeout(() => {
+          setConfirmDeleteProfileId(null);
+        }, 2800);
+        return;
+      }
+      if (confirmDeleteProfileTimerRef.current !== null) {
+        window.clearTimeout(confirmDeleteProfileTimerRef.current);
+        confirmDeleteProfileTimerRef.current = null;
+      }
+      setConfirmDeleteProfileId(null);
+      setProfileBusy(true);
+      try {
+        await DeleteFocusProfile(profile.id);
+        showToast(t("toast.profileDeleted", { name: profileDisplayName(profile) }));
+        if (editingProfile?.id === profile.id) {
+          setEditingProfile(null);
+        }
+      } catch (err) {
+        showToast(t("toast.saveFailed", { err: err instanceof Error ? err.message : String(err) }), true);
+      } finally {
+        setProfileBusy(false);
+      }
+    },
+    [confirmDeleteProfileId, editingProfile?.id, profileDisplayName, showToast, t],
   );
 
   // Hotkey recording listener
@@ -1352,6 +1549,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       wheelScaleMode: "ctrl",
       petOpacity: 1.0,
       language: "system",
+      activeProfileId: "",
     });
     try {
       await SetScale(1.0);
@@ -1888,6 +2086,345 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             >
               {section === "focus" && (
                 <>
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot" />
+                  {t("settings.profiles.title")}
+                </h2>
+                <div className="inline-controls is-nowrap">
+                  <span className="card-hint">
+                    {t("settings.profiles.countHint", { count: profiles.length })}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-primary"
+                    disabled={profileBusy || profiles.length >= 16}
+                    onClick={() => {
+                      setConfirmDeleteProfileId(null);
+                      setEditingProfile(blankFocusProfile());
+                    }}
+                  >
+                    {t("settings.profiles.addBtn")}
+                  </button>
+                </div>
+              </div>
+              <p className="card-hint profile-card-hint">{t("settings.profiles.hint")}</p>
+
+              {profiles.length === 0 && !editingProfile ? (
+                <div className="settings-inline-notice">{t("settings.profiles.empty")}</div>
+              ) : (
+                <div className="profile-list">
+                  {profiles.map((profile) => {
+                    const isActive = profile.id === activeProfileId;
+                    const customized = isActive && activeProfileCustomized;
+                    const name = profileDisplayName(profile);
+                    const durationLabel =
+                      profile.timerMode === "stopwatch"
+                        ? t("settings.profiles.metaFlow")
+                        : `${profile.focusMinutes}/${profile.shortBreakMinutes}`;
+                    return (
+                      <div
+                        key={profile.id}
+                        className={`profile-row${isActive ? " is-active" : ""}`}
+                      >
+                        <div className="profile-row-main">
+                          <div className="profile-row-title">
+                            <span className="profile-row-name">{name}</span>
+                            {isActive && (
+                              <span className="profile-badge">{t("settings.profiles.badgeActive")}</span>
+                            )}
+                            {customized && (
+                              <span className="profile-badge is-amber">
+                                {t("settings.profiles.badgeCustomized")}
+                              </span>
+                            )}
+                          </div>
+                          <div className="profile-row-meta">
+                            <span className="profile-chip">{durationLabel}</span>
+                            {profile.tag ? (
+                              <span className="profile-chip">#{profile.tag}</span>
+                            ) : null}
+                            <span className="profile-chip">
+                              {profile.ambient.enabled
+                                ? t("settings.profiles.chipAmbientOn")
+                                : t("settings.profiles.chipAmbientOff")}
+                            </span>
+                            <span className="profile-chip">
+                              {profile.focusGuardEnabled
+                                ? t("settings.profiles.chipGuardOn")
+                                : t("settings.profiles.chipGuardOff")}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="profile-row-actions">
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-primary"
+                            disabled={profileBusy}
+                            onClick={() => void handleApplyProfile(profile, customized)}
+                          >
+                            {customized
+                              ? t("settings.profiles.reapply")
+                              : t("settings.profiles.apply")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            disabled={profileBusy}
+                            onClick={() => {
+                              setConfirmDeleteProfileId(null);
+                              setEditingProfile({
+                                ...profile,
+                                ambient: {
+                                  ...profile.ambient,
+                                  tracks: cloneProfileTracks(profile.ambient.tracks),
+                                },
+                              });
+                            }}
+                          >
+                            {t("settings.profiles.edit")}
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn btn-xs${confirmDeleteProfileId === profile.id ? " is-danger" : ""}`}
+                            disabled={profileBusy}
+                            onClick={() => void handleDeleteProfile(profile)}
+                          >
+                            {confirmDeleteProfileId === profile.id
+                              ? t("settings.profiles.deleteConfirm")
+                              : t("settings.profiles.delete")}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {editingProfile && (
+                <div className="profile-editor">
+                  <div className="setting-row">
+                    <div className="setting-info">
+                      <span className="setting-name">{t("settings.profiles.nameLabel")}</span>
+                    </div>
+                    <input
+                      type="text"
+                      className="tag-add-input profile-name-input"
+                      maxLength={32}
+                      placeholder={t("settings.profiles.namePlaceholder")}
+                      value={editingProfile.name}
+                      onChange={(e) =>
+                        setEditingProfile({ ...editingProfile, name: e.target.value })
+                      }
+                    />
+                  </div>
+                  {!editingProfile.id && (
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() =>
+                        setEditingProfile(
+                          profileFromSettings(settings, editingProfile.id, editingProfile.name),
+                        )
+                      }
+                    >
+                      {t("settings.profiles.fillCurrent")}
+                    </button>
+                  )}
+
+                  <div className="mode-bar">
+                    <div className="mode-segment" role="group" aria-label={t("settings.profiles.timerMode")}>
+                      <button
+                        type="button"
+                        className={`mode-seg-btn${editingProfile.timerMode !== "stopwatch" ? " is-active" : ""}`}
+                        onClick={() =>
+                          setEditingProfile({ ...editingProfile, timerMode: "countdown" })
+                        }
+                      >
+                        {t("settings.rhythm.modeCountdown")}
+                      </button>
+                      <button
+                        type="button"
+                        className={`mode-seg-btn${editingProfile.timerMode === "stopwatch" ? " is-active" : ""}`}
+                        onClick={() =>
+                          setEditingProfile({ ...editingProfile, timerMode: "stopwatch" })
+                        }
+                      >
+                        {t("settings.rhythm.modeStopwatch")}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="duration-grid">
+                    <NumberStepper
+                      label={t("settings.rhythm.focusLabel")}
+                      unit={t("common.minutesShort")}
+                      value={editingProfile.focusMinutes}
+                      min={1}
+                      max={180}
+                      onChange={(v) => setEditingProfile({ ...editingProfile, focusMinutes: v })}
+                    />
+                    <NumberStepper
+                      label={t("settings.rhythm.shortBreakLabel")}
+                      unit={t("common.minutesShort")}
+                      value={editingProfile.shortBreakMinutes}
+                      min={1}
+                      max={60}
+                      onChange={(v) =>
+                        setEditingProfile({ ...editingProfile, shortBreakMinutes: v })
+                      }
+                    />
+                    <NumberStepper
+                      label={t("settings.rhythm.longBreakLabel")}
+                      unit={t("common.minutesShort")}
+                      value={editingProfile.longBreakMinutes}
+                      min={1}
+                      max={90}
+                      onChange={(v) =>
+                        setEditingProfile({ ...editingProfile, longBreakMinutes: v })
+                      }
+                    />
+                    <NumberStepper
+                      label={t("settings.rhythm.roundsLabel")}
+                      unit={t("settings.rhythm.roundsUnit")}
+                      value={editingProfile.roundsBeforeLongBreak}
+                      min={1}
+                      max={12}
+                      onChange={(v) =>
+                        setEditingProfile({ ...editingProfile, roundsBeforeLongBreak: v })
+                      }
+                    />
+                  </div>
+
+                  <div className="setting-row">
+                    <div className="setting-info">
+                      <span className="setting-name">{t("settings.profiles.tagLabel")}</span>
+                    </div>
+                    <div className="profile-tag-pills">
+                      <button
+                        type="button"
+                        className={`goal-quick-pill${!editingProfile.tag ? " is-active" : ""}`}
+                        onClick={() => setEditingProfile({ ...editingProfile, tag: "" })}
+                      >
+                        {t("settings.profiles.tagNone")}
+                      </button>
+                      {tags.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          className={`goal-quick-pill${editingProfile.tag === tag ? " is-active" : ""}`}
+                          onClick={() => setEditingProfile({ ...editingProfile, tag })}
+                        >
+                          #{tag}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="setting-list">
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.profiles.ambientLabel")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.profiles.ambientLabel")}
+                        checked={editingProfile.ambient.enabled}
+                        onChange={(v) =>
+                          setEditingProfile({
+                            ...editingProfile,
+                            ambient: { ...editingProfile.ambient, enabled: v },
+                          })
+                        }
+                      />
+                    </div>
+                    {editingProfile.ambient.enabled && (
+                      <div className="profile-track-grid">
+                        {PROFILE_TRACK_IDS.map((id) => {
+                          const meta = AMBIENT_TRACK_I18N[id];
+                          const label = t(meta.labelKey);
+                          const vol = clamp(editingProfile.ambient.tracks[id] ?? 0, 0, 1);
+                          return (
+                            <div key={id} className="profile-track-row">
+                              <span className="profile-track-label">{label}</span>
+                              <input
+                                type="range"
+                                className="volume-slider"
+                                aria-label={t("settings.ambient.trackVolumeAria", { label })}
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={Math.round(vol * 100)}
+                                style={{ "--slider-pct": `${Math.round(vol * 100)}%` } as React.CSSProperties}
+                                onChange={(e) =>
+                                  setEditingProfile({
+                                    ...editingProfile,
+                                    ambient: {
+                                      ...editingProfile.ambient,
+                                      tracks: {
+                                        ...editingProfile.ambient.tracks,
+                                        [id]: Number(e.target.value) / 100,
+                                      },
+                                    },
+                                  })
+                                }
+                              />
+                              <span className="volume-value tabular-nums">{Math.round(vol * 100)}%</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.profiles.tickingLabel")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.profiles.tickingLabel")}
+                        checked={Boolean(editingProfile.ambient.tickingEnabled)}
+                        onChange={(v) =>
+                          setEditingProfile({
+                            ...editingProfile,
+                            ambient: { ...editingProfile.ambient, tickingEnabled: v },
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.profiles.guardLabel")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.profiles.guardLabel")}
+                        checked={editingProfile.focusGuardEnabled}
+                        onChange={(v) =>
+                          setEditingProfile({ ...editingProfile, focusGuardEnabled: v })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="profile-editor-actions">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setEditingProfile(null)}
+                    >
+                      {t("settings.profiles.cancelBtn")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={profileBusy || !editingProfile.name.trim()}
+                      onClick={() => void handleSaveProfile()}
+                    >
+                      {t("settings.profiles.saveBtn")}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+
             {/* Timer Durations & Mode Presets */}
             <section className="settings-card">
               <div className="card-header">

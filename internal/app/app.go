@@ -67,6 +67,8 @@ type SettingsPatch struct {
 	Language              *string                   `json:"language,omitempty"`
 	SoundFadeIn           *bool                     `json:"soundFadeIn,omitempty"`
 	SoundFadeInSec        *float64                  `json:"soundFadeInSec,omitempty"`
+	Profiles              *[]store.FocusProfile     `json:"profiles,omitempty"`
+	ActiveProfileID       *string                   `json:"activeProfileId,omitempty"`
 }
 
 // InputRect represents an interactive bounding box in window DIPs.
@@ -1107,31 +1109,55 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 	now := time.Now()
 	c.lastBroadcastDay.Store(int32(now.YearDay()))
 	locale := i18n.Resolve(cfg.Language)
-	stats, err := c.store.Stats(now, 30)
-	if err != nil {
-		log.Printf("maidoro: load stats failed: %v", err)
-	}
-	stats.Bond.Title = i18n.BondTitle(locale, stats.Bond.Level)
 
-	tasks, err := c.store.LoadTasks()
-	if err != nil {
-		log.Printf("maidoro: load tasks failed: %v", err)
-		tasks = store.TaskQueue{Tasks: []store.Task{}}
+	var stats store.StatsSummary
+	var tasks store.TaskQueue
+	if c.store != nil {
+		var err error
+		stats, err = c.store.Stats(now, 30)
+		if err != nil {
+			log.Printf("maidoro: load stats failed: %v", err)
+		}
+		stats.Bond.Title = i18n.BondTitle(locale, stats.Bond.Level)
+		tasks, err = c.store.LoadTasks()
+		if err != nil {
+			log.Printf("maidoro: load tasks failed: %v", err)
+			tasks = store.TaskQueue{Tasks: []store.Task{}}
+		}
+	}
+
+	var snap timer.Snapshot
+	if c.engine != nil {
+		snap = c.engine.Snapshot()
+	}
+
+	var activeTheme theme.Manifest
+	var themes []theme.Summary
+	var themeVersion int64
+	if c.themeMgr != nil {
+		activeTheme = c.themeMgr.GetReadOnlyForLocale(cfg.ActiveTheme, locale)
+		themes = c.themeMgr.ListReadOnlyForLocale(locale)
+		themeVersion = c.themeMgr.Version()
+	}
+
+	guardSnoozed := false
+	if c.guardEval != nil {
+		guardSnoozed = c.guardEval.IsSnoozed()
 	}
 
 	return AppStatePayload{
-		Timer:              c.engine.Snapshot(),
+		Timer:              snap,
 		Settings:           cfg,
 		WindowState:        ws,
-		ActiveTheme:        c.themeMgr.GetReadOnlyForLocale(cfg.ActiveTheme, locale),
-		Themes:             c.themeMgr.ListReadOnlyForLocale(locale),
+		ActiveTheme:        activeTheme,
+		Themes:             themes,
 		Stats:              stats,
 		Dialogue:           dialogue,
 		Sound:              sound,
-		ThemeVersion:       c.themeMgr.Version(),
+		ThemeVersion:       themeVersion,
 		EffectiveDark:      c.effectiveDark.Load(),
 		EffectiveLanguage:  locale,
-		GuardSnoozed:       c.guardEval.IsSnoozed(),
+		GuardSnoozed:       guardSnoozed,
 		PetVisible:         petVisible,
 		AutoHideActive:     autoHideActive,
 		AutoMuteActive:     autoMuteActive,
@@ -1837,6 +1863,12 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if patch.SoundFadeInSec != nil {
 		cfg.SoundFadeInSec = *patch.SoundFadeInSec
 	}
+	if patch.Profiles != nil {
+		cfg.Profiles = cloneFocusProfiles(*patch.Profiles)
+	}
+	if patch.ActiveProfileID != nil {
+		cfg.ActiveProfileID = *patch.ActiveProfileID
+	}
 	a.c.mu.Unlock()
 
 	if err := a.c.store.SaveSettings(cfg); err != nil {
@@ -1908,6 +1940,168 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 
 	a.c.broadcast(nil, nil)
 	return loginErr
+}
+
+func builtinFocusProfileDefaultName(id string) string {
+	for _, p := range store.DefaultFocusProfiles() {
+		if p.ID == id {
+			return p.Name
+		}
+	}
+	return ""
+}
+
+func focusProfileMenuLabel(locale string, p store.FocusProfile) string {
+	name := p.Name
+	if def := builtinFocusProfileDefaultName(p.ID); def != "" && p.Name == def {
+		switch p.ID {
+		case store.ProfileIDBuiltinCoding:
+			name = i18n.T(locale, "menu.profile.coding")
+		case store.ProfileIDBuiltinReading:
+			name = i18n.T(locale, "menu.profile.reading")
+		case store.ProfileIDBuiltinFlow:
+			name = i18n.T(locale, "menu.profile.flow")
+		}
+	}
+	suffix := fmt.Sprintf("%d/%d", p.FocusMinutes, p.ShortBreakMinutes)
+	if p.TimerMode == store.TimerModeStopwatch {
+		suffix = i18n.T(locale, "menu.profile.flowSuffix")
+	}
+	return name + " · " + suffix
+}
+
+func cloneFocusProfiles(in []store.FocusProfile) []store.FocusProfile {
+	if in == nil {
+		return nil
+	}
+	out := make([]store.FocusProfile, len(in))
+	for i, p := range in {
+		out[i] = p
+		if p.Ambient.Tracks != nil {
+			tracks := make(map[string]float64, len(p.Ambient.Tracks))
+			for k, v := range p.Ambient.Tracks {
+				tracks[k] = v
+			}
+			out[i].Ambient.Tracks = tracks
+		}
+	}
+	return out
+}
+
+func (a *AppRPC) persistSettingsCopy(cfg store.Settings) (store.Settings, error) {
+	if err := a.c.store.SaveSettings(cfg); err != nil {
+		return cfg, err
+	}
+	if normalized, err := a.c.store.LoadSettings(); err == nil {
+		cfg = normalized
+	}
+	a.c.mu.Lock()
+	a.c.settings = cfg
+	a.c.mu.Unlock()
+	return cfg, nil
+}
+
+func (a *AppRPC) SaveFocusProfile(input store.FocusProfile) (store.FocusProfile, error) {
+	if strings.TrimSpace(input.Name) == "" {
+		return store.FocusProfile{}, fmt.Errorf("profile name is required")
+	}
+
+	a.c.mu.Lock()
+	cfg := a.c.settings
+	a.c.mu.Unlock()
+	cfg.Profiles = cloneFocusProfiles(cfg.Profiles)
+
+	id := strings.TrimSpace(input.ID)
+	existing := make(map[string]int, len(cfg.Profiles))
+	for i, p := range cfg.Profiles {
+		existing[p.ID] = i
+	}
+	if id == "" {
+		base := fmt.Sprintf("profile-%d", time.Now().UnixMilli())
+		id = base
+		for n := 2; ; n++ {
+			if _, ok := existing[id]; !ok {
+				break
+			}
+			id = fmt.Sprintf("%s-%d", base, n)
+		}
+		input.ID = id
+	}
+	saved := store.NormalizeFocusProfile(input)
+	if saved.Name == "" || saved.ID == "" {
+		return store.FocusProfile{}, fmt.Errorf("profile name is required")
+	}
+
+	if idx, ok := existing[saved.ID]; ok {
+		cfg.Profiles[idx] = saved
+	} else {
+		if len(cfg.Profiles) >= 16 {
+			return store.FocusProfile{}, fmt.Errorf("maximum of 16 focus profiles")
+		}
+		cfg.Profiles = append(cfg.Profiles, saved)
+	}
+
+	cfg, err := a.persistSettingsCopy(cfg)
+	if err != nil {
+		return store.FocusProfile{}, err
+	}
+	for _, p := range cfg.Profiles {
+		if p.ID == saved.ID {
+			saved = p
+			break
+		}
+	}
+	a.c.broadcast(nil, nil)
+	return saved, nil
+}
+
+func (a *AppRPC) DeleteFocusProfile(id string) error {
+	id = strings.TrimSpace(id)
+	a.c.mu.Lock()
+	cfg := a.c.settings
+	a.c.mu.Unlock()
+
+	next := make([]store.FocusProfile, 0, len(cfg.Profiles))
+	for _, p := range cfg.Profiles {
+		if p.ID != id {
+			next = append(next, p)
+		}
+	}
+	cfg.Profiles = next
+	if cfg.ActiveProfileID == id {
+		cfg.ActiveProfileID = ""
+	}
+	if _, err := a.persistSettingsCopy(cfg); err != nil {
+		return err
+	}
+	a.c.broadcast(nil, nil)
+	return nil
+}
+
+func (a *AppRPC) ApplyFocusProfile(id string) error {
+	a.c.mu.Lock()
+	prev := a.c.settings
+	a.c.mu.Unlock()
+
+	cfg, _, ok := store.ApplyFocusProfile(prev, id)
+	if !ok {
+		return fmt.Errorf("focus profile not found: %s", id)
+	}
+	cfg, err := a.persistSettingsCopy(cfg)
+	if err != nil {
+		return err
+	}
+	if a.c.engine != nil {
+		a.c.engine.UpdateSettings(cfg)
+	}
+	if a.c.guardEval != nil {
+		a.c.guardEval.ClearSnooze()
+	}
+	if a.c.engine != nil {
+		a.c.refreshTray(a.c.engine.Snapshot())
+	}
+	a.c.broadcast(nil, nil)
+	return nil
 }
 
 func (a *AppRPC) MoveWindowBy(dx, dy float64) {
@@ -2510,6 +2704,8 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	ambientCfg := a.c.settings.Ambient
 	focusGuardCfg := a.c.settings.FocusGuard
 	locale := i18n.Resolve(a.c.settings.Language)
+	profiles := append([]store.FocusProfile(nil), a.c.settings.Profiles...)
+	activeProfileID := a.c.settings.ActiveProfileID
 	a.c.mu.Unlock()
 	if win == nil || win.IsDestroyed() {
 		return
@@ -2602,6 +2798,24 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Reset() },
 		},
 		mygo.Separator(),
+	)
+	if len(profiles) > 0 {
+		profilesSubmenu := make([]*mygo.MenuItem, 0, len(profiles))
+		for _, p := range profiles {
+			profID := p.ID
+			profilesSubmenu = append(profilesSubmenu, &mygo.MenuItem{
+				Label:   focusProfileMenuLabel(locale, p),
+				Type:    mygo.MenuItemRadio,
+				Checked: p.ID == activeProfileID,
+				Click:   func(*mygo.MenuItem, *mygo.Window) { _ = a.ApplyFocusProfile(profID) },
+			})
+		}
+		items = append(items, &mygo.MenuItem{
+			Label:   i18n.T(locale, "menu.focusProfiles"),
+			Submenu: profilesSubmenu,
+		})
+	}
+	items = append(items,
 		&mygo.MenuItem{
 			Label:   i18n.T(locale, "menu.flowMode"),
 			Type:    mygo.MenuItemCheckbox,
