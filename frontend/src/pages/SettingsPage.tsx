@@ -9,6 +9,7 @@ import {
   ImportThemeZip,
   ListOpenWindows,
   OpenThemesDir,
+  PreviewBreakGuide,
   ResetPetPosition,
   SetScale,
   SettingsClose,
@@ -27,6 +28,9 @@ import type {
   AppearanceMode,
   AppStatePayload,
   AutoHideSettings,
+  BreakGuideKind,
+  BreakGuideMode,
+  BreakGuideSettings,
   FocusGuardSettings,
   LanguageMode,
   OpenWindowInfo,
@@ -66,6 +70,11 @@ const DEFAULT_HOTKEYS: Record<HotkeyField, string> = {
   hotkeyToggle: "Ctrl+Alt+P",
   hotkeyVisibility: "Ctrl+Alt+H",
   hotkeyClickThrough: "Ctrl+Alt+T",
+};
+
+const DEFAULT_BREAK_GUIDE: BreakGuideSettings = {
+  mode: "card",
+  kind: "breathing",
 };
 
 const DEFAULT_RHYTHM = {
@@ -413,6 +422,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   );
 
   const tags = settings.tags ?? [];
+  const breakGuide: BreakGuideSettings = settings.breakGuide ?? DEFAULT_BREAK_GUIDE;
   const activeTag = settings.activeTag ?? "";
   const isStopwatchMode = settings.timerMode === "stopwatch";
   const appearance: AppearanceMode = settings.appearance ?? "system";
@@ -1092,6 +1102,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         whitelistProcesses: [...DEFAULT_AUTO_HIDE.whitelistProcesses],
       },
       wellnessReminders: true,
+      breakGuide: { ...DEFAULT_BREAK_GUIDE },
       wheelScaleMode: "ctrl",
       petOpacity: 1.0,
       language: "system",
@@ -1881,6 +1892,85 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   {t("settings.tags.addBtn")}
                 </button>
               </form>
+            </section>
+
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot is-cyan" />
+                  {t("settings.breakGuide.title")}
+                </h2>
+                <div className="inline-controls is-nowrap">
+                  <span className="card-hint">
+                    {breakGuide.mode === "off"
+                      ? t("settings.breakGuide.statusOff")
+                      : breakGuide.mode === "mask"
+                        ? t("settings.breakGuide.statusMask")
+                        : t("settings.breakGuide.statusCard")}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => {
+                      void PreviewBreakGuide().catch(() => {});
+                    }}
+                  >
+                    {t("settings.breakGuide.previewBtn")}
+                  </button>
+                </div>
+              </div>
+
+              <div className="mode-bar">
+                <div className="mode-segment" role="group" aria-label={t("settings.breakGuide.modeAria")}>
+                  {(["off", "card", "mask"] as BreakGuideMode[]).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={`mode-seg-btn${breakGuide.mode === mode ? " is-active" : ""}`}
+                      onClick={() => patchSettings({ breakGuide: { ...breakGuide, mode } })}
+                    >
+                      {mode === "off"
+                        ? t("settings.breakGuide.modeOff")
+                        : mode === "mask"
+                          ? t("settings.breakGuide.modeMask")
+                          : t("settings.breakGuide.modeCard")}
+                    </button>
+                  ))}
+                </div>
+                <span className="mode-hint">
+                  {breakGuide.mode === "off"
+                    ? t("settings.breakGuide.modeHintOff")
+                    : breakGuide.mode === "mask"
+                      ? t("settings.breakGuide.modeHintMask")
+                      : t("settings.breakGuide.modeHintCard")}
+                </span>
+              </div>
+
+              <div
+                className="preset-row is-two"
+                role="group"
+                aria-label={t("settings.breakGuide.kindAria")}
+              >
+                {(["breathing", "eyeRest"] as BreakGuideKind[]).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className={`preset-btn${breakGuide.kind === kind ? " is-active" : ""}`}
+                    onClick={() => patchSettings({ breakGuide: { ...breakGuide, kind } })}
+                  >
+                    <span className="preset-label">
+                      {kind === "eyeRest"
+                        ? t("settings.breakGuide.kindEyeRest")
+                        : t("settings.breakGuide.kindBreathing")}
+                    </span>
+                    <span className="preset-sub">
+                      {kind === "eyeRest"
+                        ? t("settings.breakGuide.kindEyeRestSub")
+                        : t("settings.breakGuide.kindBreathingSub")}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </section>
                 </>
               )}

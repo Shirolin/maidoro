@@ -33,6 +33,24 @@ export interface AutoHideSettings {
   whitelistProcesses: string[];
 }
 
+export type BreakGuideMode = "off" | "card" | "mask";
+
+export type BreakGuideKind = "breathing" | "eyeRest";
+
+export interface BreakGuideSettings {
+  mode: BreakGuideMode;
+  kind: BreakGuideKind;
+}
+
+export interface BreakGuideState {
+  active: boolean;
+  sessionId?: string;
+  mode: BreakGuideMode;
+  kind: BreakGuideKind;
+  preview?: boolean;
+  snoozed?: boolean;
+}
+
 export interface OpenWindowInfo {
   processName: string;
   title: string;
@@ -94,6 +112,7 @@ export interface Settings {
   dailyGoalMinutes: number;
   wellnessReminders: boolean;
   overtimeEnabled?: boolean;
+  breakGuide?: BreakGuideSettings;
   wheelScaleMode?: WheelScaleMode;
   petOpacity?: number;
   language?: LanguageMode;
@@ -378,6 +397,7 @@ export interface AppStatePayload {
   autoMuteActive?: boolean;
   autoHideReason?: "" | "fullscreen" | "process";
   tasks?: TaskQueue;
+  breakGuide?: BreakGuideState | null;
 }
 
 export interface MyGoRuntime {

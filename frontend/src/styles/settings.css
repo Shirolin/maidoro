@@ -3955,3 +3955,7 @@ button.tag-stat-row.is-clickable.is-selected {
   font-size: 11.5px;
   color: var(--text-muted);
 }
+
+.preset-row.is-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}

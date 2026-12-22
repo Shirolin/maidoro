@@ -58,6 +58,7 @@ type SettingsPatch struct {
 	DailyGoalMinutes      *int                      `json:"dailyGoalMinutes,omitempty"`
 	WellnessReminders     *bool                     `json:"wellnessReminders,omitempty"`
 	OvertimeEnabled       *bool                     `json:"overtimeEnabled,omitempty"`
+	BreakGuide            *store.BreakGuideSettings `json:"breakGuide,omitempty"`
 	WheelScaleMode        *string                   `json:"wheelScaleMode,omitempty"`
 	PetOpacity            *float64                  `json:"petOpacity,omitempty"`
 	Language              *string                   `json:"language,omitempty"`
@@ -132,6 +133,7 @@ type AppStatePayload struct {
 	AutoMuteActive    bool               `json:"autoMuteActive"`
 	AutoHideReason    string             `json:"autoHideReason,omitempty"`
 	Tasks             store.TaskQueue    `json:"tasks"`
+	BreakGuide        *BreakGuideState   `json:"breakGuide,omitempty"`
 }
 
 // Controller orchestrates Maidoro's windows, tray, timer, store, theme manager, and lifecycle.
@@ -152,10 +154,14 @@ type Controller struct {
 	lastGoalAchievedDate string
 	pendingGoalReached   bool
 
-	petWin      *mygo.Window
-	settingsWin *mygo.Window
-	noteFlyout  *mygo.Window
-	taskFlyout  *mygo.Window
+	petWin                *mygo.Window
+	settingsWin           *mygo.Window
+	noteFlyout            *mygo.Window
+	taskFlyout            *mygo.Window
+	breakGuideWin         *mygo.Window
+	breakGuide            BreakGuideState
+	breakGuideGen         uint64
+	breakGuideSnoozeTimer *time.Timer
 
 	tray             *mygo.Tray
 	trayToggleItem   *mygo.MenuItem
@@ -317,6 +323,7 @@ func (c *Controller) Shutdown() {
 		c.offThemeUpdated()
 		c.offThemeUpdated = nil
 	}
+	c.stopBreakGuideSnoozeTimer()
 	c.mu.Lock()
 	tray := c.tray
 	c.tray = nil
@@ -751,6 +758,8 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	petVisible := c.vis.EffectiveVisible()
 	autoMute := c.vis.AutoMuteActive()
 	autoHide := c.vis.AutoHideActive()
+	breakGuideMode := c.settings.BreakGuide.Mode
+	breakGuideKind := c.settings.BreakGuide.Kind
 	var levelUp *store.BondSummary
 	var goalReached bool
 	if ev.Type == timer.EventComplete {
@@ -795,6 +804,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	switch ev.Type {
 	case timer.EventFocusStart:
 		c.guardEval.ClearSnooze()
+		c.dismissBreakGuideIfNotPreview()
 		dialogue = makeDialogue("focusStart")
 		sound = makeSound("start")
 	case timer.EventFocusHalf:
@@ -814,7 +824,11 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 			}
 		}
 		sound = makeSound("break")
+		if !autoHide && breakGuideMode != store.BreakGuideModeOff {
+			c.showBreakGuide(breakGuideMode, breakGuideKind, false)
+		}
 	case timer.EventBreakEnd:
+		c.dismissBreakGuideIfNotPreview()
 		dialogue = makeDialogue("breakEnd")
 		sound = makeSound("complete")
 		if !autoHide {
@@ -822,6 +836,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		}
 	case timer.EventComplete:
 		c.guardEval.ClearSnooze()
+		c.dismissBreakGuideIfNotPreview()
 		if levelUp != nil {
 			dialogue = &DialogueEvent{
 				ID:        c.nextID("dlg"),
@@ -988,15 +1003,21 @@ func (c *Controller) applyAutoHideDecision(d guard.AutoHideDecision) {
 	win := c.petWin
 	nf := c.noteFlyout
 	tf := c.taskFlyout
+	bg := c.breakGuideWin
+	bgActive := c.breakGuide.Active
 	c.mu.Unlock()
 
 	if visChanged {
 		if visible {
 			showIfAlive(win)
+			if bgActive {
+				showIfAlive(bg)
+			}
 		} else {
 			hideIfAlive(win)
 			hideIfAlive(nf)
 			hideIfAlive(tf)
+			hideIfAlive(bg)
 		}
 	}
 	if stateChanged {
@@ -1054,6 +1075,11 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 	autoHideActive := c.vis.AutoHideActive()
 	autoMuteActive := c.vis.AutoMuteActive()
 	autoHideReason := string(c.vis.Reason())
+	var breakGuide *BreakGuideState
+	if c.breakGuide.Active || c.breakGuide.Snoozed {
+		cp := c.breakGuide
+		breakGuide = &cp
+	}
 	c.mu.Unlock()
 
 	now := time.Now()
@@ -1089,6 +1115,7 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 		AutoMuteActive:    autoMuteActive,
 		AutoHideReason:    autoHideReason,
 		Tasks:             tasks,
+		BreakGuide:        breakGuide,
 	}
 }
 
@@ -1488,6 +1515,7 @@ func (a *AppRPC) TimerToggle() {
 
 func (a *AppRPC) TimerSkip() {
 	a.c.guardEval.ClearSnooze()
+	a.c.dismissBreakGuideIfNotPreview()
 	a.c.engine.Skip()
 }
 
@@ -1505,12 +1533,59 @@ func (a *AppRPC) TimerExtend(minutes int) {
 
 func (a *AppRPC) TimerReset() {
 	a.c.guardEval.ClearSnooze()
+	a.c.dismissBreakGuideIfNotPreview()
 	a.c.engine.Reset()
 }
 
 func (a *AppRPC) SnoozeFocusGuard() {
 	a.c.guardEval.SnoozeRound()
 	a.c.broadcast(nil, nil)
+}
+
+func (a *AppRPC) DismissBreakGuide() {
+	a.c.dismissBreakGuide(true)
+}
+
+func (a *AppRPC) SnoozeBreakGuide(seconds int) {
+	a.c.snoozeBreakGuide(seconds)
+}
+
+func (a *AppRPC) PreviewBreakGuide() {
+	a.c.mu.Lock()
+	cfg := a.c.settings.BreakGuide
+	a.c.mu.Unlock()
+	mode := cfg.Mode
+	if mode != store.BreakGuideModeCard && mode != store.BreakGuideModeMask {
+		mode = store.BreakGuideModeCard
+	}
+	a.c.showBreakGuide(mode, cfg.Kind, true)
+}
+
+func (a *AppRPC) SetBreakGuideInputRegions(rects []InputRect) {
+	a.c.mu.Lock()
+	win := a.c.breakGuideWin
+	a.c.mu.Unlock()
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+
+	out := make([]mygo.Rectangle, 0, len(rects))
+	for _, r := range rects {
+		w := int(math.Ceil(r.Width))
+		h := int(math.Ceil(r.Height))
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		out = append(out, mygo.Rectangle{
+			X:      int(math.Floor(r.X)),
+			Y:      int(math.Floor(r.Y)),
+			Width:  w,
+			Height: h,
+		})
+	}
+	if len(out) > 0 {
+		win.SetInputRegion(out)
+	}
 }
 
 func (a *AppRPC) ListOpenWindows() []guard.WindowInfo {
@@ -1671,6 +1746,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if patch.OvertimeEnabled != nil {
 		cfg.OvertimeEnabled = *patch.OvertimeEnabled
 	}
+	if patch.BreakGuide != nil {
+		cfg.BreakGuide = *patch.BreakGuide
+	}
 	if patch.WheelScaleMode != nil {
 		cfg.WheelScaleMode = *patch.WheelScaleMode
 	}
@@ -1737,6 +1815,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	}
 	if patch.AutoHide != nil {
 		a.c.reevaluateAutoHide()
+	}
+	if patch.BreakGuide != nil {
+		a.c.applyBreakGuideSettings(prev.BreakGuide, cfg.BreakGuide)
 	}
 
 	if cfg.ActiveTheme != prev.ActiveTheme ||
@@ -2141,6 +2222,7 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	a.c.engine.UpdateSettings(cfg)
 	a.c.guardEval.ClearSnooze()
 	a.c.reevaluateAutoHide()
+	a.c.applyBreakGuideSettings(prevCfg.BreakGuide, cfg.BreakGuide)
 	if cfg.HotkeyToggle != prevCfg.HotkeyToggle ||
 		cfg.HotkeyVisibility != prevCfg.HotkeyVisibility ||
 		cfg.HotkeyClickThrough != prevCfg.HotkeyClickThrough ||

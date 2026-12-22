@@ -2,6 +2,9 @@ import type {
   AppStatePayload,
   AutoHideSettings,
   BackupResult,
+  BreakGuideKind,
+  BreakGuideMode,
+  BreakGuideSettings,
   DailyStat,
   ExportCSVResult,
   ImportThemeResult,
@@ -318,6 +321,11 @@ const MOCK_DIALOGUES: Record<string, string[]> = {
   poke: ["欸？！主人快专心啦。", "呀，会痒的啦~ 我在认真帮你看时间呢！", "戳我也要先把这一轮做完哦。"],
 };
 
+const DEFAULT_MOCK_BREAK_GUIDE: BreakGuideSettings = {
+  mode: "card",
+  kind: "breathing",
+};
+
 const DEFAULT_MOCK_AUTO_HIDE: AutoHideSettings = {
   hidePet: true,
   muteSound: true,
@@ -344,6 +352,8 @@ class MockBackend {
   private autoHideSuppressed = false;
   private autoMute = false;
   private autoHideSimReason: "" | "fullscreen" | "process" = "";
+  private breakGuideSnoozeHandle: number | null = null;
+  private breakGuideReturnHash = "#/pet";
 
   private state: AppStatePayload;
 
@@ -394,6 +404,7 @@ class MockBackend {
       dailyGoalMinutes: 100,
       wellnessReminders: true,
       overtimeEnabled: false,
+      breakGuide: { ...DEFAULT_MOCK_BREAK_GUIDE },
       wheelScaleMode: "ctrl",
       petOpacity: 1.0,
       language: "system",
@@ -498,7 +509,62 @@ class MockBackend {
       autoHideActive: false,
       autoMuteActive: false,
       autoHideReason: "",
+      breakGuide: null,
     };
+  }
+
+  private normalizeBreakGuide(raw?: BreakGuideSettings | null): BreakGuideSettings {
+    const mode: BreakGuideMode = raw?.mode === "card" || raw?.mode === "mask" ? raw.mode : "off";
+    const kind: BreakGuideKind = raw?.kind === "eyeRest" ? "eyeRest" : "breathing";
+    return { mode, kind };
+  }
+
+  private clearBreakGuideSnooze(): void {
+    if (this.breakGuideSnoozeHandle !== null) {
+      window.clearTimeout(this.breakGuideSnoozeHandle);
+      this.breakGuideSnoozeHandle = null;
+    }
+  }
+
+  private leaveBreakGuideRoute(): void {
+    if (window.location.hash.startsWith("#/break-guide")) {
+      window.location.hash = this.breakGuideReturnHash || "#/pet";
+    }
+  }
+
+  private showMockBreakGuide(mode: BreakGuideMode, kind: BreakGuideKind, preview: boolean): void {
+    this.clearBreakGuideSnooze();
+    const resolvedMode: BreakGuideMode = mode === "mask" ? "mask" : "card";
+    const resolvedKind: BreakGuideKind = kind === "eyeRest" ? "eyeRest" : "breathing";
+    if (!window.location.hash.startsWith("#/break-guide")) {
+      this.breakGuideReturnHash = window.location.hash || "#/pet";
+      window.location.hash = "#/break-guide";
+    }
+    this.state.breakGuide = {
+      active: true,
+      sessionId: this.nextId("bg"),
+      mode: resolvedMode,
+      kind: resolvedKind,
+      preview,
+      snoozed: false,
+    };
+  }
+
+  private dismissMockBreakGuide(clearSnooze: boolean, leaveRoute = true): void {
+    if (clearSnooze) this.clearBreakGuideSnooze();
+    const current = this.state.breakGuide;
+    if (!current?.active && !current?.preview && (!current?.snoozed || !clearSnooze)) {
+      return;
+    }
+    this.state.breakGuide = {
+      active: false,
+      sessionId: current?.sessionId,
+      mode: current?.mode ?? "card",
+      kind: current?.kind ?? "breathing",
+      preview: false,
+      snoozed: clearSnooze ? false : Boolean(current?.snoozed),
+    };
+    if (leaveRoute) this.leaveBreakGuideRoute();
   }
 
   private autoHideSettings(): AutoHideSettings {
@@ -796,6 +862,9 @@ class MockBackend {
     t.overtime = false;
     t.overtimeSeconds = 0;
 
+    if (!(this.state.breakGuide?.active && this.state.breakGuide.preview)) {
+      this.dismissMockBreakGuide(true, finishedPhase !== "focus");
+    }
     this.emit("complete", "complete");
 
     if (
@@ -836,6 +905,14 @@ class MockBackend {
       t.overtimeSeconds = 0;
     }
     this.startLoop();
+    if (isFresh && (phase === "shortBreak" || phase === "longBreak")) {
+      const bg = this.normalizeBreakGuide(this.state.settings.breakGuide);
+      if (bg.mode !== "off") {
+        this.showMockBreakGuide(bg.mode, bg.kind, false);
+      }
+    } else if (isFresh && phase === "focus") {
+      this.dismissMockBreakGuide(true);
+    }
     this.emit(
       isFresh ? (phase === "focus" ? "focusStart" : "breakStart") : undefined,
       isFresh ? (phase === "focus" ? "start" : "break") : undefined,
@@ -859,6 +936,7 @@ class MockBackend {
   }
 
   async timerSkip(): Promise<void> {
+    this.dismissMockBreakGuide(true);
     this.stopLoop();
     const t = this.state.timer;
     if (t.elapsedSeconds >= 60) {
@@ -948,6 +1026,7 @@ class MockBackend {
   }
 
   async timerReset(): Promise<void> {
+    this.dismissMockBreakGuide(true);
     this.stopLoop();
     const t = this.state.timer;
     t.state = "idle";
@@ -974,7 +1053,19 @@ class MockBackend {
           : [...prev.whitelistProcesses],
       };
     }
+    if (patch.breakGuide) {
+      nextSettings.breakGuide = this.normalizeBreakGuide(patch.breakGuide);
+    }
     this.state.settings = nextSettings;
+    if (patch.breakGuide && nextSettings.breakGuide?.mode === "off") {
+      this.dismissMockBreakGuide(true);
+    } else if (patch.breakGuide && this.state.breakGuide?.active) {
+      this.state.breakGuide = {
+        ...this.state.breakGuide,
+        mode: nextSettings.breakGuide?.mode === "mask" ? "mask" : "card",
+        kind: nextSettings.breakGuide?.kind === "eyeRest" ? "eyeRest" : "breathing",
+      };
+    }
     if (patch.autoHide) {
       this.applySimulatedAutoHide();
     }
@@ -1070,6 +1161,49 @@ class MockBackend {
   async snoozeFocusGuard(): Promise<void> {
     this.state.guardSnoozed = true;
     this.emit();
+  }
+
+  async dismissBreakGuide(): Promise<void> {
+    this.dismissMockBreakGuide(true);
+    this.emit();
+  }
+
+  async snoozeBreakGuide(seconds = 120): Promise<void> {
+    const ms = Math.min(600, Math.max(10, seconds || 120)) * 1000;
+    this.clearBreakGuideSnooze();
+    const current = this.state.breakGuide;
+    this.state.breakGuide = {
+      active: false,
+      sessionId: current?.sessionId,
+      mode: current?.mode ?? "card",
+      kind: current?.kind ?? "breathing",
+      preview: false,
+      snoozed: true,
+    };
+    this.leaveBreakGuideRoute();
+    this.breakGuideSnoozeHandle = window.setTimeout(() => {
+      this.breakGuideSnoozeHandle = null;
+      const t = this.state.timer;
+      const bg = this.normalizeBreakGuide(this.state.settings.breakGuide);
+      const stillBreak = t.state === "shortBreak" || t.state === "longBreak";
+      if (stillBreak && bg.mode !== "off") {
+        this.showMockBreakGuide(bg.mode, bg.kind, false);
+      } else if (this.state.breakGuide) {
+        this.state.breakGuide = { ...this.state.breakGuide, snoozed: false };
+      }
+      this.emit();
+    }, ms);
+    this.emit();
+  }
+
+  async previewBreakGuide(): Promise<void> {
+    const bg = this.normalizeBreakGuide(this.state.settings.breakGuide);
+    this.showMockBreakGuide(bg.mode === "off" ? "card" : bg.mode, bg.kind, true);
+    this.emit();
+  }
+
+  async setBreakGuideInputRegions(_rects: InputRect[]): Promise<void> {
+    // No-op in browser preview.
   }
 
   async listOpenWindows(): Promise<OpenWindowInfo[]> {
@@ -1599,6 +1733,26 @@ export function SnoozeFocusGuard(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("SnoozeFocusGuard") : mockBackend.snoozeFocusGuard();
 }
 
+export function DismissBreakGuide(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("DismissBreakGuide") : mockBackend.dismissBreakGuide();
+}
+
+export function SnoozeBreakGuide(seconds = 120): Promise<void> {
+  return isMyGoRuntime()
+    ? invoke<void>("SnoozeBreakGuide", seconds)
+    : mockBackend.snoozeBreakGuide(seconds);
+}
+
+export function PreviewBreakGuide(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("PreviewBreakGuide") : mockBackend.previewBreakGuide();
+}
+
+export function SetBreakGuideInputRegions(rects: InputRect[]): Promise<void> {
+  return isMyGoRuntime()
+    ? invoke<void>("SetBreakGuideInputRegions", rects)
+    : mockBackend.setBreakGuideInputRegions(rects);
+}
+
 export function ListOpenWindows(): Promise<OpenWindowInfo[]> {
   return isMyGoRuntime() ? invoke<OpenWindowInfo[]>("ListOpenWindows") : mockBackend.listOpenWindows();
 }
@@ -1792,6 +1946,10 @@ export const bridge = {
   ExportCSV,
   Poke,
   SnoozeFocusGuard,
+  DismissBreakGuide,
+  SnoozeBreakGuide,
+  PreviewBreakGuide,
+  SetBreakGuideInputRegions,
   ListOpenWindows,
   SimulateAutoHide,
   ToggleMockUserHidden,
