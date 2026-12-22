@@ -199,6 +199,39 @@ export interface Messages {
   "settings.rhythm.overtimeName": string;
   "settings.rhythm.overtimeDesc": string;
 
+  // SettingsPage: Focus Profiles
+  "settings.profiles.title": string;
+  "settings.profiles.hint": string;
+  "settings.profiles.addBtn": string;
+  "settings.profiles.empty": string;
+  "settings.profiles.countHint": string; // {count}
+  "settings.profiles.builtin.coding": string;
+  "settings.profiles.builtin.reading": string;
+  "settings.profiles.builtin.flow": string;
+  "settings.profiles.badgeActive": string;
+  "settings.profiles.badgeCustomized": string;
+  "settings.profiles.reapply": string;
+  "settings.profiles.apply": string;
+  "settings.profiles.edit": string;
+  "settings.profiles.delete": string;
+  "settings.profiles.deleteConfirm": string;
+  "settings.profiles.nameLabel": string;
+  "settings.profiles.namePlaceholder": string;
+  "settings.profiles.fillCurrent": string;
+  "settings.profiles.timerMode": string;
+  "settings.profiles.tagLabel": string;
+  "settings.profiles.tagNone": string;
+  "settings.profiles.ambientLabel": string;
+  "settings.profiles.tickingLabel": string;
+  "settings.profiles.guardLabel": string;
+  "settings.profiles.saveBtn": string;
+  "settings.profiles.cancelBtn": string;
+  "settings.profiles.chipAmbientOn": string;
+  "settings.profiles.chipAmbientOff": string;
+  "settings.profiles.chipGuardOn": string;
+  "settings.profiles.chipGuardOff": string;
+  "settings.profiles.metaFlow": string;
+
   // SettingsPage: Tags
   "settings.tags.title": string;
   "settings.tags.countHint": string; // {count}
@@ -478,6 +511,12 @@ export interface Messages {
   "toast.readWindowsFailed": string; // {err}
   "toast.presetAppliedNext": string; // {label}
   "toast.presetApplied": string; // {label}
+  "toast.profileApplied": string; // {name}
+  "toast.profileAppliedNext": string; // {name}
+  "toast.profileSaved": string; // {name}
+  "toast.profileDeleted": string; // {name}
+  "toast.profileNameRequired": string;
+  "toast.profileLimit": string;
   "toast.rhythmResetNext": string;
   "toast.rhythmReset": string;
   "toast.hotkeysReset": string;

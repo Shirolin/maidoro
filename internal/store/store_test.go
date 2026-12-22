@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"encoding/csv"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -1385,5 +1386,326 @@ func TestSoundExperienceSettingsNormalizeAndLegacy(t *testing.T) {
 
 	if !IsAllowedCustomAudioExt("room.flac") || !IsAllowedCustomAudioExt("A.OGG") || IsAllowedCustomAudioExt("x.m4a") {
 		t.Fatalf("IsAllowedCustomAudioExt mismatch")
+	}
+}
+
+func TestFocusProfilesDefaultsMigrationAndApply(t *testing.T) {
+	t.Run("fresh store has default profiles", func(t *testing.T) {
+		st, err := New(t.TempDir())
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		cfg, err := st.LoadSettings()
+		if err != nil {
+			t.Fatalf("LoadSettings: %v", err)
+		}
+		if cfg.ActiveProfileID != "" {
+			t.Fatalf("expected empty ActiveProfileID, got %q", cfg.ActiveProfileID)
+		}
+		defs := DefaultFocusProfiles()
+		if len(cfg.Profiles) != len(defs) {
+			t.Fatalf("expected %d default profiles, got %d", len(defs), len(cfg.Profiles))
+		}
+		for i, want := range defs {
+			got := cfg.Profiles[i]
+			if got.ID != want.ID || got.Name != want.Name || got.TimerMode != want.TimerMode ||
+				got.FocusMinutes != want.FocusMinutes || got.Tag != want.Tag ||
+				got.FocusGuardEnabled != want.FocusGuardEnabled {
+				t.Fatalf("profile[%d] mismatch: %+v vs %+v", i, got, want)
+			}
+		}
+	})
+
+	t.Run("legacy json without profiles migrates to defaults", func(t *testing.T) {
+		dir := t.TempDir()
+		legacy := `{"focusMinutes":30,"timerMode":"countdown","activeTheme":"pink-maid"}`
+		if err := os.WriteFile(filepath.Join(dir, settingsFileName), []byte(legacy), 0o644); err != nil {
+			t.Fatalf("write legacy: %v", err)
+		}
+		st, err := New(dir)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		cfg, err := st.LoadSettings()
+		if err != nil {
+			t.Fatalf("LoadSettings: %v", err)
+		}
+		if cfg.FocusMinutes != 30 {
+			t.Fatalf("expected focusMinutes=30 preserved, got %d", cfg.FocusMinutes)
+		}
+		if cfg.ActiveProfileID != "" {
+			t.Fatalf("expected empty ActiveProfileID after legacy migrate, got %q", cfg.ActiveProfileID)
+		}
+		if len(cfg.Profiles) != 3 {
+			t.Fatalf("expected default profiles on missing key, got %d", len(cfg.Profiles))
+		}
+		if cfg.Profiles[0].ID != ProfileIDBuiltinCoding {
+			t.Fatalf("expected builtin-coding first, got %+v", cfg.Profiles[0])
+		}
+	})
+
+	t.Run("explicit empty profiles stays empty", func(t *testing.T) {
+		dir := t.TempDir()
+		raw := `{"focusMinutes":25,"profiles":[]}`
+		if err := os.WriteFile(filepath.Join(dir, settingsFileName), []byte(raw), 0o644); err != nil {
+			t.Fatalf("write empty profiles: %v", err)
+		}
+		st, err := New(dir)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		cfg, err := st.LoadSettings()
+		if err != nil {
+			t.Fatalf("LoadSettings: %v", err)
+		}
+		if len(cfg.Profiles) != 0 {
+			t.Fatalf("explicit empty profiles must not resurrect defaults, got %+v", cfg.Profiles)
+		}
+	})
+}
+
+func TestFocusProfileNormalization(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	cfg := DefaultSettings()
+	cfg.ActiveProfileID = "missing-id"
+	cfg.Profiles = []FocusProfile{
+		{
+			ID:                    "  keep-me  ",
+			Name:                  "  深度工作  ",
+			TimerMode:             "nope",
+			FocusMinutes:          999,
+			ShortBreakMinutes:     0,
+			LongBreakMinutes:      -3,
+			RoundsBeforeLongBreak: 99,
+			Tag:                   "  编码  ",
+			Ambient: FocusProfileAmbient{
+				Tracks: map[string]float64{"rain": 1.8, "unknown": 0.9, "cafe": -0.2},
+			},
+		},
+		{ID: "empty-name", Name: "   "},
+		{ID: "", Name: "no-id"},
+		{ID: "keep-me", Name: "duplicate"},
+		{ID: "second", Name: "第二"},
+	}
+	for i := 0; i < 20; i++ {
+		cfg.Profiles = append(cfg.Profiles, FocusProfile{
+			ID:   fmt.Sprintf("extra-%d", i),
+			Name: fmt.Sprintf("extra-%d", i),
+		})
+	}
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	loaded, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings: %v", err)
+	}
+	if loaded.ActiveProfileID != "" {
+		t.Fatalf("dangling ActiveProfileID should be cleared, got %q", loaded.ActiveProfileID)
+	}
+	if len(loaded.Profiles) != maxProfileCount {
+		t.Fatalf("expected cap %d, got %d", maxProfileCount, len(loaded.Profiles))
+	}
+	first := loaded.Profiles[0]
+	if first.ID != "keep-me" || first.Name != "深度工作" {
+		t.Fatalf("unexpected first profile: %+v", first)
+	}
+	if first.TimerMode != TimerModeCountdown || first.FocusMinutes != 180 ||
+		first.ShortBreakMinutes != 5 || first.LongBreakMinutes != 15 ||
+		first.RoundsBeforeLongBreak != 12 || first.Tag != "编码" {
+		t.Fatalf("unexpected clamped durations/tag: %+v", first)
+	}
+	if _, ok := first.Ambient.Tracks["unknown"]; ok {
+		t.Fatalf("unknown ambient track should be stripped: %+v", first.Ambient.Tracks)
+	}
+	if first.Ambient.Tracks["rain"] != 1 || first.Ambient.Tracks["cafe"] != 0 {
+		t.Fatalf("unexpected clamped tracks: %+v", first.Ambient.Tracks)
+	}
+	if loaded.Profiles[1].ID != "second" {
+		t.Fatalf("duplicate id should be dropped, got %+v", loaded.Profiles[1])
+	}
+}
+
+func TestFocusProfilesBackupRoundTrip(t *testing.T) {
+	src, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New src: %v", err)
+	}
+	cfg := DefaultSettings()
+	cfg.ActiveProfileID = ProfileIDBuiltinReading
+	cfg.Profiles = append(cfg.Profiles, FocusProfile{
+		ID:                    "custom-night",
+		Name:                  "夜读",
+		TimerMode:             TimerModeCountdown,
+		FocusMinutes:          40,
+		ShortBreakMinutes:     8,
+		LongBreakMinutes:      20,
+		RoundsBeforeLongBreak: 3,
+		Tag:                   "阅读",
+		Ambient: FocusProfileAmbient{
+			Enabled: true,
+			Tracks:  map[string]float64{"rain": 0.2, "fireplace": 0.7, "wind": 0, "cafe": 0, "pink": 0},
+		},
+	})
+	if err := src.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	backupPath := filepath.Join(t.TempDir(), "profiles-backup.json")
+	if _, err := src.ExportBackupToFile(backupPath); err != nil {
+		t.Fatalf("ExportBackupToFile: %v", err)
+	}
+
+	dst, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New dst: %v", err)
+	}
+	if _, err := dst.RestoreBackupFromFile(backupPath, "replace"); err != nil {
+		t.Fatalf("RestoreBackupFromFile: %v", err)
+	}
+	loaded, err := dst.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings: %v", err)
+	}
+	if loaded.ActiveProfileID != ProfileIDBuiltinReading {
+		t.Fatalf("ActiveProfileID not restored: %q", loaded.ActiveProfileID)
+	}
+	if len(loaded.Profiles) != 4 || loaded.Profiles[3].ID != "custom-night" || loaded.Profiles[3].FocusMinutes != 40 {
+		t.Fatalf("profiles not restored: %+v", loaded.Profiles)
+	}
+
+	legacyPath := filepath.Join(t.TempDir(), "legacy-no-profiles.json")
+	legacy := `{
+  "format": "maidoro-backup",
+  "version": 1,
+  "exportedAt": "2026-12-22T00:00:00Z",
+  "settings": {"focusMinutes": 33, "timerMode": "countdown"},
+  "windowState": {"scale": 1},
+  "records": []
+}`
+	if err := os.WriteFile(legacyPath, []byte(legacy), 0o644); err != nil {
+		t.Fatalf("write legacy backup: %v", err)
+	}
+	legacyStore, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New legacy: %v", err)
+	}
+	if _, err := legacyStore.RestoreBackupFromFile(legacyPath, "replace"); err != nil {
+		t.Fatalf("legacy restore should succeed: %v", err)
+	}
+	legacyCfg, err := legacyStore.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings after legacy restore: %v", err)
+	}
+	if legacyCfg.FocusMinutes != 33 {
+		t.Fatalf("expected focusMinutes=33, got %d", legacyCfg.FocusMinutes)
+	}
+	if len(legacyCfg.Profiles) != 3 {
+		t.Fatalf("legacy backup without profiles should inherit defaults, got %d", len(legacyCfg.Profiles))
+	}
+}
+
+func TestApplyFocusProfileAtomicAndIsolation(t *testing.T) {
+	cfg := DefaultSettings()
+	cfg.TimerMode = TimerModeCountdown
+	cfg.FocusMinutes = 25
+	cfg.ShortBreakMinutes = 5
+	cfg.LongBreakMinutes = 15
+	cfg.RoundsBeforeLongBreak = 4
+	cfg.ActiveTag = ""
+	cfg.Tags = []string{"工作", "学习"}
+	cfg.Ambient.Enabled = false
+	cfg.Ambient.FollowFocus = true
+	cfg.Ambient.Master = 0.005
+	cfg.Ambient.CustomTrackPath = `C:\music\room.wav`
+	cfg.Ambient.CustomTrackName = "room.wav"
+	cfg.Ambient.CustomTrackVolume = 0.4
+	cfg.Ambient.TickingEnabled = true
+	cfg.Ambient.TickingVolume = 0.2
+	cfg.Ambient.Tracks = map[string]float64{"rain": 0.1, "fireplace": 0, "wind": 0, "cafe": 0, "pink": 0}
+	cfg.FocusGuard.Enabled = false
+	cfg.FocusGuard.SoundAlert = true
+	cfg.FocusGuard.Processes = []string{"steam.exe"}
+	cfg.FocusGuard.TitleKeywords = []string{"youtube"}
+	cfg.ActiveTheme = "pink-casual"
+	cfg.HotkeyToggle = "Ctrl+Shift+P"
+
+	next, prof, ok := ApplyFocusProfile(cfg, ProfileIDBuiltinCoding)
+	if !ok {
+		t.Fatal("expected builtin-coding to apply")
+	}
+	if prof.ID != ProfileIDBuiltinCoding || next.ActiveProfileID != ProfileIDBuiltinCoding {
+		t.Fatalf("active profile not set: prof=%+v next=%q", prof, next.ActiveProfileID)
+	}
+	if next.TimerMode != TimerModeCountdown || next.FocusMinutes != 50 ||
+		next.ShortBreakMinutes != 10 || next.LongBreakMinutes != 20 ||
+		next.RoundsBeforeLongBreak != 4 {
+		t.Fatalf("durations/mode not applied: %+v", next)
+	}
+	if next.ActiveTag != "编码" {
+		t.Fatalf("activeTag=%q", next.ActiveTag)
+	}
+	foundTag := false
+	for _, tag := range next.Tags {
+		if tag == "编码" {
+			foundTag = true
+			break
+		}
+	}
+	if !foundTag {
+		t.Fatalf("missing tag should be appended, got %v", next.Tags)
+	}
+	if !next.Ambient.Enabled || !next.FocusGuard.Enabled {
+		t.Fatalf("ambient/guard enable not applied: ambient=%v guard=%v", next.Ambient.Enabled, next.FocusGuard.Enabled)
+	}
+	if math.Abs(next.Ambient.Tracks["rain"]-0.65) > 0.001 {
+		t.Fatalf("tracks not applied: %+v", next.Ambient.Tracks)
+	}
+	if next.Ambient.TickingEnabled {
+		t.Fatal("tickingEnabled should come from profile (false)")
+	}
+	if next.Ambient.Master != 0.55 {
+		t.Fatalf("master <=0.01 should bump to 0.55, got %v", next.Ambient.Master)
+	}
+	if next.Ambient.FollowFocus != true || next.Ambient.CustomTrackPath == "" ||
+		next.Ambient.CustomTrackName != "room.wav" || next.Ambient.TickingVolume != 0.2 {
+		t.Fatalf("unrelated ambient prefs mutated: %+v", next.Ambient)
+	}
+	if !next.FocusGuard.SoundAlert || len(next.FocusGuard.Processes) != 1 ||
+		next.FocusGuard.Processes[0] != "steam.exe" || next.FocusGuard.TitleKeywords[0] != "youtube" {
+		t.Fatalf("focusGuard extras mutated: %+v", next.FocusGuard)
+	}
+	if next.ActiveTheme != "pink-casual" || next.HotkeyToggle != "Ctrl+Shift+P" {
+		t.Fatalf("unrelated settings mutated: theme=%q hotkey=%q", next.ActiveTheme, next.HotkeyToggle)
+	}
+
+	next.Ambient.Tracks["rain"] = 0.11
+	next.FocusMinutes = 99
+	idx := profileIndexByID(next.Profiles, ProfileIDBuiltinCoding)
+	if idx < 0 {
+		t.Fatal("applied profile missing from list")
+	}
+	saved := next.Profiles[idx]
+	if saved.FocusMinutes != 50 || math.Abs(saved.Ambient.Tracks["rain"]-0.65) > 0.001 {
+		t.Fatalf("mutating applied settings mutated saved profile: %+v", saved)
+	}
+
+	if _, _, ok := ApplyFocusProfile(cfg, "no-such"); ok {
+		t.Fatal("missing profile should return false")
+	}
+
+	cfg.Ambient.Master = 0.8
+	kept, _, ok := ApplyFocusProfile(cfg, ProfileIDBuiltinReading)
+	if !ok {
+		t.Fatal("expected builtin-reading")
+	}
+	if kept.Ambient.Master != 0.8 {
+		t.Fatalf("master >0.01 must be preserved, got %v", kept.Ambient.Master)
+	}
+	if kept.FocusGuard.Enabled {
+		t.Fatal("reading profile should leave guard disabled")
 	}
 }
