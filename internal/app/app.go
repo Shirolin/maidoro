@@ -54,6 +54,7 @@ type SettingsPatch struct {
 	Appearance            *string                   `json:"appearance,omitempty"`
 	Ambient               *store.AmbientSettings    `json:"ambient,omitempty"`
 	FocusGuard            *store.FocusGuardSettings `json:"focusGuard,omitempty"`
+	AutoHide              *store.AutoHideSettings   `json:"autoHide,omitempty"`
 	DailyGoalMinutes      *int                      `json:"dailyGoalMinutes,omitempty"`
 	WellnessReminders     *bool                     `json:"wellnessReminders,omitempty"`
 	OvertimeEnabled       *bool                     `json:"overtimeEnabled,omitempty"`
@@ -127,6 +128,9 @@ type AppStatePayload struct {
 	EffectiveLanguage string             `json:"effectiveLanguage"`
 	GuardSnoozed      bool               `json:"guardSnoozed"`
 	PetVisible        bool               `json:"petVisible"`
+	AutoHideActive    bool               `json:"autoHideActive"`
+	AutoMuteActive    bool               `json:"autoMuteActive"`
+	AutoHideReason    string             `json:"autoHideReason,omitempty"`
 	Tasks             store.TaskQueue    `json:"tasks"`
 }
 
@@ -142,7 +146,7 @@ type Controller struct {
 	mu                   sync.Mutex
 	settings             store.Settings
 	windowState          store.WindowState
-	petVisible           bool
+	vis                  VisibilityState
 	lastBondLevel        int
 	pendingLevelUp       *store.BondSummary
 	lastGoalAchievedDate string
@@ -231,7 +235,6 @@ func NewController() (*Controller, error) {
 		userThemesDir:        userThemesDir,
 		settings:             cfg,
 		windowState:          ws,
-		petVisible:           true,
 		lastBondLevel:        initialBond.Level,
 		lastGoalAchievedDate: initialGoalDate,
 	}
@@ -375,13 +378,15 @@ func (c *Controller) createPetWindow() {
 	_ = win.SetIcon(assets.AppIcon)
 
 	win.OnReadyToShow(func() {
-		win.Show()
 		c.mu.Lock()
-		c.petVisible = true
+		visible := c.vis.EffectiveVisible()
 		activeTheme := c.settings.ActiveTheme
 		bondLevel := c.lastBondLevel
 		locale := i18n.Resolve(c.settings.Language)
 		c.mu.Unlock()
+		if visible {
+			win.Show()
+		}
 		c.refreshTray(c.engine.Snapshot())
 		var greeting *DialogueEvent
 		if text := c.themeMgr.PickDialogueWithContext(activeTheme, "greeting", theme.DialogueContext{
@@ -404,8 +409,12 @@ func (c *Controller) createPetWindow() {
 			e.PreventDefault()
 			win.Hide()
 			c.mu.Lock()
-			c.petVisible = false
+			c.vis.SetUserHidden(true)
+			nf := c.noteFlyout
+			tf := c.taskFlyout
 			c.mu.Unlock()
+			hideIfAlive(nf)
+			hideIfAlive(tf)
 			c.refreshTray(c.engine.Snapshot())
 			c.broadcast(nil, nil)
 		}
@@ -584,7 +593,7 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 		return
 	}
 	activeTheme := c.settings.ActiveTheme
-	visible := c.petVisible
+	visible := c.vis.EffectiveVisible()
 	clickThrough := c.windowState.ClickThrough
 	toggleItem := c.trayToggleItem
 	skipItem := c.traySkipItem
@@ -739,7 +748,9 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	dailyGoalMinutes := c.settings.DailyGoalMinutes
 	bondLevel := c.lastBondLevel
 	locale := i18n.Resolve(c.settings.Language)
-	petVisible := c.petVisible
+	petVisible := c.vis.EffectiveVisible()
+	autoMute := c.vis.AutoMuteActive()
+	autoHide := c.vis.AutoHideActive()
 	var levelUp *store.BondSummary
 	var goalReached bool
 	if ev.Type == timer.EventComplete {
@@ -806,7 +817,9 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	case timer.EventBreakEnd:
 		dialogue = makeDialogue("breakEnd")
 		sound = makeSound("complete")
-		c.sendNotification(i18n.T(locale, "notify.breakEnd.title"), dialogueTextOr(dialogue, i18n.T(locale, "notify.breakEnd.fallback")), soundEnabled)
+		if !autoHide {
+			c.sendNotification(i18n.T(locale, "notify.breakEnd.title"), dialogueTextOr(dialogue, i18n.T(locale, "notify.breakEnd.fallback")), soundEnabled || autoMute)
+		}
 	case timer.EventComplete:
 		c.guardEval.ClearSnooze()
 		if levelUp != nil {
@@ -827,7 +840,9 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 			dialogue = makeDialogue("complete")
 		}
 		sound = makeSound("complete")
-		c.sendNotification(i18n.T(locale, "notify.focusDone.title"), dialogueTextOr(dialogue, i18n.T(locale, "notify.focusDone.fallback")), soundEnabled)
+		if !autoHide {
+			c.sendNotification(i18n.T(locale, "notify.focusDone.title"), dialogueTextOr(dialogue, i18n.T(locale, "notify.focusDone.fallback")), soundEnabled || autoMute)
+		}
 	case timer.EventPaused:
 		c.guardEval.ResetTracking()
 		dialogue = makeDialogue("paused")
@@ -839,8 +854,8 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 			Timestamp: time.Now().UnixMilli(),
 		}
 		sound = makeSound("overtime")
-		if !petVisible {
-			c.sendNotification(i18n.T(locale, "notify.overtime.title"), dialogue.Text, soundEnabled)
+		if !petVisible && !autoHide {
+			c.sendNotification(i18n.T(locale, "notify.overtime.title"), dialogue.Text, soundEnabled || autoMute)
 		}
 	case timer.EventTick:
 		// Fast path: per-second timer tick only changes timer.Snapshot unless the calendar day rolled over.
@@ -851,11 +866,14 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		}
 	}
 
+	if autoMute {
+		sound = nil
+	}
 	c.broadcast(dialogue, sound)
 }
 
 func (c *Controller) runFocusGuardLoop(ctx context.Context) {
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
 
 	for {
@@ -863,34 +881,60 @@ func (c *Controller) runFocusGuardLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			c.sampleFocusGuard(now)
+			c.sampleWindowAwareness(now)
 		}
 	}
 }
 
-func (c *Controller) sampleFocusGuard(now time.Time) {
+func (c *Controller) sampleWindowAwareness(now time.Time) {
 	snap := c.engine.Snapshot()
 	focusing := snap.State == timer.StateFocus
+	snoozed := c.guardEval.IsSnoozed()
 
 	c.mu.Lock()
-	guardCfg := c.settings.FocusGuard
-	activeTheme := c.settings.ActiveTheme
-	soundEnabled := c.settings.SoundEnabled
-	petVisible := c.petVisible
+	cfg := c.settings
+	activeTheme := cfg.ActiveTheme
+	soundEnabled := cfg.SoundEnabled
 	bondLevel := c.lastBondLevel
-	locale := i18n.Resolve(c.settings.Language)
+	locale := i18n.Resolve(cfg.Language)
 	c.mu.Unlock()
 
-	if !focusing || !guardCfg.Enabled || c.guardEval.IsSnoozed() {
+	autoHideOn := cfg.AutoHide.HidePet || cfg.AutoHide.MuteSound
+	guardOn := focusing && cfg.FocusGuard.Enabled && !snoozed
+	if !autoHideOn && !guardOn {
 		c.guardEval.ResetTracking()
 		return
 	}
 
-	info, err := c.windowProvider.Foreground()
-	if err != nil {
+	var fgSnap guard.ForegroundSnapshot
+	if c.windowProvider != nil {
+		sampled, err := c.windowProvider.ForegroundSnapshot()
+		if err != nil {
+			return
+		}
+		fgSnap = sampled
+	}
+
+	if autoHideOn {
+		c.applyAutoHideDecision(guard.EvaluateAutoHide(fgSnap, cfg.AutoHide))
+	}
+
+	c.mu.Lock()
+	autoHideActive := c.vis.AutoHideActive()
+	autoMuteActive := c.vis.AutoMuteActive()
+	petVisible := c.vis.EffectiveVisible()
+	c.mu.Unlock()
+
+	if autoHideActive {
+		c.guardEval.ResetTracking()
 		return
 	}
-	alert := c.guardEval.Evaluate(now, focusing, guardCfg, info)
+	if !guardOn {
+		c.guardEval.ResetTracking()
+		return
+	}
+
+	alert := c.guardEval.Evaluate(now, focusing, cfg.FocusGuard, fgSnap.Window)
 	if alert == nil {
 		return
 	}
@@ -905,7 +949,7 @@ func (c *Controller) sampleFocusGuard(now time.Time) {
 	}
 
 	if !petVisible {
-		c.sendNotification(i18n.T(locale, "notify.guard.title"), text, !guardCfg.SoundAlert)
+		c.sendNotification(i18n.T(locale, "notify.guard.title"), text, !cfg.FocusGuard.SoundAlert || autoMuteActive)
 		return
 	}
 
@@ -916,7 +960,7 @@ func (c *Controller) sampleFocusGuard(now time.Time) {
 		Timestamp: now.UnixMilli(),
 	}
 	var snd *SoundEvent
-	if guardCfg.SoundAlert && soundEnabled {
+	if cfg.FocusGuard.SoundAlert && soundEnabled && !autoMuteActive {
 		snd = &SoundEvent{
 			ID:        c.nextID("snd"),
 			Name:      "break",
@@ -924,6 +968,60 @@ func (c *Controller) sampleFocusGuard(now time.Time) {
 		}
 	}
 	c.broadcast(dlg, snd)
+}
+
+func hideIfAlive(win *mygo.Window) {
+	if win != nil && !win.IsDestroyed() {
+		win.Hide()
+	}
+}
+
+func showIfAlive(win *mygo.Window) {
+	if win != nil && !win.IsDestroyed() {
+		win.Show()
+	}
+}
+
+func (c *Controller) applyAutoHideDecision(d guard.AutoHideDecision) {
+	c.mu.Lock()
+	visChanged, stateChanged, visible := c.vis.ApplyDecision(d)
+	win := c.petWin
+	nf := c.noteFlyout
+	tf := c.taskFlyout
+	c.mu.Unlock()
+
+	if visChanged {
+		if visible {
+			showIfAlive(win)
+		} else {
+			hideIfAlive(win)
+			hideIfAlive(nf)
+			hideIfAlive(tf)
+		}
+	}
+	if stateChanged {
+		c.refreshTray(c.engine.Snapshot())
+		c.broadcast(nil, nil)
+	}
+}
+
+func (c *Controller) reevaluateAutoHide() {
+	c.mu.Lock()
+	cfg := c.settings.AutoHide
+	c.mu.Unlock()
+	if !cfg.HidePet && !cfg.MuteSound {
+		c.applyAutoHideDecision(guard.AutoHideDecision{})
+		return
+	}
+	if c.windowProvider == nil {
+		c.applyAutoHideDecision(guard.EvaluateAutoHide(guard.ForegroundSnapshot{}, cfg))
+		return
+	}
+	snap, err := c.windowProvider.ForegroundSnapshot()
+	if err != nil {
+		return
+	}
+	c.applyAutoHideDecision(guard.EvaluateAutoHide(snap, cfg))
 }
 
 func (c *Controller) sendNotification(title, body string, appSoundEnabled bool) {
@@ -952,7 +1050,10 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 	c.mu.Lock()
 	cfg := c.settings
 	ws := c.windowState
-	petVisible := c.petVisible
+	petVisible := c.vis.EffectiveVisible()
+	autoHideActive := c.vis.AutoHideActive()
+	autoMuteActive := c.vis.AutoMuteActive()
+	autoHideReason := string(c.vis.Reason())
 	c.mu.Unlock()
 
 	now := time.Now()
@@ -984,6 +1085,9 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 		EffectiveLanguage: locale,
 		GuardSnoozed:      c.guardEval.IsSnoozed(),
 		PetVisible:        petVisible,
+		AutoHideActive:    autoHideActive,
+		AutoMuteActive:    autoMuteActive,
+		AutoHideReason:    autoHideReason,
 		Tasks:             tasks,
 	}
 }
@@ -999,12 +1103,10 @@ func (c *Controller) broadcast(dialogue *DialogueEvent, sound *SoundEvent) {
 
 func (c *Controller) showPetWindow() {
 	c.mu.Lock()
+	c.vis.SetUserHidden(false)
 	win := c.petWin
-	c.petVisible = true
 	c.mu.Unlock()
-	if win != nil && !win.IsDestroyed() {
-		win.Show()
-	}
+	showIfAlive(win)
 	c.refreshTray(c.engine.Snapshot())
 	c.broadcast(nil, nil)
 }
@@ -1012,29 +1114,20 @@ func (c *Controller) showPetWindow() {
 func (c *Controller) togglePetVisibility() {
 	c.mu.Lock()
 	win := c.petWin
-	visible := c.petVisible
-	c.mu.Unlock()
 	if win == nil || win.IsDestroyed() {
+		c.mu.Unlock()
 		return
 	}
+	_, visible := c.vis.ToggleUserVisibility()
+	nf := c.noteFlyout
+	tf := c.taskFlyout
+	c.mu.Unlock()
 	if visible {
-		win.Hide()
-		c.mu.Lock()
-		c.petVisible = false
-		nf := c.noteFlyout
-		tf := c.taskFlyout
-		c.mu.Unlock()
-		if nf != nil && !nf.IsDestroyed() {
-			nf.Hide()
-		}
-		if tf != nil && !tf.IsDestroyed() {
-			tf.Hide()
-		}
+		showIfAlive(win)
 	} else {
-		win.Show()
-		c.mu.Lock()
-		c.petVisible = true
-		c.mu.Unlock()
+		hideIfAlive(win)
+		hideIfAlive(nf)
+		hideIfAlive(tf)
 	}
 	c.refreshTray(c.engine.Snapshot())
 	c.broadcast(nil, nil)
@@ -1100,7 +1193,7 @@ func (c *Controller) resetPetPosition() {
 	c.windowState.Y = y
 	c.windowState.HasPosition = true
 	if win != nil && !win.IsDestroyed() {
-		c.petVisible = true
+		c.vis.SetUserHidden(false)
 	}
 	ws = c.windowState
 	c.mu.Unlock()
@@ -1564,6 +1657,11 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 		fg.TitleKeywords = append([]string(nil), fg.TitleKeywords...)
 		cfg.FocusGuard = fg
 	}
+	if patch.AutoHide != nil {
+		ah := *patch.AutoHide
+		ah.WhitelistProcesses = append([]string(nil), ah.WhitelistProcesses...)
+		cfg.AutoHide = ah
+	}
 	if patch.DailyGoalMinutes != nil {
 		cfg.DailyGoalMinutes = *patch.DailyGoalMinutes
 	}
@@ -1636,6 +1734,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if patch.FocusGuard != nil {
 		// Reset stale dwell/cooldown/snooze so updated guard rules take effect immediately without restart.
 		a.c.guardEval.ClearSnooze()
+	}
+	if patch.AutoHide != nil {
+		a.c.reevaluateAutoHide()
 	}
 
 	if cfg.ActiveTheme != prev.ActiveTheme ||
@@ -2039,6 +2140,7 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	newLocale := i18n.Resolve(cfg.Language)
 	a.c.engine.UpdateSettings(cfg)
 	a.c.guardEval.ClearSnooze()
+	a.c.reevaluateAutoHide()
 	if cfg.HotkeyToggle != prevCfg.HotkeyToggle ||
 		cfg.HotkeyVisibility != prevCfg.HotkeyVisibility ||
 		cfg.HotkeyClickThrough != prevCfg.HotkeyClickThrough ||
@@ -2308,7 +2410,7 @@ func (a *AppRPC) MotionDebugCommand(cmd json.RawMessage) {
 	_ = json.Unmarshal(cmd, &parsed)
 	if parsed.Action == "run-scenario" {
 		a.c.mu.Lock()
-		visible := a.c.petVisible
+		visible := a.c.vis.EffectiveVisible()
 		locale := i18n.Resolve(a.c.settings.Language)
 		a.c.mu.Unlock()
 		if !visible {

@@ -52,7 +52,6 @@ func setupBenchController(b *testing.B, numRecords int) *Controller {
 		guardEval:   guard.NewEvaluator(),
 		settings:    cfg,
 		windowState: store.DefaultWindowState(),
-		petVisible:  true,
 		isDarkFn:    func() bool { return false },
 	}
 }

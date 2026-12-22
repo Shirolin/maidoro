@@ -245,6 +245,9 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	if cfg.OvertimeEnabled {
 		t.Fatalf("expected default OvertimeEnabled=false on legacy load, got %+v", cfg)
 	}
+	if !cfg.AutoHide.HidePet || !cfg.AutoHide.MuteSound || !cfg.AutoHide.DetectFullscreen || len(cfg.AutoHide.WhitelistProcesses) == 0 {
+		t.Fatalf("expected default autoHide preserved on legacy load, got %+v", cfg.AutoHide)
+	}
 
 	// Normalization: trim, dedupe, clamp length, invalid timerMode fallback, ambient & focusGuard clamp.
 	cfg.TimerMode = "stopwatch"
@@ -988,5 +991,135 @@ func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 		if err != nil || len(reloaded.Tasks) != 1 || reloaded.Tasks[0].ID != kept.ID {
 			t.Fatalf("legacy %s persisted wipe: %+v err=%v", mode, reloaded, err)
 		}
+	}
+}
+
+func TestAutoHideSettingsPersistence(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	cfg, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings: %v", err)
+	}
+	def := DefaultAutoHideSettings()
+	if !cfg.AutoHide.HidePet || !cfg.AutoHide.MuteSound || !cfg.AutoHide.DetectFullscreen {
+		t.Fatalf("expected default autoHide flags, got %+v", cfg.AutoHide)
+	}
+	if len(cfg.AutoHide.WhitelistProcesses) != len(def.WhitelistProcesses) {
+		t.Fatalf("expected default whitelist %v, got %v", def.WhitelistProcesses, cfg.AutoHide.WhitelistProcesses)
+	}
+
+	cfg.AutoHide = AutoHideSettings{
+		HidePet:            false,
+		MuteSound:          true,
+		DetectFullscreen:   false,
+		WhitelistProcesses: []string{" Zoom.EXE ", "zoom.exe", "OBS64.EXE", ""},
+	}
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	loaded, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings after save: %v", err)
+	}
+	if loaded.AutoHide.HidePet || !loaded.AutoHide.MuteSound || loaded.AutoHide.DetectFullscreen {
+		t.Fatalf("unexpected autoHide flags: %+v", loaded.AutoHide)
+	}
+	if len(loaded.AutoHide.WhitelistProcesses) != 2 ||
+		loaded.AutoHide.WhitelistProcesses[0] != "zoom.exe" ||
+		loaded.AutoHide.WhitelistProcesses[1] != "obs64.exe" {
+		t.Fatalf("expected case-folded deduped whitelist, got %v", loaded.AutoHide.WhitelistProcesses)
+	}
+
+	loaded.AutoHide.WhitelistProcesses = []string{}
+	if err := st.SaveSettings(loaded); err != nil {
+		t.Fatalf("SaveSettings empty whitelist: %v", err)
+	}
+	cleared, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings empty whitelist: %v", err)
+	}
+	if cleared.AutoHide.WhitelistProcesses == nil || len(cleared.AutoHide.WhitelistProcesses) != 0 {
+		t.Fatalf("empty whitelist must be preserved, got %#v", cleared.AutoHide.WhitelistProcesses)
+	}
+
+	legacyPath := filepath.Join(t.TempDir(), "legacy-no-autohide.json")
+	legacyJSON := `{
+  "format": "maidoro-backup",
+  "version": 1,
+  "exportedAt": "2026-12-01T00:00:00Z",
+  "settings": {
+    "focusMinutes": 25,
+    "shortBreakMinutes": 5,
+    "longBreakMinutes": 15,
+    "roundsBeforeLongBreak": 4,
+    "soundEnabled": true,
+    "soundVolume": 0.7,
+    "activeTheme": "pink-maid"
+  },
+  "windowState": {"scale": 1},
+  "records": []
+}`
+	if err := os.WriteFile(legacyPath, []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy backup: %v", err)
+	}
+	stRestore, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New restore: %v", err)
+	}
+	res, err := stRestore.RestoreBackupFromFile(legacyPath, "replace")
+	if err != nil {
+		t.Fatalf("restore legacy without autoHide: %v", err)
+	}
+	if !res.Settings.AutoHide.HidePet || !res.Settings.AutoHide.MuteSound || !res.Settings.AutoHide.DetectFullscreen {
+		t.Fatalf("legacy backup must keep default autoHide, got %+v", res.Settings.AutoHide)
+	}
+	if len(res.Settings.AutoHide.WhitelistProcesses) == 0 {
+		t.Fatalf("legacy backup must keep default autoHide whitelist")
+	}
+
+	newerPath := filepath.Join(t.TempDir(), "newer-autohide.json")
+	newerJSON := `{
+  "format": "maidoro-backup",
+  "version": 1,
+  "exportedAt": "2026-12-22T00:00:00Z",
+  "settings": {
+    "focusMinutes": 25,
+    "shortBreakMinutes": 5,
+    "longBreakMinutes": 15,
+    "roundsBeforeLongBreak": 4,
+    "soundEnabled": true,
+    "soundVolume": 0.7,
+    "activeTheme": "pink-maid",
+    "autoHide": {
+      "hidePet": false,
+      "muteSound": true,
+      "detectFullscreen": false,
+      "whitelistProcesses": ["obs64.exe"]
+    }
+  },
+  "windowState": {"scale": 1},
+  "records": []
+}`
+	if err := os.WriteFile(newerPath, []byte(newerJSON), 0o644); err != nil {
+		t.Fatalf("write newer backup: %v", err)
+	}
+	stNewer, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New newer: %v", err)
+	}
+	newer, err := stNewer.RestoreBackupFromFile(newerPath, "replace")
+	if err != nil {
+		t.Fatalf("restore newer autoHide: %v", err)
+	}
+	if newer.Settings.AutoHide.HidePet || !newer.Settings.AutoHide.MuteSound || newer.Settings.AutoHide.DetectFullscreen {
+		t.Fatalf("newer backup autoHide flags not applied: %+v", newer.Settings.AutoHide)
+	}
+	if len(newer.Settings.AutoHide.WhitelistProcesses) != 1 || newer.Settings.AutoHide.WhitelistProcesses[0] != "obs64.exe" {
+		t.Fatalf("newer backup whitelist not applied: %v", newer.Settings.AutoHide.WhitelistProcesses)
 	}
 }

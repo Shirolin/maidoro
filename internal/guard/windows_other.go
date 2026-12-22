@@ -9,5 +9,8 @@ func NewPlatformProvider() WindowProvider {
 	return noopProvider{}
 }
 
-func (noopProvider) Foreground() (WindowInfo, error)  { return WindowInfo{}, nil }
+func (noopProvider) Foreground() (WindowInfo, error) { return WindowInfo{}, nil }
+func (noopProvider) ForegroundSnapshot() (ForegroundSnapshot, error) {
+	return ForegroundSnapshot{}, nil
+}
 func (noopProvider) ListVisible() ([]WindowInfo, error) { return []WindowInfo{}, nil }

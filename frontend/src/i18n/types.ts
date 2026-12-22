@@ -288,6 +288,46 @@ export interface Messages {
   "settings.guard.quickProc.wechatLegacy": string;
   "settings.guard.quickProc.cloudmusic": string;
 
+  // SettingsPage: Smart Auto-Hide / Silent
+  "settings.autoHide.title": string;
+  "settings.autoHide.statusOff": string;
+  "settings.autoHide.statusStandby": string;
+  "settings.autoHide.statusFullscreen": string;
+  "settings.autoHide.statusProcess": string;
+  "settings.autoHide.hidePetName": string;
+  "settings.autoHide.hidePetDesc": string;
+  "settings.autoHide.muteName": string;
+  "settings.autoHide.muteDesc": string;
+  "settings.autoHide.detectName": string;
+  "settings.autoHide.detectDesc": string;
+  "settings.autoHide.procsLabel": string;
+  "settings.autoHide.pickerHint": string;
+  "settings.autoHide.loadingWindows": string;
+  "settings.autoHide.refreshWindows": string;
+  "settings.autoHide.readWindows": string;
+  "settings.autoHide.searchPlaceholder": string;
+  "settings.autoHide.noWindows": string;
+  "settings.autoHide.noMatchingWindows": string;
+  "settings.autoHide.procAdded": string;
+  "settings.autoHide.addProcShort": string;
+  "settings.autoHide.removeProcAria": string; // {proc}
+  "settings.autoHide.procPlaceholder": string;
+  "settings.autoHide.addProcBtn": string;
+  "settings.autoHide.quickProc.wemeet": string;
+  "settings.autoHide.quickProc.zoom": string;
+  "settings.autoHide.quickProc.teams": string;
+  "settings.autoHide.quickProc.obs": string;
+  "settings.autoHide.quickProc.dingtalk": string;
+  "settings.autoHide.quickProc.feishu": string;
+  "settings.autoHide.previewTitle": string;
+  "settings.autoHide.previewNormal": string;
+  "settings.autoHide.previewFullscreen": string;
+  "settings.autoHide.previewMeeting": string;
+  "settings.autoHide.previewToggleHidden": string;
+  "settings.autoHide.previewState": string; // {visible}, {autoHide}, {autoMute}
+  "settings.autoHide.previewOn": string;
+  "settings.autoHide.previewOff": string;
+
   // SettingsPage: Appearance & Pet
   "settings.appearance.title": string;
   "settings.appearance.languageName": string;
@@ -362,6 +402,8 @@ export interface Messages {
   "toast.ambientPresetApplied": string; // {label}
   "toast.guardProcExists": string; // {val}
   "toast.guardProcLimit": string;
+  "toast.autoHideProcExists": string; // {val}
+  "toast.autoHideProcLimit": string;
   "toast.guardKwExists": string; // {val}
   "toast.guardKwLimit": string;
   "toast.readWindowsFailed": string; // {err}

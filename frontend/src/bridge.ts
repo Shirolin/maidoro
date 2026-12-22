@@ -1,5 +1,6 @@
 import type {
   AppStatePayload,
+  AutoHideSettings,
   BackupResult,
   DailyStat,
   ExportCSVResult,
@@ -317,12 +318,32 @@ const MOCK_DIALOGUES: Record<string, string[]> = {
   poke: ["欸？！主人快专心啦。", "呀，会痒的啦~ 我在认真帮你看时间呢！", "戳我也要先把这一轮做完哦。"],
 };
 
+const DEFAULT_MOCK_AUTO_HIDE: AutoHideSettings = {
+  hidePet: true,
+  muteSound: true,
+  detectFullscreen: true,
+  whitelistProcesses: [
+    "wemeetapp.exe",
+    "zoom.exe",
+    "ms-teams.exe",
+    "teams.exe",
+    "obs64.exe",
+    "dingtalk.exe",
+    "feishu.exe",
+  ],
+};
+
 class MockBackend {
   private themes = createMockThemes();
   private listeners = new Set<(payload: AppStatePayload) => void>();
   private tickHandle: number | null = null;
   private seq = 1;
   private pokeIdx = 0;
+  private userHidden = false;
+  private autoHidden = false;
+  private autoHideSuppressed = false;
+  private autoMute = false;
+  private autoHideSimReason: "" | "fullscreen" | "process" = "";
 
   private state: AppStatePayload;
 
@@ -365,6 +386,10 @@ class MockBackend {
         cooldownSeconds: 90,
         processes: ["steam.exe", "weixin.exe", "wechat.exe", "qq.exe"],
         titleKeywords: ["哔哩哔哩", "bilibili", "抖音", "youtube"],
+      },
+      autoHide: {
+        ...DEFAULT_MOCK_AUTO_HIDE,
+        whitelistProcesses: [...DEFAULT_MOCK_AUTO_HIDE.whitelistProcesses],
       },
       dailyGoalMinutes: 100,
       wellnessReminders: true,
@@ -469,7 +494,71 @@ class MockBackend {
       themeVersion: 1,
       effectiveLanguage: resolveLocale("system"),
       guardSnoozed: false,
+      petVisible: true,
+      autoHideActive: false,
+      autoMuteActive: false,
+      autoHideReason: "",
     };
+  }
+
+  private autoHideSettings(): AutoHideSettings {
+    const ah = this.state.settings.autoHide;
+    return {
+      ...DEFAULT_MOCK_AUTO_HIDE,
+      ...(ah ?? {}),
+      whitelistProcesses: ah?.whitelistProcesses
+        ? [...ah.whitelistProcesses]
+        : [...DEFAULT_MOCK_AUTO_HIDE.whitelistProcesses],
+    };
+  }
+
+  private applySimulatedAutoHide(): void {
+    const ah = this.autoHideSettings();
+    const effectiveTriggered =
+      (ah.hidePet || ah.muteSound) &&
+      (this.autoHideSimReason === "process" ||
+        (this.autoHideSimReason === "fullscreen" && ah.detectFullscreen));
+    if (!effectiveTriggered) {
+      this.autoHidden = false;
+      this.autoMute = false;
+      this.autoHideSuppressed = false;
+    } else {
+      this.autoHidden = ah.hidePet;
+      this.autoMute = ah.muteSound;
+      if (!ah.hidePet) this.autoHideSuppressed = false;
+    }
+    this.syncVisibilityPayload();
+  }
+
+  private syncVisibilityPayload(): void {
+    const ah = this.autoHideSettings();
+    const effectiveTriggered =
+      (ah.hidePet || ah.muteSound) &&
+      (this.autoHideSimReason === "process" ||
+        (this.autoHideSimReason === "fullscreen" && ah.detectFullscreen));
+    this.state.petVisible = !this.userHidden && (!this.autoHidden || this.autoHideSuppressed);
+    this.state.autoHideActive = this.autoHidden && !this.autoHideSuppressed;
+    this.state.autoMuteActive = this.autoMute;
+    this.state.autoHideReason = effectiveTriggered ? this.autoHideSimReason : "";
+  }
+
+  simulateAutoHide(reason: "" | "fullscreen" | "process"): void {
+    this.autoHideSimReason = reason;
+    this.applySimulatedAutoHide();
+    this.emit();
+  }
+
+  toggleMockUserHidden(): void {
+    const visible = !this.userHidden && (!this.autoHidden || this.autoHideSuppressed);
+    if (visible) {
+      this.userHidden = true;
+      this.autoHideSuppressed = false;
+    } else {
+      this.userHidden = false;
+      if (this.autoHidden) this.autoHideSuppressed = true;
+    }
+    this.syncVisibilityPayload();
+    this.emit();
   }
 
   private modeForPhase(phase: Phase): TimerMode {
@@ -874,7 +963,21 @@ class MockBackend {
   }
 
   async updateSettings(patch: SettingsPatch): Promise<void> {
-    this.state.settings = { ...this.state.settings, ...patch };
+    const nextSettings = { ...this.state.settings, ...patch };
+    if (patch.autoHide) {
+      const prev = this.autoHideSettings();
+      nextSettings.autoHide = {
+        ...prev,
+        ...patch.autoHide,
+        whitelistProcesses: patch.autoHide.whitelistProcesses
+          ? [...patch.autoHide.whitelistProcesses]
+          : [...prev.whitelistProcesses],
+      };
+    }
+    this.state.settings = nextSettings;
+    if (patch.autoHide) {
+      this.applySimulatedAutoHide();
+    }
     if (patch.language !== undefined) {
       const nextLoc = resolveLocale(patch.language);
       this.state.effectiveLanguage = nextLoc;
@@ -974,6 +1077,8 @@ class MockBackend {
       { processName: "chrome.exe", title: "哔哩哔哩 (゜-゜)つロ 干杯~-bilibili - Google Chrome" },
       { processName: "steam.exe", title: "Steam" },
       { processName: "weixin.exe", title: "微信" },
+      { processName: "wemeetapp.exe", title: "腾讯会议" },
+      { processName: "obs64.exe", title: "OBS Studio" },
       { processName: "code.exe", title: "maidoro - Visual Studio Code" },
     ];
   }
@@ -1325,6 +1430,9 @@ class MockBackend {
     this.state.windowState.x = 100;
     this.state.windowState.y = 100;
     this.state.windowState.hasPosition = true;
+    this.userHidden = false;
+    if (this.autoHidden) this.autoHideSuppressed = true;
+    this.syncVisibilityPayload();
     this.emit();
   }
 
@@ -1493,6 +1601,16 @@ export function SnoozeFocusGuard(): Promise<void> {
 
 export function ListOpenWindows(): Promise<OpenWindowInfo[]> {
   return isMyGoRuntime() ? invoke<OpenWindowInfo[]>("ListOpenWindows") : mockBackend.listOpenWindows();
+}
+
+export function SimulateAutoHide(reason: "" | "fullscreen" | "process"): void {
+  if (isMyGoRuntime()) return;
+  mockBackend.simulateAutoHide(reason);
+}
+
+export function ToggleMockUserHidden(): void {
+  if (isMyGoRuntime()) return;
+  mockBackend.toggleMockUserHidden();
 }
 
 export function UpdateRecordNote(id: string, note: string): Promise<void> {
@@ -1675,6 +1793,8 @@ export const bridge = {
   Poke,
   SnoozeFocusGuard,
   ListOpenWindows,
+  SimulateAutoHide,
+  ToggleMockUserHidden,
   UpdateRecordNote,
   AddManualRecord,
   DeleteRecord,

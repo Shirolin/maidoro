@@ -14,22 +14,39 @@ import (
 )
 
 var (
-	user32                       = windows.NewLazySystemDLL("user32.dll")
-	dwmapi                       = windows.NewLazySystemDLL("dwmapi.dll")
-	procGetForegroundWindow      = user32.NewProc("GetForegroundWindow")
-	procGetWindowTextLengthW     = user32.NewProc("GetWindowTextLengthW")
-	procGetWindowTextW           = user32.NewProc("GetWindowTextW")
-	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
-	procEnumWindows              = user32.NewProc("EnumWindows")
-	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
-	procGetWindowRect            = user32.NewProc("GetWindowRect")
-	procDwmGetWindowAttribute    = dwmapi.NewProc("DwmGetWindowAttribute")
+	user32                           = windows.NewLazySystemDLL("user32.dll")
+	dwmapi                           = windows.NewLazySystemDLL("dwmapi.dll")
+	shell32                          = windows.NewLazySystemDLL("shell32.dll")
+	procGetForegroundWindow          = user32.NewProc("GetForegroundWindow")
+	procGetWindowTextLengthW         = user32.NewProc("GetWindowTextLengthW")
+	procGetWindowTextW               = user32.NewProc("GetWindowTextW")
+	procGetWindowThreadProcessId     = user32.NewProc("GetWindowThreadProcessId")
+	procEnumWindows                  = user32.NewProc("EnumWindows")
+	procIsWindowVisible              = user32.NewProc("IsWindowVisible")
+	procGetWindowRect                = user32.NewProc("GetWindowRect")
+	procGetShellWindow               = user32.NewProc("GetShellWindow")
+	procGetDesktopWindow             = user32.NewProc("GetDesktopWindow")
+	procGetClassNameW                = user32.NewProc("GetClassNameW")
+	procMonitorFromWindow            = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfoW              = user32.NewProc("GetMonitorInfoW")
+	procDwmGetWindowAttribute        = dwmapi.NewProc("DwmGetWindowAttribute")
+	procSHQueryUserNotificationState = shell32.NewProc("SHQueryUserNotificationState")
 )
 
-const dwmwaCloaked = 14
+const (
+	dwmwaCloaked            = 14
+	monitorDefaultToNearest = 2
+)
 
 type winRect struct {
 	Left, Top, Right, Bottom int32
+}
+
+type monitorInfo struct {
+	cbSize    uint32
+	rcMonitor Rect
+	rcWork    Rect
+	dwFlags   uint32
 }
 
 type windowsProvider struct{}
@@ -39,12 +56,49 @@ func NewPlatformProvider() WindowProvider {
 	return windowsProvider{}
 }
 
-func (windowsProvider) Foreground() (WindowInfo, error) {
+func (p windowsProvider) Foreground() (WindowInfo, error) {
+	snap, err := p.ForegroundSnapshot()
+	return snap.Window, err
+}
+
+func (windowsProvider) ForegroundSnapshot() (ForegroundSnapshot, error) {
+	var snap ForegroundSnapshot
+	var state int32
+	hr, _, _ := procSHQueryUserNotificationState.Call(uintptr(unsafe.Pointer(&state)))
+	if hr == 0 {
+		snap.NotificationState = state
+	}
+
 	hwnd, _, _ := procGetForegroundWindow.Call()
 	if hwnd == 0 {
-		return WindowInfo{}, nil
+		return snap, nil
 	}
-	return inspectHWND(hwnd), nil
+	snap.Window = inspectHWND(hwnd)
+	snap.IsDesktopOrShellWindow = isDesktopOrShellWindow(hwnd, snap.Window)
+
+	vis, _, _ := procIsWindowVisible.Call(hwnd)
+	if vis == 0 || isWindowCloaked(hwnd) {
+		return snap, nil
+	}
+	var wr Rect
+	ok, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&wr)))
+	if ok == 0 {
+		return snap, nil
+	}
+	hmon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest)
+	if hmon == 0 {
+		return snap, nil
+	}
+	var mi monitorInfo
+	mi.cbSize = uint32(unsafe.Sizeof(mi))
+	ok, _, _ = procGetMonitorInfoW.Call(hmon, uintptr(unsafe.Pointer(&mi)))
+	if ok == 0 {
+		return snap, nil
+	}
+	snap.HasBounds = true
+	snap.WindowRect = wr
+	snap.MonitorRect = mi.rcMonitor
+	return snap, nil
 }
 
 type enumWindowsState struct {
@@ -53,10 +107,10 @@ type enumWindowsState struct {
 }
 
 var (
-	enumWindowsMu    sync.Mutex
-	enumWindowsOnce  sync.Once
-	enumWindowsCB    uintptr
-	enumWindowsCur   *enumWindowsState
+	enumWindowsMu   sync.Mutex
+	enumWindowsOnce sync.Once
+	enumWindowsCB   uintptr
+	enumWindowsCur  *enumWindowsState
 )
 
 func getEnumWindowsCallback() uintptr {
@@ -135,6 +189,37 @@ func inspectHWND(hwnd uintptr) WindowInfo {
 		ProcessName: procName,
 		Title:       title,
 	}
+}
+
+func readWindowClass(hwnd uintptr) string {
+	buf := make([]uint16, 256)
+	n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if n == 0 {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
+func isDesktopOrShellWindow(hwnd uintptr, info WindowInfo) bool {
+	shell, _, _ := procGetShellWindow.Call()
+	desktop, _, _ := procGetDesktopWindow.Call()
+	if hwnd == shell || hwnd == desktop {
+		return true
+	}
+	className := readWindowClass(hwnd)
+	switch className {
+	case "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd":
+		return true
+	}
+	stem := normalizeProcStem(info.ProcessName)
+	switch stem {
+	case "explorer", "searchhost", "startmenuexperiencehost", "lockapp":
+		title := strings.TrimSpace(info.Title)
+		if title == "" || title == "Program Manager" {
+			return true
+		}
+	}
+	return false
 }
 
 func readWindowTitle(hwnd uintptr) string {
