@@ -26,6 +26,13 @@ export interface FocusGuardSettings {
   titleKeywords: string[];
 }
 
+export interface AutoHideSettings {
+  hidePet: boolean;
+  muteSound: boolean;
+  detectFullscreen: boolean;
+  whitelistProcesses: string[];
+}
+
 export interface OpenWindowInfo {
   processName: string;
   title: string;
@@ -83,6 +90,7 @@ export interface Settings {
   appearance: AppearanceMode;
   ambient: AmbientSettings;
   focusGuard: FocusGuardSettings;
+  autoHide?: AutoHideSettings;
   dailyGoalMinutes: number;
   wellnessReminders: boolean;
   overtimeEnabled?: boolean;
@@ -366,6 +374,9 @@ export interface AppStatePayload {
   effectiveLanguage?: string;
   guardSnoozed?: boolean;
   petVisible?: boolean;
+  autoHideActive?: boolean;
+  autoMuteActive?: boolean;
+  autoHideReason?: "" | "fullscreen" | "process";
   tasks?: TaskQueue;
 }
 

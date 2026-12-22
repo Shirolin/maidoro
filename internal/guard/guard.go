@@ -24,6 +24,7 @@ type Alert struct {
 // WindowProvider abstracts OS window inspection for deterministic unit testing.
 type WindowProvider interface {
 	Foreground() (WindowInfo, error)
+	ForegroundSnapshot() (ForegroundSnapshot, error)
 	ListVisible() ([]WindowInfo, error)
 }
 

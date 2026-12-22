@@ -14,6 +14,8 @@ import {
   SettingsClose,
   SettingsMinimize,
   SettingsToggleMaximize,
+  SimulateAutoHide,
+  ToggleMockUserHidden,
   UpdateRecordNote,
   UpdateSettings,
   isMyGoRuntime,
@@ -24,6 +26,7 @@ import type {
   AmbientTrackId,
   AppearanceMode,
   AppStatePayload,
+  AutoHideSettings,
   FocusGuardSettings,
   LanguageMode,
   OpenWindowInfo,
@@ -97,6 +100,30 @@ const QUICK_GUARD_PROCESSES: Array<{ label?: string; labelKey?: keyof Messages; 
   { labelKey: "settings.guard.quickProc.wechatLegacy", value: "wechat.exe" },
   { label: "QQ", value: "qq.exe" },
   { labelKey: "settings.guard.quickProc.cloudmusic", value: "cloudmusic.exe" },
+];
+
+const DEFAULT_AUTO_HIDE: AutoHideSettings = {
+  hidePet: true,
+  muteSound: true,
+  detectFullscreen: true,
+  whitelistProcesses: [
+    "wemeetapp.exe",
+    "zoom.exe",
+    "ms-teams.exe",
+    "teams.exe",
+    "obs64.exe",
+    "dingtalk.exe",
+    "feishu.exe",
+  ],
+};
+
+const QUICK_AUTO_HIDE_PROCESSES: Array<{ labelKey: keyof Messages; value: string }> = [
+  { labelKey: "settings.autoHide.quickProc.wemeet", value: "wemeetapp.exe" },
+  { labelKey: "settings.autoHide.quickProc.zoom", value: "zoom.exe" },
+  { labelKey: "settings.autoHide.quickProc.teams", value: "ms-teams.exe" },
+  { labelKey: "settings.autoHide.quickProc.obs", value: "obs64.exe" },
+  { labelKey: "settings.autoHide.quickProc.dingtalk", value: "dingtalk.exe" },
+  { labelKey: "settings.autoHide.quickProc.feishu", value: "feishu.exe" },
 ];
 
 const QUICK_GUARD_KEYWORDS_BY_LOCALE: Record<string, string[]> = {
@@ -304,6 +331,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const [windowFilter, setWindowFilter] = useState("");
   const [loadingWindows, setLoadingWindows] = useState(false);
   const [showWindowPicker, setShowWindowPicker] = useState(false);
+  const [newAutoHideProcInput, setNewAutoHideProcInput] = useState("");
+  const [autoHideOpenWindows, setAutoHideOpenWindows] = useState<OpenWindowInfo[]>([]);
+  const [autoHideWindowFilter, setAutoHideWindowFilter] = useState("");
+  const [loadingAutoHideWindows, setLoadingAutoHideWindows] = useState(false);
+  const [showAutoHideWindowPicker, setShowAutoHideWindowPicker] = useState(false);
   const [showAmbientTracks, setShowAmbientTracks] = useState(false);
   const [showGuardAdvanced, setShowGuardAdvanced] = useState(false);
   const [showMotionDebug, setShowMotionDebug] = useState(false);
@@ -537,6 +569,70 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     },
     [focusGuard.titleKeywords, patchFocusGuard],
   );
+
+  const autoHide: AutoHideSettings = useMemo(
+    () => ({
+      ...DEFAULT_AUTO_HIDE,
+      ...(settings.autoHide ?? {}),
+      whitelistProcesses: settings.autoHide?.whitelistProcesses ?? DEFAULT_AUTO_HIDE.whitelistProcesses,
+    }),
+    [settings.autoHide],
+  );
+
+  const patchAutoHide = useCallback(
+    (partial: Partial<AutoHideSettings>) => {
+      patchSettings({
+        autoHide: {
+          ...autoHide,
+          ...partial,
+          whitelistProcesses: partial.whitelistProcesses ?? autoHide.whitelistProcesses,
+        },
+      });
+    },
+    [autoHide, patchSettings],
+  );
+
+  const handleAddAutoHideProcess = useCallback(
+    (raw: string) => {
+      const val = raw.trim().toLowerCase().slice(0, 64);
+      if (!val) return;
+      if (autoHide.whitelistProcesses.some((p) => p.toLowerCase() === val)) {
+        showToast(t("toast.autoHideProcExists", { val }));
+        return;
+      }
+      if (autoHide.whitelistProcesses.length >= 32) {
+        showToast(t("toast.autoHideProcLimit"), true);
+        return;
+      }
+      patchAutoHide({ whitelistProcesses: [...autoHide.whitelistProcesses, val] });
+      setNewAutoHideProcInput("");
+    },
+    [autoHide.whitelistProcesses, patchAutoHide, showToast, t],
+  );
+
+  const handleRemoveAutoHideProcess = useCallback(
+    (proc: string) => {
+      patchAutoHide({ whitelistProcesses: autoHide.whitelistProcesses.filter((p) => p !== proc) });
+    },
+    [autoHide.whitelistProcesses, patchAutoHide],
+  );
+
+  const handleRefreshAutoHideWindows = useCallback(async () => {
+    if (loadingAutoHideWindows) return;
+    setLoadingAutoHideWindows(true);
+    setShowAutoHideWindowPicker(true);
+    try {
+      const list = await ListOpenWindows();
+      setAutoHideOpenWindows(list ?? []);
+    } catch (err) {
+      showToast(
+        t("toast.readWindowsFailed", { err: err instanceof Error ? err.message : String(err) }),
+        true,
+      );
+    } finally {
+      setLoadingAutoHideWindows(false);
+    }
+  }, [loadingAutoHideWindows, showToast, t]);
 
   const handleRefreshOpenWindows = useCallback(async () => {
     if (loadingWindows) return;
@@ -991,6 +1087,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         processes: [...DEFAULT_FOCUS_GUARD.processes],
         titleKeywords: [...DEFAULT_FOCUS_GUARD.titleKeywords],
       },
+      autoHide: {
+        ...DEFAULT_AUTO_HIDE,
+        whitelistProcesses: [...DEFAULT_AUTO_HIDE.whitelistProcesses],
+      },
       wellnessReminders: true,
       wheelScaleMode: "ctrl",
       petOpacity: 1.0,
@@ -1041,6 +1141,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       (w) => w.processName.toLowerCase().includes(q) || w.title.toLowerCase().includes(q),
     );
   }, [openWindows, windowFilter]);
+
+  const filteredAutoHideWindows = useMemo(() => {
+    const q = autoHideWindowFilter.trim().toLowerCase();
+    if (!q) return autoHideOpenWindows;
+    return autoHideOpenWindows.filter(
+      (w) => w.processName.toLowerCase().includes(q) || w.title.toLowerCase().includes(q),
+    );
+  }, [autoHideOpenWindows, autoHideWindowFilter]);
 
   const recordFilterOptions = useMemo(() => {
     const tagCounts = new Map<string, number>();
@@ -1448,7 +1556,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 {
                   id: "audio",
                   label: t("settings.navAudio"),
-                  dot: ambient.enabled ? "is-cyan" : focusGuard.enabled ? "is-amber" : "",
+                  dot: ambient.enabled
+                    ? "is-cyan"
+                    : autoHide.hidePet || autoHide.muteSound || focusGuard.enabled
+                      ? "is-amber"
+                      : "",
                   icon: (
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M3 9.5V8a5 5 0 0 1 10 0v1.5" />
@@ -2308,6 +2420,250 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           />
                         </div>
                       </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot is-cyan" />
+                  {t("settings.autoHide.title")}
+                </h2>
+                <span className="card-hint">
+                  {!(autoHide.hidePet || autoHide.muteSound)
+                    ? t("settings.autoHide.statusOff")
+                    : state.autoHideActive || state.autoMuteActive
+                      ? state.autoHideReason === "process"
+                        ? t("settings.autoHide.statusProcess")
+                        : t("settings.autoHide.statusFullscreen")
+                      : t("settings.autoHide.statusStandby")}
+                </span>
+              </div>
+
+              <div className="setting-list">
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.autoHide.hidePetName")}</span>
+                    <span className="setting-desc">{t("settings.autoHide.hidePetDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.autoHide.hidePetName")}
+                    checked={autoHide.hidePet}
+                    onChange={(v) => patchAutoHide({ hidePet: v })}
+                  />
+                </div>
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.autoHide.muteName")}</span>
+                    <span className="setting-desc">{t("settings.autoHide.muteDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.autoHide.muteName")}
+                    checked={autoHide.muteSound}
+                    onChange={(v) => patchAutoHide({ muteSound: v })}
+                  />
+                </div>
+              </div>
+
+              {(autoHide.hidePet || autoHide.muteSound) && (
+                <>
+                  <div className="setting-list">
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.autoHide.detectName")}</span>
+                        <span className="setting-desc">{t("settings.autoHide.detectDesc")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.autoHide.detectName")}
+                        checked={autoHide.detectFullscreen}
+                        onChange={(v) => patchAutoHide({ detectFullscreen: v })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="guard-picker-bar">
+                    <span className="guard-section-label">{t("settings.autoHide.pickerHint")}</span>
+                    <div className="inline-controls">
+                      {showAutoHideWindowPicker && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => setShowAutoHideWindowPicker(false)}
+                        >
+                          {t("common.close")}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={loadingAutoHideWindows}
+                        onClick={() => void handleRefreshAutoHideWindows()}
+                      >
+                        {loadingAutoHideWindows
+                          ? t("settings.autoHide.loadingWindows")
+                          : showAutoHideWindowPicker
+                            ? t("settings.autoHide.refreshWindows")
+                            : t("settings.autoHide.readWindows")}
+                      </button>
+                    </div>
+                  </div>
+
+                  {showAutoHideWindowPicker && (
+                    <div className="guard-window-panel">
+                      <input
+                        type="text"
+                        className="tag-add-input guard-window-search"
+                        placeholder={t("settings.autoHide.searchPlaceholder")}
+                        value={autoHideWindowFilter}
+                        onChange={(e) => setAutoHideWindowFilter(e.target.value)}
+                      />
+                      <div className="guard-window-list">
+                        {filteredAutoHideWindows.length === 0 ? (
+                          <div className="guard-window-empty">
+                            {autoHideOpenWindows.length === 0
+                              ? t("settings.autoHide.noWindows")
+                              : t("settings.autoHide.noMatchingWindows")}
+                          </div>
+                        ) : (
+                          filteredAutoHideWindows.map((w, idx) => {
+                            const procAdded = autoHide.whitelistProcesses.some(
+                              (p) => p.toLowerCase() === w.processName.toLowerCase(),
+                            );
+                            return (
+                              <div className="guard-window-row" key={`${w.processName}-${idx}`}>
+                                <div className="guard-window-meta">
+                                  <span className="guard-window-proc">{w.processName}</span>
+                                  <span className="guard-window-title" title={w.title}>
+                                    {w.title}
+                                  </span>
+                                </div>
+                                <div className="guard-window-actions">
+                                  <button
+                                    type="button"
+                                    className="btn btn-xs"
+                                    disabled={procAdded}
+                                    onClick={() => handleAddAutoHideProcess(w.processName)}
+                                  >
+                                    {procAdded
+                                      ? t("settings.autoHide.procAdded")
+                                      : t("settings.autoHide.addProcShort")}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="guard-block">
+                    <div className="guard-block-head">
+                      <span className="guard-section-label">{t("settings.autoHide.procsLabel")}</span>
+                      <div className="guard-quick-row">
+                        {QUICK_AUTO_HIDE_PROCESSES.map((item) => {
+                          const exists = autoHide.whitelistProcesses.some(
+                            (p) => p.toLowerCase() === item.value,
+                          );
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              className={`guard-quick-btn${exists ? " is-added" : ""}`}
+                              disabled={exists}
+                              onClick={() => handleAddAutoHideProcess(item.value)}
+                            >
+                              {exists ? "✓" : "+"} {t(item.labelKey)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="tag-chip-list">
+                      {autoHide.whitelistProcesses.map((proc) => (
+                        <div key={proc} className="tag-chip-group">
+                          <span className="tag-chip-static is-mono">{proc}</span>
+                          <button
+                            type="button"
+                            className="tag-chip-remove"
+                            aria-label={t("settings.autoHide.removeProcAria", { proc })}
+                            onClick={() => handleRemoveAutoHideProcess(proc)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <form
+                      className="tag-add-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleAddAutoHideProcess(newAutoHideProcInput);
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="tag-add-input"
+                        maxLength={64}
+                        placeholder={t("settings.autoHide.procPlaceholder")}
+                        value={newAutoHideProcInput}
+                        onChange={(e) => setNewAutoHideProcInput(e.target.value)}
+                      />
+                      <button type="submit" className="btn" disabled={!newAutoHideProcInput.trim()}>
+                        {t("settings.autoHide.addProcBtn")}
+                      </button>
+                    </form>
+                  </div>
+
+                  {!isMyGoRuntime() && (
+                    <div className="autohide-preview-bar">
+                      <span className="guard-section-label">{t("settings.autoHide.previewTitle")}</span>
+                      <div className="autohide-preview-actions">
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => SimulateAutoHide("")}
+                        >
+                          {t("settings.autoHide.previewNormal")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => SimulateAutoHide("fullscreen")}
+                        >
+                          {t("settings.autoHide.previewFullscreen")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => SimulateAutoHide("process")}
+                        >
+                          {t("settings.autoHide.previewMeeting")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => ToggleMockUserHidden()}
+                        >
+                          {t("settings.autoHide.previewToggleHidden")}
+                        </button>
+                      </div>
+                      <span className="autohide-preview-state">
+                        {t("settings.autoHide.previewState", {
+                          visible: state.petVisible === false
+                            ? t("settings.autoHide.previewOff")
+                            : t("settings.autoHide.previewOn"),
+                          autoHide: state.autoHideActive
+                            ? t("settings.autoHide.previewOn")
+                            : t("settings.autoHide.previewOff"),
+                          autoMute: state.autoMuteActive
+                            ? t("settings.autoHide.previewOn")
+                            : t("settings.autoHide.previewOff"),
+                        })}
+                      </span>
                     </div>
                   )}
                 </>

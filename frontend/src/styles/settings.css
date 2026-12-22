@@ -3933,3 +3933,25 @@ button.tag-stat-row.is-clickable.is-selected {
   border-color: #bf3648;
   color: #ffffff;
 }
+
+.autohide-preview-bar {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.autohide-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.autohide-preview-state {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}

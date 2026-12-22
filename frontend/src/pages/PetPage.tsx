@@ -973,7 +973,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       triggerCelebrate();
     }
 
-    if (settings.soundEnabled) {
+    if (settings.soundEnabled && !state.autoMuteActive) {
       void playThemeSound(
         activeTheme.id,
         sound.name,
@@ -982,7 +982,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         !isMyGoRuntime(),
       );
     }
-  }, [sound, settings.soundEnabled, settings.soundVolume, activeTheme.id, themeVersion, triggerCelebrate]);
+  }, [sound, settings.soundEnabled, settings.soundVolume, state.autoMuteActive, activeTheme.id, themeVersion, triggerCelebrate]);
 
   useEffect(() => {
     return () => {

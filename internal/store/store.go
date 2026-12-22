@@ -78,6 +78,32 @@ func DefaultFocusGuardSettings() FocusGuardSettings {
 	}
 }
 
+// AutoHideSettings holds smart auto-hide / silent preferences (in-memory matching only).
+type AutoHideSettings struct {
+	HidePet            bool     `json:"hidePet"`
+	MuteSound          bool     `json:"muteSound"`
+	DetectFullscreen   bool     `json:"detectFullscreen"`
+	WhitelistProcesses []string `json:"whitelistProcesses"`
+}
+
+// DefaultAutoHideSettings returns defaults that hide and mute during fullscreen, meetings, and recording.
+func DefaultAutoHideSettings() AutoHideSettings {
+	return AutoHideSettings{
+		HidePet:          true,
+		MuteSound:        true,
+		DetectFullscreen: true,
+		WhitelistProcesses: []string{
+			"wemeetapp.exe",
+			"zoom.exe",
+			"ms-teams.exe",
+			"teams.exe",
+			"obs64.exe",
+			"dingtalk.exe",
+			"feishu.exe",
+		},
+	}
+}
+
 // AmbientSettings holds multi-track ambient white-noise mixer preferences.
 type AmbientSettings struct {
 	Enabled     bool               `json:"enabled"`
@@ -123,6 +149,7 @@ type Settings struct {
 	Appearance            string             `json:"appearance"`
 	Ambient               AmbientSettings    `json:"ambient"`
 	FocusGuard            FocusGuardSettings `json:"focusGuard"`
+	AutoHide              AutoHideSettings   `json:"autoHide"`
 	DailyGoalMinutes      int                `json:"dailyGoalMinutes"`
 	WellnessReminders     bool               `json:"wellnessReminders"`
 	OvertimeEnabled       bool               `json:"overtimeEnabled"`
@@ -149,6 +176,7 @@ func DefaultSettings() Settings {
 		Appearance:            AppearanceSystem,
 		Ambient:               DefaultAmbientSettings(),
 		FocusGuard:            DefaultFocusGuardSettings(),
+		AutoHide:              DefaultAutoHideSettings(),
 		DailyGoalMinutes:      100,
 		WellnessReminders:     true,
 		WheelScaleMode:        WheelScaleCtrl,
@@ -284,6 +312,7 @@ func normalizeSettings(s Settings) Settings {
 	s.FocusGuard.CooldownSeconds = clampOrDefaultInt(s.FocusGuard.CooldownSeconds, 90, 30, 300)
 	s.FocusGuard.Processes = normalizeStringList(s.FocusGuard.Processes, true, true, 64, maxGuardItems)
 	s.FocusGuard.TitleKeywords = normalizeStringList(s.FocusGuard.TitleKeywords, false, true, maxGuardKeywordLen, maxGuardItems)
+	s.AutoHide.WhitelistProcesses = normalizeStringList(s.AutoHide.WhitelistProcesses, true, true, 64, maxGuardItems)
 	s.DailyGoalMinutes = clampOrDefaultInt(s.DailyGoalMinutes, def.DailyGoalMinutes, 15, 720)
 	return s
 }
@@ -423,6 +452,7 @@ func cloneSettings(cfg Settings) Settings {
 	}
 	cfg.FocusGuard.Processes = slices.Clone(cfg.FocusGuard.Processes)
 	cfg.FocusGuard.TitleKeywords = slices.Clone(cfg.FocusGuard.TitleKeywords)
+	cfg.AutoHide.WhitelistProcesses = slices.Clone(cfg.AutoHide.WhitelistProcesses)
 	return cfg
 }
 
@@ -861,7 +891,7 @@ func (s *Store) RestoreBackupFromFileLocalized(srcPath, mode, locale string) (Re
 		return RestoreSummary{}, errors.New(i18n.T(locale, "backup.err.read", err))
 	}
 
-	var bundle BackupData
+	bundle := BackupData{Settings: DefaultSettings()}
 	if err := json.Unmarshal(raw, &bundle); err != nil {
 		return RestoreSummary{}, errors.New(i18n.T(locale, "backup.err.parse", err))
 	}
