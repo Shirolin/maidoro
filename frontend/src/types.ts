@@ -15,6 +15,11 @@ export interface AmbientSettings {
   followFocus: boolean;
   master: number;
   tracks: Record<AmbientTrackId, number>;
+  tickingEnabled?: boolean;
+  tickingVolume?: number;
+  customTrackPath?: string;
+  customTrackName?: string;
+  customTrackVolume?: number;
 }
 
 export interface FocusGuardSettings {
@@ -116,6 +121,8 @@ export interface Settings {
   wheelScaleMode?: WheelScaleMode;
   petOpacity?: number;
   language?: LanguageMode;
+  soundFadeIn?: boolean;
+  soundFadeInSec?: number;
 }
 
 export type SettingsPatch = Partial<Settings>;
@@ -411,6 +418,14 @@ export interface ImportThemeResult {
   canceled?: boolean;
 }
 
+export interface CustomAudioResult {
+  ok: boolean;
+  path?: string;
+  name?: string;
+  message?: string;
+  canceled?: boolean;
+}
+
 export interface TaskItem {
   id: string;
   title: string;
@@ -458,6 +473,7 @@ export interface AppStatePayload {
   autoHideReason?: "" | "fullscreen" | "process";
   tasks?: TaskQueue;
   breakGuide?: BreakGuideState | null;
+  customAudioMissing?: boolean;
 }
 
 export interface MyGoRuntime {

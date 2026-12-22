@@ -8,6 +8,7 @@ import {
   GetWeeklyReport,
   ImportBackupJSON,
   ImportThemeZip,
+  SelectCustomAmbientAudio,
   ListOpenWindows,
   OpenThemesDir,
   PreviewBreakGuide,
@@ -48,6 +49,7 @@ import {
   AMBIENT_TRACK_META,
   DEFAULT_AMBIENT_SETTINGS,
   ambientMixer,
+  type CustomTrackStatus,
 } from "../utils/ambient";
 import {
   clamp,
@@ -467,6 +469,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const [loadingAutoHideWindows, setLoadingAutoHideWindows] = useState(false);
   const [showAutoHideWindowPicker, setShowAutoHideWindowPicker] = useState(false);
   const [showAmbientTracks, setShowAmbientTracks] = useState(false);
+  const [customTrackStatus, setCustomTrackStatus] = useState<CustomTrackStatus>("idle");
+  const customAudioInputRef = useRef<HTMLInputElement | null>(null);
+  const customPreviewUrlRef = useRef("");
   const [showGuardAdvanced, setShowGuardAdvanced] = useState(false);
   const [showMotionDebug, setShowMotionDebug] = useState(false);
   const [confirmReplaceBackup, setConfirmReplaceBackup] = useState(false);
@@ -572,8 +577,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   // In MyGo desktop runtime, PetPage is the single persistent audio host to avoid double playback.
   useEffect(() => {
     if (isMyGoRuntime()) return;
-    ambientMixer.sync(ambient, ambient.enabled);
-  }, [ambient]);
+    ambientMixer.sync(ambient, ambient.enabled, {
+      isFocusing: state.timer.state === "focus",
+    });
+  }, [ambient, state.timer.state]);
+
+  useEffect(() => {
+    return ambientMixer.onCustomTrackStatus(setCustomTrackStatus);
+  }, []);
 
   useEffect(() => {
     if (isMyGoRuntime()) return;
@@ -612,6 +623,73 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       handleTrackVolumeChange(trackId, cur > 0.01 ? 0 : 0.6);
     },
     [ambient.tracks, handleTrackVolumeChange],
+  );
+
+  const revokeCustomPreview = useCallback(() => {
+    if (customPreviewUrlRef.current.startsWith("blob:")) {
+      try {
+        URL.revokeObjectURL(customPreviewUrlRef.current);
+      } catch {
+        // ignore
+      }
+    }
+    customPreviewUrlRef.current = "";
+    ambientMixer.setCustomTrackPreviewUrl("");
+  }, []);
+
+  const handleClearCustomTrack = useCallback(() => {
+    revokeCustomPreview();
+    patchAmbient({ customTrackPath: "", customTrackName: "" });
+    showToast(t("toast.customAudioCleared"));
+  }, [patchAmbient, revokeCustomPreview, showToast, t]);
+
+  const handlePickCustomTrack = useCallback(async () => {
+    if (!isMyGoRuntime()) {
+      customAudioInputRef.current?.click();
+      return;
+    }
+    try {
+      const res = await SelectCustomAmbientAudio();
+      if (res?.canceled) return;
+      if (!res?.ok) {
+        showToast(res?.message || t("toast.customAudioFailed"), true);
+        return;
+      }
+      showToast(t("toast.customAudioSelected", { name: res.name || "" }));
+    } catch (err) {
+      showToast(
+        t("toast.customAudioFailedErr", { err: err instanceof Error ? err.message : String(err) }),
+        true,
+      );
+    }
+  }, [showToast, t]);
+
+  const handleMockCustomFile = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+      if (![".mp3", ".wav", ".ogg", ".flac"].includes(ext)) {
+        showToast(t("toast.customAudioInvalid"), true);
+        return;
+      }
+      if (file.size > 50 * 1024 * 1024) {
+        showToast(t("toast.customAudioTooLarge"), true);
+        return;
+      }
+      revokeCustomPreview();
+      const url = URL.createObjectURL(file);
+      customPreviewUrlRef.current = url;
+      ambientMixer.setCustomTrackPreviewUrl(url);
+      patchAmbient({
+        customTrackPath: url,
+        customTrackName: file.name,
+        customTrackVolume: (ambient.customTrackVolume ?? 0) > 0.005 ? ambient.customTrackVolume : 0.6,
+      });
+      showToast(t("toast.customAudioSelected", { name: file.name }));
+    },
+    [ambient.customTrackVolume, patchAmbient, revokeCustomPreview, showToast, t],
   );
 
   const handleApplyAmbientPreset = useCallback(
@@ -887,8 +965,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       themeVersion,
       settings.soundVolume,
       !isMyGoRuntime(),
+      {
+        fadeIn: Boolean(settings.soundFadeIn),
+        fadeInSec: settings.soundFadeInSec ?? 2.0,
+      },
     );
-  }, [activeTheme.id, themeVersion, settings.soundVolume]);
+  }, [activeTheme.id, themeVersion, settings.soundVolume, settings.soundFadeIn, settings.soundFadeInSec]);
 
   const handleOpenThemesDir = useCallback(() => {
     void OpenThemesDir().catch((err) => {
@@ -1237,6 +1319,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const handleResetAllDefaults = useCallback(async () => {
     setConfirmResetAll(false);
     setRecordingField(null);
+    revokeCustomPreview();
     patchSettings({
       ...DEFAULT_RHYTHM,
       autoStartBreak: false,
@@ -1244,6 +1327,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       overtimeEnabled: false,
       soundEnabled: true,
       soundVolume: 0.7,
+      soundFadeIn: false,
+      soundFadeInSec: 2.0,
       activeTheme: "pink-maid",
       openAtLogin: false,
       ...DEFAULT_HOTKEYS,
@@ -1274,7 +1359,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       // ignore scale reset error
     }
     showToast(t("toast.resetAllDone"));
-  }, [patchSettings, showToast, t]);
+  }, [patchSettings, revokeCustomPreview, showToast, t]);
 
   const handleResetPetPosition = useCallback(async () => {
     try {
@@ -2214,6 +2299,44 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     </button>
                   </div>
                 </div>
+
+                <div className={`setting-row${!settings.soundEnabled ? " is-disabled" : ""}`}>
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.sound.fadeInName")}</span>
+                    <span className="setting-desc">{t("settings.sound.fadeInDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.sound.fadeInName")}
+                    checked={Boolean(settings.soundFadeIn)}
+                    disabled={!settings.soundEnabled}
+                    onChange={(v) => patchSettings({ soundFadeIn: v })}
+                  />
+                </div>
+
+                <div
+                  className={`setting-row${!settings.soundEnabled || !settings.soundFadeIn ? " is-disabled" : ""}`}
+                >
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.sound.fadeInDurationName")}</span>
+                    <span className="setting-desc">{t("settings.sound.fadeInDurationDesc")}</span>
+                  </div>
+                  <div className="inline-controls fade-in-presets">
+                    {[1.5, 2.0, 3.0].map((sec) => {
+                      const active = Math.abs((settings.soundFadeInSec ?? 2) - sec) < 0.05;
+                      return (
+                        <button
+                          key={sec}
+                          type="button"
+                          className={`preset-btn is-compact${active ? " is-active" : ""}`}
+                          disabled={!settings.soundEnabled || !settings.soundFadeIn}
+                          onClick={() => patchSettings({ soundFadeInSec: sec })}
+                        >
+                          {t("settings.sound.fadeInDurationValue", { sec: sec.toFixed(1) })}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -2243,7 +2366,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     label={t("settings.ambient.enableName")}
                     checked={ambient.enabled}
                     onChange={(v) => {
-                      const hasAny = Object.values(ambient.tracks).some((val) => val > 0.005);
+                      const hasCustom =
+                        Boolean((ambient.customTrackPath ?? "").trim()) &&
+                        (ambient.customTrackVolume ?? 0) > 0.005;
+                      const hasAny =
+                        Object.values(ambient.tracks).some((val) => val > 0.005) || hasCustom;
                       patchAmbient({
                         enabled: v,
                         master: v && ambient.master <= 0.01 ? 0.55 : ambient.master,
@@ -2289,6 +2416,120 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     </span>
                   </div>
                 </div>
+
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.ambient.tickingName")}</span>
+                    <span className="setting-desc">{t("settings.ambient.tickingDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.ambient.tickingName")}
+                    checked={Boolean(ambient.tickingEnabled)}
+                    onChange={(v) =>
+                      patchAmbient({
+                        tickingEnabled: v,
+                        tickingVolume:
+                          v && (ambient.tickingVolume ?? 0) <= 0.005 ? 0.35 : ambient.tickingVolume,
+                      })
+                    }
+                  />
+                </div>
+
+                <div className={`setting-row${!ambient.tickingEnabled ? " is-disabled" : ""}`}>
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.ambient.tickingVolumeName")}</span>
+                    <span className="setting-desc">{t("settings.ambient.tickingVolumeDesc")}</span>
+                  </div>
+                  <div className="inline-controls is-nowrap">
+                    <input
+                      type="range"
+                      className="volume-slider"
+                      aria-label={t("settings.ambient.tickingVolumeAria")}
+                      disabled={!ambient.tickingEnabled}
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(clamp(ambient.tickingVolume ?? 0.35, 0, 1) * 100)}
+                      style={{
+                        "--slider-pct": `${Math.round(clamp(ambient.tickingVolume ?? 0.35, 0, 1) * 100)}%`,
+                      } as React.CSSProperties}
+                      onChange={(e) =>
+                        patchAmbient({ tickingVolume: Number(e.target.value) / 100 })
+                      }
+                    />
+                    <span className="volume-value tabular-nums">
+                      {Math.round(clamp(ambient.tickingVolume ?? 0.35, 0, 1) * 100)}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="ambient-custom-block">
+                <input
+                  ref={customAudioInputRef}
+                  type="file"
+                  accept=".mp3,.wav,.ogg,.flac,audio/mpeg,audio/wav,audio/ogg,audio/flac"
+                  hidden
+                  onChange={handleMockCustomFile}
+                />
+                <div className="setting-row ambient-custom-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.ambient.customTrackName")}</span>
+                    <span className="setting-desc">
+                      {ambient.customTrackName
+                        ? ambient.customTrackName
+                        : t("settings.ambient.customTrackDesc")}
+                    </span>
+                  </div>
+                  <div className="inline-controls">
+                    <button type="button" className="btn" onClick={() => void handlePickCustomTrack()}>
+                      {ambient.customTrackPath
+                        ? t("settings.ambient.customTrackReplace")
+                        : t("settings.ambient.customTrackPick")}
+                    </button>
+                    {Boolean(ambient.customTrackPath) && (
+                      <button type="button" className="btn btn-ghost" onClick={handleClearCustomTrack}>
+                        {t("settings.ambient.customTrackClear")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {Boolean(ambient.customTrackPath) && (
+                  <div className="setting-row">
+                    <div className="setting-info">
+                      <span className="setting-name">{t("settings.ambient.customTrackVolumeName")}</span>
+                      <span className="setting-desc">{t("settings.ambient.customTrackVolumeDesc")}</span>
+                    </div>
+                    <div className="inline-controls is-nowrap">
+                      <input
+                        type="range"
+                        className="volume-slider"
+                        aria-label={t("settings.ambient.customTrackVolumeAria")}
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={Math.round(clamp(ambient.customTrackVolume ?? 0.6, 0, 1) * 100)}
+                        style={{
+                          "--slider-pct": `${Math.round(clamp(ambient.customTrackVolume ?? 0.6, 0, 1) * 100)}%`,
+                        } as React.CSSProperties}
+                        onChange={(e) =>
+                          patchAmbient({ customTrackVolume: Number(e.target.value) / 100 })
+                        }
+                      />
+                      <span className="volume-value tabular-nums">
+                        {Math.round(clamp(ambient.customTrackVolume ?? 0.6, 0, 1) * 100)}%
+                      </span>
+                    </div>
+                  </div>
+                )}
+                {(state.customAudioMissing || customTrackStatus === "error") &&
+                  Boolean(ambient.customTrackPath) && (
+                    <div className="motion-banner is-warn ambient-custom-warn" role="status">
+                      {state.customAudioMissing
+                        ? t("settings.ambient.customTrackMissing")
+                        : t("settings.ambient.customTrackError")}
+                    </div>
+                  )}
               </div>
 
               {/* Scene Presets */}

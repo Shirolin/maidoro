@@ -47,6 +47,11 @@ export const DEFAULT_AMBIENT_SETTINGS: AmbientSettings = {
   enabled: false,
   followFocus: true,
   master: 0.55,
+  tickingEnabled: false,
+  tickingVolume: 0.35,
+  customTrackPath: "",
+  customTrackName: "",
+  customTrackVolume: 0.6,
   tracks: {
     rain: 0.65,
     fireplace: 0,
@@ -55,6 +60,32 @@ export const DEFAULT_AMBIENT_SETTINGS: AmbientSettings = {
     pink: 0,
   },
 };
+
+export type CustomTrackStatus = "idle" | "loading" | "ready" | "error";
+
+export interface AmbientSyncOptions {
+  isFocusing?: boolean;
+  muted?: boolean;
+}
+
+function isObjectAudioUrl(path: string): boolean {
+  return path.startsWith("blob:") || path.startsWith("data:");
+}
+
+function createMechanicalClick(ctx: AudioContext, freq: number): AudioBuffer {
+  const dur = 0.025;
+  const n = Math.max(8, Math.floor(ctx.sampleRate * dur));
+  const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) {
+    const t = i / ctx.sampleRate;
+    const env = Math.exp(-t * 220);
+    const tone = Math.sin(2 * Math.PI * freq * t);
+    const noise = (Math.random() * 2 - 1) * 0.28;
+    data[i] = (tone * 0.82 + noise) * env * 0.85;
+  }
+  return buf;
+}
 
 function createSeamlessPinkBuffer(ctx: AudioContext, seconds = 6): AudioBuffer {
   const len = Math.floor(ctx.sampleRate * seconds);
@@ -136,6 +167,27 @@ class AmbientMixerEngine {
   private tracks: Partial<Record<AmbientTrackId, TrackNode>> = {};
   private initialized = false;
   private suspendTimer: number | null = null;
+
+  private tickGain: GainNode | null = null;
+  private tickBuf: AudioBuffer | null = null;
+  private tockBuf: AudioBuffer | null = null;
+  private tickTimer: number | null = null;
+  private nextTickTime = 0;
+  private tickIsTick = true;
+  private ticking = false;
+  private activeTickSources = new Set<AudioBufferSourceNode>();
+
+  private customAudio: HTMLAudioElement | null = null;
+  private customGain: GainNode | null = null;
+  private customLoadedKey = "";
+  private customPreviewUrl = "";
+  private customStatus: CustomTrackStatus = "idle";
+  private customStatusListeners = new Set<(status: CustomTrackStatus) => void>();
+  private lastSync: {
+    ambient: AmbientSettings;
+    shouldPlay: boolean;
+    options?: AmbientSyncOptions;
+  } | null = null;
 
   private ensureInitialized(): boolean {
     if (this.initialized && this.ctx && this.masterGain) return true;
@@ -298,20 +350,248 @@ class AmbientMixerEngine {
       this.tracks.pink = { gain };
     }
 
+    const tickGain = ctx.createGain();
+    tickGain.gain.value = 0;
+    tickGain.connect(ctx.destination);
+
     this.ctx = ctx;
     this.masterGain = masterGain;
+    this.tickGain = tickGain;
+    this.tickBuf = createMechanicalClick(ctx, 2400);
+    this.tockBuf = createMechanicalClick(ctx, 1850);
     this.initialized = true;
     return true;
   }
 
-  public sync(ambient: AmbientSettings | undefined, shouldPlay: boolean): void {
+  public getCustomTrackStatus(): CustomTrackStatus {
+    return this.customStatus;
+  }
+
+  public onCustomTrackStatus(listener: (status: CustomTrackStatus) => void): () => void {
+    this.customStatusListeners.add(listener);
+    listener(this.customStatus);
+    return () => {
+      this.customStatusListeners.delete(listener);
+    };
+  }
+
+  public setCustomTrackPreviewUrl(url: string): void {
+    if (this.customPreviewUrl && this.customPreviewUrl.startsWith("blob:") && this.customPreviewUrl !== url) {
+      try {
+        URL.revokeObjectURL(this.customPreviewUrl);
+      } catch {
+        // ignore revoke errors
+      }
+    }
+    this.customPreviewUrl = url;
+  }
+
+  private setCustomStatus(status: CustomTrackStatus): void {
+    if (this.customStatus === status) return;
+    this.customStatus = status;
+    for (const listener of this.customStatusListeners) {
+      listener(status);
+    }
+    if ((status === "ready" || status === "error") && this.lastSync) {
+      const { ambient, shouldPlay, options } = this.lastSync;
+      this.sync(ambient, shouldPlay, options);
+    }
+  }
+
+  private ensureCustomGraph(): boolean {
+    if (!this.ensureInitialized() || !this.ctx || !this.masterGain) return false;
+    if (this.customAudio && this.customGain) return true;
+
+    const audio = new Audio();
+    audio.loop = true;
+    audio.preload = "auto";
+    audio.crossOrigin = "anonymous";
+
+    const src = this.ctx.createMediaElementSource(audio);
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+    src.connect(gain);
+    gain.connect(this.masterGain);
+
+    audio.addEventListener("error", () => {
+      if (!this.customLoadedKey) return;
+      this.setCustomStatus("error");
+      if (this.ctx && this.customGain) {
+        const now = this.ctx.currentTime;
+        this.customGain.gain.cancelScheduledValues(now);
+        this.customGain.gain.setValueAtTime(0, now);
+      }
+    });
+
+    this.customAudio = audio;
+    this.customGain = gain;
+    return true;
+  }
+
+  private resolveCustomSrc(path: string): string {
+    const trimmed = path.trim();
+    if (!trimmed) return "";
+    if (this.customPreviewUrl) return this.customPreviewUrl;
+    if (isObjectAudioUrl(trimmed)) return trimmed;
+    return `/audio/custom?v=${encodeURIComponent(trimmed)}`;
+  }
+
+  private syncCustomTrack(cfg: AmbientSettings, ambientActive: boolean): void {
+    const path = (cfg.customTrackPath ?? "").trim();
+    if (!path) {
+      this.customLoadedKey = "";
+      if (this.customAudio) {
+        this.customAudio.oncanplay = null;
+        this.customAudio.pause();
+        this.customAudio.removeAttribute("src");
+        try {
+          this.customAudio.load();
+        } catch {
+          // ignore
+        }
+      }
+      if (this.customPreviewUrl.startsWith("blob:")) {
+        try {
+          URL.revokeObjectURL(this.customPreviewUrl);
+        } catch {
+          // ignore
+        }
+      }
+      this.customPreviewUrl = "";
+      this.customLoadedKey = "";
+      this.setCustomStatus("idle");
+      if (this.ctx && this.customGain) {
+        const now = this.ctx.currentTime;
+        this.customGain.gain.cancelScheduledValues(now);
+        this.customGain.gain.setTargetAtTime(0, now, 0.08);
+      }
+      return;
+    }
+
+    if (!this.ensureCustomGraph() || !this.customAudio || !this.customGain || !this.ctx) return;
+
+    const src = this.resolveCustomSrc(path);
+    const loadKey = `${path}|${src}`;
+    if (loadKey !== this.customLoadedKey) {
+      this.customLoadedKey = loadKey;
+      this.setCustomStatus("loading");
+      this.customAudio.pause();
+      this.customAudio.src = src;
+      this.customAudio.load();
+      this.customAudio.oncanplay = () => {
+        if (this.customStatus !== "error") this.setCustomStatus("ready");
+      };
+    }
+
+    const vol = clamp(cfg.customTrackVolume ?? 0, 0, 1);
+    const usable = this.customStatus !== "error" && vol > 0.005 && ambientActive;
+    const now = this.ctx.currentTime;
+    this.customGain.gain.cancelScheduledValues(now);
+    this.customGain.gain.setTargetAtTime(usable ? Math.pow(vol, 1.35) : 0, now, 0.12);
+
+    if (usable) {
+      const playResult = this.customAudio.play();
+      if (playResult) {
+        void playResult.catch((err: unknown) => {
+          const name = err && typeof err === "object" && "name" in err ? String((err as { name: string }).name) : "";
+          if (name === "AbortError") return;
+          this.setCustomStatus("error");
+        });
+      }
+    } else if (this.customStatus !== "error") {
+      this.customAudio.pause();
+    }
+  }
+
+  private scheduleTicks(): void {
+    if (!this.ctx || !this.tickGain || !this.tickBuf || !this.tockBuf) return;
+    const horizon = this.ctx.currentTime + 0.25;
+    while (this.nextTickTime < horizon) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.tickIsTick ? this.tickBuf : this.tockBuf;
+      src.connect(this.tickGain);
+      src.start(this.nextTickTime);
+      this.activeTickSources.add(src);
+      src.onended = () => {
+        src.disconnect();
+        src.onended = null;
+        this.activeTickSources.delete(src);
+      };
+      this.nextTickTime += 1.0;
+      this.tickIsTick = !this.tickIsTick;
+    }
+  }
+
+  private startTicking(volume: number): void {
+    if (!this.ensureInitialized() || !this.ctx || !this.tickGain) return;
+    if (this.ctx.state === "suspended") {
+      void this.ctx.resume().catch(() => {});
+    }
+    const now = this.ctx.currentTime;
+    const target = Math.pow(clamp(volume, 0, 1), 1.2) * 0.42;
+    this.tickGain.gain.cancelScheduledValues(now);
+    this.tickGain.gain.setTargetAtTime(target, now, 0.05);
+    if (this.ticking) return;
+    this.ticking = true;
+    this.nextTickTime = Math.max(now, this.nextTickTime || now);
+    this.scheduleTicks();
+    this.tickTimer = window.setInterval(() => this.scheduleTicks(), 100);
+  }
+
+  private stopTicking(): void {
+    if (this.tickTimer !== null) {
+      window.clearInterval(this.tickTimer);
+      this.tickTimer = null;
+    }
+    this.ticking = false;
+    if (this.ctx && this.tickGain) {
+      const now = this.ctx.currentTime;
+      this.tickGain.gain.cancelScheduledValues(now);
+      this.tickGain.gain.setTargetAtTime(0, now, 0.04);
+    }
+    for (const src of this.activeTickSources) {
+      try {
+        src.stop();
+      } catch {
+        // already stopped
+      }
+      src.disconnect();
+      src.onended = null;
+    }
+    this.activeTickSources.clear();
+  }
+
+  public sync(
+    ambient: AmbientSettings | undefined,
+    shouldPlay: boolean,
+    options?: AmbientSyncOptions,
+  ): void {
     const cfg = ambient ?? DEFAULT_AMBIENT_SETTINGS;
-    const hasActiveTrack = AMBIENT_TRACK_META.some(
-      (m) => clamp(cfg.tracks?.[m.id] ?? 0, 0, 1) > 0.005,
-    );
-    const active = shouldPlay && cfg.enabled && clamp(cfg.master ?? 0, 0, 1) > 0.005 && hasActiveTrack;
+    this.lastSync = { ambient: cfg, shouldPlay, options };
+    const customVol = clamp(cfg.customTrackVolume ?? 0, 0, 1);
+    const customActive =
+      Boolean((cfg.customTrackPath ?? "").trim()) &&
+      this.customStatus !== "error" &&
+      customVol > 0.005;
+    const hasActiveTrack =
+      AMBIENT_TRACK_META.some((m) => clamp(cfg.tracks?.[m.id] ?? 0, 0, 1) > 0.005) || customActive;
+    const active =
+      shouldPlay && cfg.enabled && clamp(cfg.master ?? 0, 0, 1) > 0.005 && hasActiveTrack;
+
+    const tickingWanted =
+      options?.isFocusing === true &&
+      !options.muted &&
+      Boolean(cfg.tickingEnabled) &&
+      clamp(cfg.tickingVolume ?? 0, 0, 1) > 0.005;
+
+    if (tickingWanted) {
+      this.startTicking(cfg.tickingVolume ?? 0);
+    } else {
+      this.stopTicking();
+    }
 
     if (!active) {
+      this.syncCustomTrack(cfg, false);
       if (!this.initialized || !this.ctx || !this.masterGain) return;
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
@@ -322,7 +602,8 @@ class AmbientMixerEngine {
       }
       this.suspendTimer = window.setTimeout(() => {
         this.suspendTimer = null;
-        if (this.ctx && this.ctx.state === "running") {
+        this.customAudio?.pause();
+        if (!this.ticking && this.ctx && this.ctx.state === "running") {
           void this.ctx.suspend().catch(() => {});
         }
       }, 650);
@@ -353,12 +634,21 @@ class AmbientMixerEngine {
       node.gain.gain.cancelScheduledValues(now);
       node.gain.gain.setTargetAtTime(target, now, 0.12);
     }
+
+    this.syncCustomTrack(cfg, true);
   }
 
   public stop(): void {
     if (this.suspendTimer !== null) {
       window.clearTimeout(this.suspendTimer);
       this.suspendTimer = null;
+    }
+    this.stopTicking();
+    this.customAudio?.pause();
+    if (this.ctx && this.customGain) {
+      const now = this.ctx.currentTime;
+      this.customGain.gain.cancelScheduledValues(now);
+      this.customGain.gain.setValueAtTime(0, now);
     }
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;

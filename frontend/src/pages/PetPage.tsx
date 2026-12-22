@@ -259,6 +259,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
 
   // Sound dedupe & celebrate dedupe
   const lastSoundIdRef = useRef<string | null>(null);
+  const lastCustomAudioWarnPathRef = useRef("");
 
   // Timers & rapid-poke tracking
   const pokeTimerRef = useRef<number | null>(null);
@@ -333,8 +334,11 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const shouldPlayAmbient = ambient.enabled && (!ambient.followFocus || timer.state === "focus");
 
   useEffect(() => {
-    ambientMixer.sync(ambient, shouldPlayAmbient);
-  }, [ambient, shouldPlayAmbient]);
+    ambientMixer.sync(ambient, shouldPlayAmbient, {
+      isFocusing: timer.state === "focus",
+      muted: Boolean(state.autoMuteActive),
+    });
+  }, [ambient, shouldPlayAmbient, timer.state, state.autoMuteActive]);
 
   useEffect(() => {
     return () => {
@@ -348,7 +352,9 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const handleToggleAmbient = useCallback(() => {
     const cur = settings.ambient ?? DEFAULT_AMBIENT_SETTINGS;
     const nextEnabled = !cur.enabled;
-    const hasAnyTrack = Object.values(cur.tracks ?? {}).some((v) => v > 0.005);
+    const hasCustom =
+      Boolean((cur.customTrackPath ?? "").trim()) && (cur.customTrackVolume ?? 0) > 0.005;
+    const hasAnyTrack = Object.values(cur.tracks ?? {}).some((v) => v > 0.005) || hasCustom;
     const nextTracks =
       nextEnabled && !hasAnyTrack
         ? { ...DEFAULT_AMBIENT_SETTINGS.tracks, rain: 0.65 }
@@ -931,6 +937,39 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     }, BUBBLE_FADE_MS);
   }, [clearBubbleTimers]);
 
+  const showLocalBubble = useCallback(
+    (text: string, trigger: string) => {
+      if (rehearsalActiveRef.current) return;
+      clearBubbleTimers();
+      setBubbleText(text);
+      setBubbleTrigger(trigger);
+      setBubbleFading(false);
+      bubbleFadeTimerRef.current = window.setTimeout(() => {
+        setBubbleFading(true);
+      }, BUBBLE_DURATION_MS - BUBBLE_FADE_MS);
+      bubbleTimerRef.current = window.setTimeout(() => {
+        setBubbleText(null);
+        setBubbleTrigger(null);
+        setBubbleFading(false);
+      }, BUBBLE_DURATION_MS);
+    },
+    [clearBubbleTimers],
+  );
+
+  useEffect(() => {
+    const path = (ambient.customTrackPath ?? "").trim();
+    if (!path) {
+      lastCustomAudioWarnPathRef.current = "";
+    }
+    return ambientMixer.onCustomTrackStatus((status) => {
+      if (status !== "error") return;
+      const broken = (ambient.customTrackPath ?? "").trim();
+      if (!broken || lastCustomAudioWarnPathRef.current === broken) return;
+      lastCustomAudioWarnPathRef.current = broken;
+      showLocalBubble(t("pet.customAudioMissing"), "customAudio");
+    });
+  }, [ambient.customTrackPath, showLocalBubble, t]);
+
   // Dialogue & celebrate on incoming dialogue events
   useEffect(() => {
     if (!dialogue || !dialogue.text || dialogue.id === lastDialogueIdRef.current) return;
@@ -988,9 +1027,23 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         themeVersion,
         settings.soundVolume,
         !isMyGoRuntime(),
+        {
+          fadeIn: Boolean(settings.soundFadeIn),
+          fadeInSec: settings.soundFadeInSec ?? 2.0,
+        },
       );
     }
-  }, [sound, settings.soundEnabled, settings.soundVolume, state.autoMuteActive, activeTheme.id, themeVersion, triggerCelebrate]);
+  }, [
+    sound,
+    settings.soundEnabled,
+    settings.soundVolume,
+    settings.soundFadeIn,
+    settings.soundFadeInSec,
+    state.autoMuteActive,
+    activeTheme.id,
+    themeVersion,
+    triggerCelebrate,
+  ]);
 
   useEffect(() => {
     return () => {

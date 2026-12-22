@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,8 @@ import (
 	"maidoro/internal/theme"
 	"maidoro/internal/timer"
 )
+
+const maxCustomAudioBytes int64 = 50 << 20 // 50 MiB
 
 // stateUpdateEvent is the typed MyGo event pushed to all windows as "state:update".
 var stateUpdateEvent = mygo.NewEvent[AppStatePayload]("state:update")
@@ -62,6 +65,8 @@ type SettingsPatch struct {
 	WheelScaleMode        *string                   `json:"wheelScaleMode,omitempty"`
 	PetOpacity            *float64                  `json:"petOpacity,omitempty"`
 	Language              *string                   `json:"language,omitempty"`
+	SoundFadeIn           *bool                     `json:"soundFadeIn,omitempty"`
+	SoundFadeInSec        *float64                  `json:"soundFadeInSec,omitempty"`
 }
 
 // InputRect represents an interactive bounding box in window DIPs.
@@ -114,26 +119,36 @@ type ImportThemeResult struct {
 	Canceled    bool     `json:"canceled,omitempty"`
 }
 
+// CustomAudioResult is returned by SelectCustomAmbientAudio.
+type CustomAudioResult struct {
+	OK       bool   `json:"ok"`
+	Path     string `json:"path,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Message  string `json:"message,omitempty"`
+	Canceled bool   `json:"canceled,omitempty"`
+}
+
 // AppStatePayload is the unified state object for GetBootstrap and state:update.
 type AppStatePayload struct {
-	Timer             timer.Snapshot     `json:"timer"`
-	Settings          store.Settings     `json:"settings"`
-	WindowState       store.WindowState  `json:"windowState"`
-	ActiveTheme       theme.Manifest     `json:"activeTheme"`
-	Themes            []theme.Summary    `json:"themes"`
-	Stats             store.StatsSummary `json:"stats"`
-	Dialogue          *DialogueEvent     `json:"dialogue,omitempty"`
-	Sound             *SoundEvent        `json:"sound,omitempty"`
-	ThemeVersion      int64              `json:"themeVersion"`
-	EffectiveDark     bool               `json:"effectiveDark"`
-	EffectiveLanguage string             `json:"effectiveLanguage"`
-	GuardSnoozed      bool               `json:"guardSnoozed"`
-	PetVisible        bool               `json:"petVisible"`
-	AutoHideActive    bool               `json:"autoHideActive"`
-	AutoMuteActive    bool               `json:"autoMuteActive"`
-	AutoHideReason    string             `json:"autoHideReason,omitempty"`
-	Tasks             store.TaskQueue    `json:"tasks"`
-	BreakGuide        *BreakGuideState   `json:"breakGuide,omitempty"`
+	Timer              timer.Snapshot     `json:"timer"`
+	Settings           store.Settings     `json:"settings"`
+	WindowState        store.WindowState  `json:"windowState"`
+	ActiveTheme        theme.Manifest     `json:"activeTheme"`
+	Themes             []theme.Summary    `json:"themes"`
+	Stats              store.StatsSummary `json:"stats"`
+	Dialogue           *DialogueEvent     `json:"dialogue,omitempty"`
+	Sound              *SoundEvent        `json:"sound,omitempty"`
+	ThemeVersion       int64              `json:"themeVersion"`
+	EffectiveDark      bool               `json:"effectiveDark"`
+	EffectiveLanguage  string             `json:"effectiveLanguage"`
+	GuardSnoozed       bool               `json:"guardSnoozed"`
+	PetVisible         bool               `json:"petVisible"`
+	AutoHideActive     bool               `json:"autoHideActive"`
+	AutoMuteActive     bool               `json:"autoMuteActive"`
+	AutoHideReason     string             `json:"autoHideReason,omitempty"`
+	Tasks              store.TaskQueue    `json:"tasks"`
+	BreakGuide         *BreakGuideState   `json:"breakGuide,omitempty"`
+	CustomAudioMissing bool               `json:"customAudioMissing,omitempty"`
 }
 
 // Controller orchestrates Maidoro's windows, tray, timer, store, theme manager, and lifecycle.
@@ -1116,24 +1131,25 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 	}
 
 	return AppStatePayload{
-		Timer:             c.engine.Snapshot(),
-		Settings:          cfg,
-		WindowState:       ws,
-		ActiveTheme:       c.themeMgr.GetReadOnlyForLocale(cfg.ActiveTheme, locale),
-		Themes:            c.themeMgr.ListReadOnlyForLocale(locale),
-		Stats:             stats,
-		Dialogue:          dialogue,
-		Sound:             sound,
-		ThemeVersion:      c.themeMgr.Version(),
-		EffectiveDark:     c.effectiveDark.Load(),
-		EffectiveLanguage: locale,
-		GuardSnoozed:      c.guardEval.IsSnoozed(),
-		PetVisible:        petVisible,
-		AutoHideActive:    autoHideActive,
-		AutoMuteActive:    autoMuteActive,
-		AutoHideReason:    autoHideReason,
-		Tasks:             tasks,
-		BreakGuide:        breakGuide,
+		Timer:              c.engine.Snapshot(),
+		Settings:           cfg,
+		WindowState:        ws,
+		ActiveTheme:        c.themeMgr.GetReadOnlyForLocale(cfg.ActiveTheme, locale),
+		Themes:             c.themeMgr.ListReadOnlyForLocale(locale),
+		Stats:              stats,
+		Dialogue:           dialogue,
+		Sound:              sound,
+		ThemeVersion:       c.themeMgr.Version(),
+		EffectiveDark:      c.effectiveDark.Load(),
+		EffectiveLanguage:  locale,
+		GuardSnoozed:       c.guardEval.IsSnoozed(),
+		PetVisible:         petVisible,
+		AutoHideActive:     autoHideActive,
+		AutoMuteActive:     autoMuteActive,
+		AutoHideReason:     autoHideReason,
+		Tasks:              tasks,
+		BreakGuide:         breakGuide,
+		CustomAudioMissing: customAudioMissing(cfg.Ambient.CustomTrackPath),
 	}
 }
 
@@ -1809,6 +1825,12 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if patch.Language != nil {
 		cfg.Language = *patch.Language
 	}
+	if patch.SoundFadeIn != nil {
+		cfg.SoundFadeIn = *patch.SoundFadeIn
+	}
+	if patch.SoundFadeInSec != nil {
+		cfg.SoundFadeInSec = *patch.SoundFadeInSec
+	}
 	a.c.mu.Unlock()
 
 	if err := a.c.store.SaveSettings(cfg); err != nil {
@@ -2158,6 +2180,147 @@ func (a *AppRPC) ImportThemeZip() ImportThemeResult {
 		ActiveTheme: activeTheme,
 		Message:     i18n.T(locale, "dialog.importTheme.success", len(imported)),
 	}
+}
+
+func customAudioContentType(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	case ".ogg":
+		return "audio/ogg"
+	case ".flac":
+		return "audio/flac"
+	default:
+		return ""
+	}
+}
+
+func inspectCustomAudio(path string) (code int, info os.FileInfo) {
+	if strings.TrimSpace(path) == "" {
+		return http.StatusNotFound, nil
+	}
+	if !store.IsAllowedCustomAudioExt(path) {
+		return http.StatusBadRequest, nil
+	}
+	st, err := os.Stat(path)
+	if err != nil || st.IsDir() || !st.Mode().IsRegular() {
+		return http.StatusNotFound, nil
+	}
+	if st.Size() > maxCustomAudioBytes {
+		return http.StatusRequestEntityTooLarge, st
+	}
+	return 0, st
+}
+
+func customAudioMissing(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	code, _ := inspectCustomAudio(path)
+	return code != 0
+}
+
+func (a *AppRPC) SelectCustomAmbientAudio() CustomAudioResult {
+	a.c.mu.Lock()
+	parent := a.c.settingsWin
+	locale := i18n.Resolve(a.c.settings.Language)
+	a.c.mu.Unlock()
+
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent: parent,
+		Title:  i18n.T(locale, "dialog.customAudio.title"),
+		Filters: []mygo.FileFilter{
+			{Name: i18n.T(locale, "dialog.customAudio.filter"), Extensions: []string{"mp3", "wav", "ogg", "flac"}},
+		},
+	})
+	if err != nil {
+		return CustomAudioResult{OK: false, Message: err.Error()}
+	}
+	if len(paths) == 0 || paths[0] == "" {
+		return CustomAudioResult{OK: false, Canceled: true}
+	}
+
+	selected := paths[0]
+	if !store.IsAllowedCustomAudioExt(selected) {
+		return CustomAudioResult{OK: false, Message: i18n.T(locale, "dialog.customAudio.invalidExt")}
+	}
+	code, info := inspectCustomAudio(selected)
+	switch code {
+	case http.StatusRequestEntityTooLarge:
+		return CustomAudioResult{OK: false, Message: i18n.T(locale, "dialog.customAudio.tooLarge")}
+	case http.StatusNotFound, http.StatusBadRequest:
+		return CustomAudioResult{OK: false, Message: i18n.T(locale, "dialog.customAudio.unreadable")}
+	}
+	if info == nil {
+		return CustomAudioResult{OK: false, Message: i18n.T(locale, "dialog.customAudio.unreadable")}
+	}
+
+	a.c.mu.Lock()
+	a.c.settings.Ambient.CustomTrackPath = selected
+	a.c.settings.Ambient.CustomTrackName = filepath.Base(selected)
+	if a.c.settings.Ambient.CustomTrackVolume <= 0.005 {
+		a.c.settings.Ambient.CustomTrackVolume = 0.6
+	}
+	cfg := a.c.settings
+	a.c.mu.Unlock()
+
+	if err := a.c.store.SaveSettings(cfg); err != nil {
+		return CustomAudioResult{OK: false, Message: err.Error()}
+	}
+	if normalized, err := a.c.store.LoadSettings(); err == nil {
+		a.c.mu.Lock()
+		a.c.settings = normalized
+		a.c.mu.Unlock()
+		cfg = normalized
+	}
+
+	a.c.broadcast(nil, nil)
+	return CustomAudioResult{
+		OK:      true,
+		Path:    cfg.Ambient.CustomTrackPath,
+		Name:    cfg.Ambient.CustomTrackName,
+		Message: i18n.T(locale, "dialog.customAudio.selected"),
+	}
+}
+
+func (c *Controller) CustomAudioHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		c.mu.Lock()
+		path := c.settings.Ambient.CustomTrackPath
+		c.mu.Unlock()
+
+		code, info := inspectCustomAudio(path)
+		if code != 0 || info == nil {
+			if code == 0 {
+				code = http.StatusNotFound
+			}
+			http.Error(w, http.StatusText(code), code)
+			return
+		}
+		ctype := customAudioContentType(path)
+		if ctype == "" {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+
+		f, err := os.Open(path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+
+		w.Header().Set("Content-Type", ctype)
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+	})
 }
 
 func (a *AppRPC) ExportCSV() ExportCSVResult {

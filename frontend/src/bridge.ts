@@ -3,6 +3,7 @@ import type {
   AutoHideSettings,
   BackupResult,
   BreakGuideKind,
+  CustomAudioResult,
   BreakGuideMode,
   BreakGuideSettings,
   DailyStat,
@@ -655,6 +656,8 @@ class MockBackend {
       autoStartFocus: false,
       soundEnabled: true,
       soundVolume: 0.7,
+      soundFadeIn: false,
+      soundFadeInSec: 2.0,
       activeTheme: "pink-maid",
       openAtLogin: false,
       hotkeyToggle: "Ctrl+Alt+P",
@@ -669,6 +672,11 @@ class MockBackend {
         enabled: false,
         followFocus: true,
         master: 0.55,
+        tickingEnabled: false,
+        tickingVolume: 0.35,
+        customTrackPath: "",
+        customTrackName: "",
+        customTrackVolume: 0.6,
         tracks: {
           rain: 0.65,
           fireplace: 0,
@@ -1442,6 +1450,10 @@ class MockBackend {
     };
   }
 
+  async selectCustomAmbientAudio(): Promise<CustomAudioResult> {
+    return { ok: false, canceled: true };
+  }
+
   async exportCSV(): Promise<ExportCSVResult> {
     const loc = resolveLocale(this.state.settings.language, this.state.effectiveLanguage);
     return {
@@ -2026,6 +2038,12 @@ export function ImportThemeZip(): Promise<ImportThemeResult> {
   return isMyGoRuntime() ? invoke<ImportThemeResult>("ImportThemeZip") : mockBackend.importThemeZip();
 }
 
+export function SelectCustomAmbientAudio(): Promise<CustomAudioResult> {
+  return isMyGoRuntime()
+    ? invoke<CustomAudioResult>("SelectCustomAmbientAudio")
+    : mockBackend.selectCustomAmbientAudio();
+}
+
 export function ExportCSV(): Promise<ExportCSVResult> {
   return isMyGoRuntime() ? invoke<ExportCSVResult>("ExportCSV") : mockBackend.exportCSV();
 }
@@ -2254,6 +2272,7 @@ export const bridge = {
   SettingsClose,
   OpenThemesDir,
   ImportThemeZip,
+  SelectCustomAmbientAudio,
   ExportCSV,
   Poke,
   SnoozeFocusGuard,
