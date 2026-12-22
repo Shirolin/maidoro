@@ -1700,6 +1700,14 @@ func (a *AppRPC) GetWeeklyReport(weekOffset int) store.WeeklyReport {
 	return report
 }
 
+func (a *AppRPC) GetFocusRhythm(rangeKey, tag string) store.FocusRhythm {
+	rhythm, err := a.c.store.FocusRhythm(time.Now(), rangeKey, tag)
+	if err != nil {
+		log.Printf("maidoro: load focus rhythm failed: %v", err)
+	}
+	return rhythm
+}
+
 func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	a.c.mu.Lock()
 	prev := a.c.settings

@@ -572,6 +572,36 @@ export interface Messages {
   "stats.heatmap.more": string;
   "stats.heatmap.empty": string;
 
+  "stats.rhythm.title": string;
+  "stats.rhythm.rangeAria": string;
+  "stats.rhythm.range30d": string;
+  "stats.rhythm.range90d": string;
+  "stats.rhythm.rangeAll": string;
+  "stats.rhythm.tagFilterAria": string;
+  "stats.rhythm.empty": string;
+  "stats.rhythm.emptyFiltered": string;
+  "stats.rhythm.lowSample": string;
+  "stats.rhythm.goldenTitle": string;
+  "stats.rhythm.peakSlotLabel": string;
+  "stats.rhythm.peakHourLabel": string;
+  "stats.rhythm.peakWeekdayLabel": string;
+  "stats.rhythm.peakSlotValue": string; // {name}, {range}, {pct}
+  "stats.rhythm.hourTitle": string;
+  "stats.rhythm.hourTooltip": string; // {start}, {end}, {duration}, {sessions}
+  "stats.rhythm.hourAxisAria": string;
+  "stats.rhythm.slot.earlyMorning": string;
+  "stats.rhythm.slot.morning": string;
+  "stats.rhythm.slot.afternoon": string;
+  "stats.rhythm.slot.evening": string;
+  "stats.rhythm.slot.night": string;
+  "stats.rhythm.slot.lateNight": string;
+  "stats.rhythm.slotMeta": string; // {duration}, {pct}
+  "stats.rhythm.weekdayTitle": string;
+  "stats.rhythm.weekdayModeAria": string;
+  "stats.rhythm.weekdayTotal": string;
+  "stats.rhythm.weekdayAvg": string;
+  "stats.rhythm.weekdayTooltip": string; // {duration}, {avg}, {activeDays}, {rounds}
+
   "stats.tags.title": string;
   "stats.tags.hint": string;
   "stats.tags.empty": string;

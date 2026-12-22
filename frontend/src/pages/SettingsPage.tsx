@@ -4,6 +4,7 @@ import {
   DeleteRecord,
   ExportBackupJSON,
   ExportCSV,
+  GetFocusRhythm,
   GetWeeklyReport,
   ImportBackupJSON,
   ImportThemeZip,
@@ -33,6 +34,8 @@ import type {
   BreakGuideMode,
   BreakGuideSettings,
   FocusGuardSettings,
+  FocusRhythm,
+  FocusRhythmRange,
   LanguageMode,
   OpenWindowInfo,
   Settings,
@@ -250,6 +253,35 @@ const LANGUAGE_OPTIONS: Array<{ value: LanguageMode; labelKey: keyof Messages }>
   { value: "ko", labelKey: "lang.ko" },
 ];
 
+type RhythmWeekdayMode = "total" | "avg";
+
+const RHYTHM_RANGE_OPTIONS: Array<{ value: FocusRhythmRange; labelKey: keyof Messages }> = [
+  { value: "30d", labelKey: "stats.rhythm.range30d" },
+  { value: "90d", labelKey: "stats.rhythm.range90d" },
+  { value: "all", labelKey: "stats.rhythm.rangeAll" },
+];
+
+const RHYTHM_SLOT_I18N: Record<string, keyof Messages> = {
+  earlyMorning: "stats.rhythm.slot.earlyMorning",
+  morning: "stats.rhythm.slot.morning",
+  afternoon: "stats.rhythm.slot.afternoon",
+  evening: "stats.rhythm.slot.evening",
+  night: "stats.rhythm.slot.night",
+  lateNight: "stats.rhythm.slot.lateNight",
+};
+
+function padHourLabel(hour: number): string {
+  return String(((hour % 24) + 24) % 24).padStart(2, "0");
+}
+
+function slotClockRange(startHour: number, endHour: number): { start: string; end: string } {
+  const endInclusive = (endHour + 23) % 24;
+  return {
+    start: `${padHourLabel(startHour)}:00`,
+    end: `${padHourLabel(endInclusive)}:59`,
+  };
+}
+
 const RHYTHM_PRESETS: RhythmPreset[] = [
   {
     id: "classic",
@@ -417,6 +449,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const [recordTagFilter, setRecordTagFilter] = useState<string>("__all__");
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null);
+  const [rhythmRange, setRhythmRange] = useState<FocusRhythmRange>("30d");
+  const [rhythmTag, setRhythmTag] = useState("");
+  const [rhythmWeekdayMode, setRhythmWeekdayMode] = useState<RhythmWeekdayMode>("total");
+  const [focusRhythm, setFocusRhythm] = useState<FocusRhythm | null>(null);
+  const [hoveredRhythmHour, setHoveredRhythmHour] = useState<number | null>(null);
   const [showAllWeeklyNotes, setShowAllWeeklyNotes] = useState(false);
   const [newProcInput, setNewProcInput] = useState("");
   const [newKwInput, setNewKwInput] = useState("");
@@ -1150,6 +1187,44 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     () => Math.max(1500, ...weekly.map((d) => d.focusSeconds || 0)),
     [weekly],
   );
+  const rhythmHours = focusRhythm?.hours ?? [];
+  const rhythmHourMax = useMemo(
+    () => Math.max(0, ...rhythmHours.map((h) => h.focusSeconds || 0)),
+    [rhythmHours],
+  );
+  const rhythmWeekdays = focusRhythm?.weekdays ?? [];
+  const rhythmWeekdayMax = useMemo(() => {
+    const values = rhythmWeekdays.map((d) =>
+      rhythmWeekdayMode === "avg" ? d.avgFocusSeconds || 0 : d.focusSeconds || 0,
+    );
+    return Math.max(0, ...values);
+  }, [rhythmWeekdays, rhythmWeekdayMode]);
+  const rhythmWeekdayPeak = useMemo(() => {
+    if (!focusRhythm || focusRhythm.totalFocusSec <= 0 || rhythmWeekdays.length === 0) return -1;
+    if (rhythmWeekdayMode === "total") return focusRhythm.peakWeekday;
+    let best = rhythmWeekdays[0];
+    for (let i = 1; i < rhythmWeekdays.length; i++) {
+      const cur = rhythmWeekdays[i];
+      if (
+        cur.avgFocusSeconds > best.avgFocusSeconds ||
+        (cur.avgFocusSeconds === best.avgFocusSeconds && cur.focusSeconds > best.focusSeconds)
+      ) {
+        best = cur;
+      }
+    }
+    return best.avgFocusSeconds > 0 ? best.weekday : -1;
+  }, [focusRhythm, rhythmWeekdays, rhythmWeekdayMode]);
+  const hoveredRhythmBucket =
+    hoveredRhythmHour != null ? (rhythmHours[hoveredRhythmHour] ?? null) : null;
+  const rhythmReadoutHour =
+    hoveredRhythmBucket ??
+    (focusRhythm && focusRhythm.peakHour >= 0 ? (rhythmHours[focusRhythm.peakHour] ?? null) : null);
+  const peakSlotRange = useMemo(() => {
+    if (!focusRhythm?.peakSlot) return null;
+    const slot = focusRhythm.timeSlots.find((s) => s.key === focusRhythm.peakSlot);
+    if (!slot) return null;
+    return slotClockRange(slot.startHour, slot.endHour);
+  }, [focusRhythm]);
   const todayDateStr = stats.today?.date || (weekly.length > 0 ? weekly[weekly.length - 1].date : "");
 
   const defaultPetScale = clamp(activeTheme?.defaultScale || 1, 0.6, 1.8);
@@ -1352,6 +1427,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       active = false;
     };
   }, [tab, weekOffset, stats.recent, stats.today?.focusSeconds, stats.today?.completedRounds]);
+
+  useEffect(() => {
+    if (tab !== "stats") return;
+    let active = true;
+    void GetFocusRhythm(rhythmRange, rhythmTag)
+      .then((rep) => {
+        if (active) setFocusRhythm(rep);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tab, rhythmRange, rhythmTag, stats.recent, stats.today?.focusSeconds, stats.today?.completedRounds]);
 
   const handleCopyWeeklyMarkdown = useCallback(async () => {
     let rep = weeklyReport;
@@ -3817,6 +3905,251 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     ))}
                   </div>
                 </div>
+              )}
+            </section>
+
+            {/* 24-Hour & Weekday Focus Rhythm */}
+            <section className="settings-card focus-rhythm-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot" />
+                  {t("stats.rhythm.title")}
+                </h2>
+                <div className="mode-segment is-nowrap" role="group" aria-label={t("stats.rhythm.rangeAria")}>
+                  {RHYTHM_RANGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`mode-seg-btn${rhythmRange === opt.value ? " is-active" : ""}`}
+                      onClick={() => setRhythmRange(opt.value)}
+                    >
+                      {t(opt.labelKey)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {focusRhythm && (focusRhythm.tags.length > 0 || rhythmTag !== "") && (
+                <div className="record-filter-bar" role="group" aria-label={t("stats.rhythm.tagFilterAria")}>
+                  <button
+                    type="button"
+                    className={`record-filter-pill${rhythmTag === "" ? " is-active" : ""}`}
+                    onClick={() => setRhythmTag("")}
+                  >
+                    {t("common.all")}
+                  </button>
+                  {focusRhythm.tags.map((item) => {
+                    const key = item.tag ? item.tag : "__untagged__";
+                    const label = item.tag ? `#${item.tag}` : t("common.untagged");
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`record-filter-pill${rhythmTag === key ? " is-active" : ""}`}
+                        onClick={() => setRhythmTag((prev) => (prev === key ? "" : key))}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {!focusRhythm || focusRhythm.totalFocusSec <= 0 ? (
+                <div className="empty-state">
+                  {rhythmTag ? t("stats.rhythm.emptyFiltered") : t("stats.rhythm.empty")}
+                </div>
+              ) : (
+                <>
+                  {focusRhythm.totalSessions > 0 && focusRhythm.totalSessions < 3 && (
+                    <p className="rhythm-hint">{t("stats.rhythm.lowSample")}</p>
+                  )}
+
+                  <div className="rhythm-golden" aria-label={t("stats.rhythm.goldenTitle")}>
+                    <div className="rhythm-golden-box is-peak">
+                      <span className="rhythm-golden-label">{t("stats.rhythm.peakSlotLabel")}</span>
+                      <span className="rhythm-golden-value">
+                        {t("stats.rhythm.peakSlotValue", {
+                          name: t(
+                            RHYTHM_SLOT_I18N[focusRhythm.peakSlot] ?? "stats.rhythm.slot.morning",
+                          ),
+                          range: peakSlotRange
+                            ? `${peakSlotRange.start}–${peakSlotRange.end}`
+                            : "",
+                          pct: focusRhythm.peakSlotSharePct,
+                        })}
+                      </span>
+                    </div>
+                    <div className="rhythm-golden-box">
+                      <span className="rhythm-golden-label">{t("stats.rhythm.peakHourLabel")}</span>
+                      <span className="rhythm-golden-value tabular-nums">
+                        {padHourLabel(focusRhythm.peakHour)}:00–{padHourLabel(focusRhythm.peakHour)}:59
+                      </span>
+                    </div>
+                    <div className="rhythm-golden-box">
+                      <span className="rhythm-golden-label">{t("stats.rhythm.peakWeekdayLabel")}</span>
+                      <span className="rhythm-golden-value">
+                        {t(`weekday.${focusRhythm.peakWeekday}` as keyof Messages)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rhythm-section">
+                    <div className="rhythm-section-head">
+                      <span className="weekly-section-title">{t("stats.rhythm.hourTitle")}</span>
+                      {rhythmReadoutHour && (
+                        <span className="rhythm-readout tabular-nums">
+                          {t("stats.rhythm.hourTooltip", {
+                            start: `${padHourLabel(rhythmReadoutHour.hour)}:00`,
+                            end: `${padHourLabel(rhythmReadoutHour.hour)}:59`,
+                            duration: formatDuration(rhythmReadoutHour.focusSeconds),
+                            sessions: rhythmReadoutHour.sessions,
+                          })}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="rhythm-hour-chart"
+                      role="img"
+                      aria-label={t("stats.rhythm.hourAxisAria")}
+                      onMouseLeave={() => setHoveredRhythmHour(null)}
+                    >
+                      {rhythmHours.map((bucket) => {
+                        const pct =
+                          rhythmHourMax > 0 && bucket.focusSeconds > 0
+                            ? clamp(Math.round((bucket.focusSeconds / rhythmHourMax) * 100), 8, 100)
+                            : 0;
+                        const isPeak = bucket.hour === focusRhythm.peakHour;
+                        const tooltip = t("stats.rhythm.hourTooltip", {
+                          start: `${padHourLabel(bucket.hour)}:00`,
+                          end: `${padHourLabel(bucket.hour)}:59`,
+                          duration: formatDuration(bucket.focusSeconds),
+                          sessions: bucket.sessions,
+                        });
+                        return (
+                          <div
+                            key={bucket.hour}
+                            className={`rhythm-hour-col${isPeak ? " is-peak" : ""}${
+                              bucket.focusSeconds <= 0 ? " is-zero" : ""
+                            }`}
+                            title={tooltip}
+                            onMouseEnter={() => setHoveredRhythmHour(bucket.hour)}
+                          >
+                            <div className="rhythm-hour-track">
+                              <div
+                                className="rhythm-hour-fill"
+                                style={{ height: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="rhythm-hour-axis" aria-hidden="true">
+                      {rhythmHours.map((bucket) => (
+                        <span key={bucket.hour} className="rhythm-hour-tick">
+                          {bucket.hour === 0 ||
+                          bucket.hour === 6 ||
+                          bucket.hour === 12 ||
+                          bucket.hour === 18 ||
+                          bucket.hour === 23
+                            ? padHourLabel(bucket.hour)
+                            : ""}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="rhythm-slot-grid">
+                      {focusRhythm.timeSlots.map((slot) => {
+                        const nameKey = RHYTHM_SLOT_I18N[slot.key] ?? "stats.rhythm.slot.morning";
+                        const range = slotClockRange(slot.startHour, slot.endHour);
+                        const isPeak = slot.key === focusRhythm.peakSlot;
+                        return (
+                          <div
+                            key={slot.key}
+                            className={`rhythm-slot${isPeak ? " is-peak" : ""}`}
+                            title={t("stats.rhythm.hourTooltip", {
+                              start: range.start,
+                              end: range.end,
+                              duration: formatDuration(slot.focusSeconds),
+                              sessions: slot.sessions,
+                            })}
+                          >
+                            <span className="rhythm-slot-name">{t(nameKey)}</span>
+                            <span className="rhythm-slot-range tabular-nums">
+                              {range.start}–{range.end}
+                            </span>
+                            <span className="rhythm-slot-meta tabular-nums">
+                              {t("stats.rhythm.slotMeta", {
+                                duration: formatDuration(slot.focusSeconds),
+                                pct: slot.sharePct,
+                              })}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="rhythm-section">
+                    <div className="rhythm-section-head">
+                      <span className="weekly-section-title">{t("stats.rhythm.weekdayTitle")}</span>
+                      <div
+                        className="mode-segment is-nowrap"
+                        role="group"
+                        aria-label={t("stats.rhythm.weekdayModeAria")}
+                      >
+                        <button
+                          type="button"
+                          className={`mode-seg-btn${rhythmWeekdayMode === "total" ? " is-active" : ""}`}
+                          onClick={() => setRhythmWeekdayMode("total")}
+                        >
+                          {t("stats.rhythm.weekdayTotal")}
+                        </button>
+                        <button
+                          type="button"
+                          className={`mode-seg-btn${rhythmWeekdayMode === "avg" ? " is-active" : ""}`}
+                          onClick={() => setRhythmWeekdayMode("avg")}
+                        >
+                          {t("stats.rhythm.weekdayAvg")}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="chart-wrap rhythm-weekday-chart">
+                      {rhythmWeekdays.map((day) => {
+                        const value =
+                          rhythmWeekdayMode === "avg" ? day.avgFocusSeconds : day.focusSeconds;
+                        const pct =
+                          rhythmWeekdayMax > 0 && value > 0
+                            ? clamp(Math.round((value / rhythmWeekdayMax) * 100), 6, 100)
+                            : 2;
+                        const isPeak = day.weekday === rhythmWeekdayPeak;
+                        return (
+                          <div
+                            key={day.weekday}
+                            className={`chart-col${isPeak ? " is-peak" : ""}`}
+                            title={t("stats.rhythm.weekdayTooltip", {
+                              duration: formatDuration(day.focusSeconds),
+                              avg: formatDuration(day.avgFocusSeconds),
+                              activeDays: day.activeDays,
+                              rounds: day.completedRounds,
+                            })}
+                          >
+                            <span className="chart-val tabular-nums">
+                              {value > 0 ? formatMinutesCompact(value) : "0m"}
+                            </span>
+                            <div className="chart-bar-track">
+                              <div className="chart-bar-fill" style={{ height: `${pct}%` }} />
+                            </div>
+                            <span className="chart-day">
+                              {t(`weekday.${day.weekday}` as keyof Messages)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
               )}
             </section>
 
