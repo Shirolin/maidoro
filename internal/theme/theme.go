@@ -100,9 +100,20 @@ type Icons struct {
 
 // VariantConfig defines an occasional mini-action clip for a state (v0.3.0).
 type VariantConfig struct {
-	Image      string `json:"image"`
-	DurationMs int    `json:"durationMs,omitempty"`
-	Weight     int    `json:"weight,omitempty"`
+	Image        string `json:"image"`
+	DurationMs   int    `json:"durationMs,omitempty"`
+	Weight       int    `json:"weight,omitempty"`
+	MinBondLevel int    `json:"minBondLevel,omitempty"`
+	Festival     string `json:"festival,omitempty"`
+}
+
+// HiddenDialogue is an optional theme-pack easter-egg line gated by bond level, festival date, and trigger.
+type HiddenDialogue struct {
+	Trigger      string              `json:"trigger,omitempty"`
+	MinBondLevel int                 `json:"minBondLevel,omitempty"`
+	Festival     string              `json:"festival,omitempty"`
+	Lines        []string            `json:"lines,omitempty"`
+	LinesI18n    map[string][]string `json:"linesI18n,omitempty"`
 }
 
 // TransitionsConfig defines enter/exit transition clips and fallback durations for a state (v0.3.5).
@@ -148,6 +159,7 @@ type Manifest struct {
 	States          map[string]StateConfig `json:"states"`
 	Fallback        string                 `json:"fallback,omitempty"`
 	Icons           *Icons                 `json:"icons,omitempty"`
+	HiddenDialogues []HiddenDialogue       `json:"hiddenDialogues,omitempty"`
 }
 
 // rawStateConfig uses pointers for numeric fields so explicit 0 overrides base values.
@@ -184,6 +196,7 @@ type rawManifest struct {
 	States          map[string]rawStateConfig `json:"states"`
 	Fallback        string                    `json:"fallback"`
 	Icons           *Icons                    `json:"icons"`
+	HiddenDialogues []HiddenDialogue          `json:"hiddenDialogues"`
 }
 
 // Summary is a compact theme entry for selection menus and visual theme cards.
@@ -613,6 +626,15 @@ func (m *Manager) PickDialogueWithContext(themeID, trigger string, ctx DialogueC
 		}
 	}
 
+	if th != nil {
+		for _, entry := range th.manifest.HiddenDialogues {
+			if !hiddenDialogueMatches(entry, canon, ctx) {
+				continue
+			}
+			pool = appendUnique(pool, seen, pickHiddenDialogueLines(entry, resolvedLocale))
+		}
+	}
+
 	if len(pool) == 0 {
 		return ""
 	}
@@ -649,6 +671,206 @@ func canonicalDialogueTrigger(trigger string) string {
 	default:
 		return trigger
 	}
+}
+
+func clampBondLevel(n int) int {
+	if n < 0 {
+		return 0
+	}
+	if n > 5 {
+		return 5
+	}
+	return n
+}
+
+func monthMaxDay(month int) int {
+	switch month {
+	case 1, 3, 5, 7, 8, 10, 12:
+		return 31
+	case 4, 6, 9, 11:
+		return 30
+	case 2:
+		return 29
+	default:
+		return 0
+	}
+}
+
+func parseMMDD(raw string) (string, bool) {
+	if len(raw) != 5 || raw[2] != '-' {
+		return "", false
+	}
+	if raw[0] < '0' || raw[0] > '9' || raw[1] < '0' || raw[1] > '9' ||
+		raw[3] < '0' || raw[3] > '9' || raw[4] < '0' || raw[4] > '9' {
+		return "", false
+	}
+	month := int(raw[0]-'0')*10 + int(raw[1]-'0')
+	day := int(raw[3]-'0')*10 + int(raw[4]-'0')
+	maxDay := monthMaxDay(month)
+	if maxDay == 0 || day < 1 || day > maxDay {
+		return "", false
+	}
+	return raw, true
+}
+
+func normalizeFestival(raw string) (string, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return "", true
+	}
+	switch s {
+	case "new-year":
+		return "01-01", true
+	case "valentine":
+		return "02-14", true
+	case "halloween":
+		return "10-31", true
+	case "christmas":
+		return "12-25", true
+	}
+	return parseMMDD(s)
+}
+
+func sanitizeVariantConfig(vc VariantConfig) (VariantConfig, bool) {
+	if vc.DurationMs < 0 {
+		vc.DurationMs = 0
+	}
+	if vc.Weight < 0 {
+		vc.Weight = 0
+	}
+	vc.MinBondLevel = clampBondLevel(vc.MinBondLevel)
+	fest, ok := normalizeFestival(vc.Festival)
+	if !ok {
+		return VariantConfig{}, false
+	}
+	vc.Festival = fest
+	return vc, true
+}
+
+func sanitizeDialogueLines(lines []string) []string {
+	if len(lines) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func sanitizeLinesI18n(src map[string][]string) map[string][]string {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make(map[string][]string, len(src))
+	for k, lines := range src {
+		key := strings.TrimSpace(k)
+		cleaned := sanitizeDialogueLines(lines)
+		if key == "" || len(cleaned) == 0 {
+			continue
+		}
+		dst[key] = cleaned
+	}
+	if len(dst) == 0 {
+		return nil
+	}
+	return dst
+}
+
+func sanitizeHiddenDialogues(raw []HiddenDialogue) []HiddenDialogue {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]HiddenDialogue, 0, len(raw))
+	for _, entry := range raw {
+		fest, ok := normalizeFestival(entry.Festival)
+		if !ok {
+			continue
+		}
+		entry.Festival = fest
+		entry.MinBondLevel = clampBondLevel(entry.MinBondLevel)
+		if strings.TrimSpace(entry.Trigger) != "" {
+			entry.Trigger = canonicalDialogueTrigger(strings.TrimSpace(entry.Trigger))
+		} else {
+			entry.Trigger = ""
+		}
+		entry.Lines = sanitizeDialogueLines(entry.Lines)
+		entry.LinesI18n = sanitizeLinesI18n(entry.LinesI18n)
+		if len(entry.Lines) == 0 && len(entry.LinesI18n) == 0 {
+			continue
+		}
+		out = append(out, entry)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func cloneLinesI18n(src map[string][]string) map[string][]string {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make(map[string][]string, len(src))
+	for k, v := range src {
+		dst[k] = append([]string(nil), v...)
+	}
+	return dst
+}
+
+func cloneHiddenDialogues(src []HiddenDialogue) []HiddenDialogue {
+	if src == nil {
+		return nil
+	}
+	dst := make([]HiddenDialogue, len(src))
+	for i, h := range src {
+		dst[i] = HiddenDialogue{
+			Trigger:      h.Trigger,
+			MinBondLevel: h.MinBondLevel,
+			Festival:     h.Festival,
+			Lines:        append([]string(nil), h.Lines...),
+			LinesI18n:    cloneLinesI18n(h.LinesI18n),
+		}
+	}
+	return dst
+}
+
+func hiddenDialogueMatches(entry HiddenDialogue, canon string, ctx DialogueContext) bool {
+	if entry.MinBondLevel > 0 && ctx.BondLevel < entry.MinBondLevel {
+		return false
+	}
+	if entry.Festival != "" {
+		if ctx.Now.IsZero() || ctx.Now.Format("01-02") != entry.Festival {
+			return false
+		}
+	}
+	trig := entry.Trigger
+	if trig == "" || trig == "*" {
+		switch canon {
+		case "greeting", "focusStart", "complete", "poke":
+			return true
+		default:
+			return false
+		}
+	}
+	return trig == canon
+}
+
+func pickHiddenDialogueLines(entry HiddenDialogue, resolvedLocale string) []string {
+	if resolvedLocale != "" {
+		if lines := entry.LinesI18n[resolvedLocale]; len(lines) > 0 {
+			return lines
+		}
+	}
+	if lines := entry.LinesI18n[i18n.En]; len(lines) > 0 {
+		return lines
+	}
+	return entry.Lines
 }
 
 func lookupDialoguePool(d Dialogues, canon string) []string {
@@ -1100,6 +1322,7 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 		res.ID = dirID
 		if dirID != base.manifest.ID {
 			res.Name = dirID
+			res.HiddenDialogues = nil
 			for k, st := range res.States {
 				st.Transitions = nil
 				res.States[k] = st
@@ -1118,6 +1341,7 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 		res.NameI18n = nil
 		res.AuthorI18n = nil
 		res.DescriptionI18n = nil
+		res.HiddenDialogues = nil
 		for k, st := range res.States {
 			st.Transitions = nil
 			res.States[k] = st
@@ -1255,6 +1479,10 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 					}
 				}
 				vc.Image = vPath
+				vc, ok := sanitizeVariantConfig(vc)
+				if !ok {
+					continue
+				}
 				valid = append(valid, vc)
 			}
 			merged.Variants = valid
@@ -1303,6 +1531,10 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 			merged.Filter = *sc.Filter
 		}
 		res.States[stateName] = merged
+	}
+
+	if len(raw.HiddenDialogues) > 0 {
+		res.HiddenDialogues = sanitizeHiddenDialogues(raw.HiddenDialogues)
 	}
 
 	// Ensure every canonical state exists.
@@ -1476,6 +1708,7 @@ func cloneManifest(m Manifest) Manifest {
 		}
 		cp.States[k] = v
 	}
+	cp.HiddenDialogues = cloneHiddenDialogues(m.HiddenDialogues)
 	return cp
 }
 

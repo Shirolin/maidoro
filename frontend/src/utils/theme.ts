@@ -282,6 +282,41 @@ export function resolveStateFilter(
   return "";
 }
 
+const FESTIVAL_ALIASES: Record<string, string> = {
+  "new-year": "01-01",
+  valentine: "02-14",
+  halloween: "10-31",
+  christmas: "12-25",
+};
+
+export function localMMDD(now: Date = new Date()): string {
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${mm}-${dd}`;
+}
+
+export function normalizeFestivalKey(raw?: string): string {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (!s) return "";
+  return FESTIVAL_ALIASES[s] ?? s;
+}
+
+export function filterEligibleVariants(
+  variants: ThemeVariant[] | undefined,
+  bondLevel: number,
+  now: Date = new Date(),
+): ThemeVariant[] {
+  if (!variants || variants.length === 0) return [];
+  const today = localMMDD(now);
+  return variants.filter((v) => {
+    const min = typeof v.minBondLevel === "number" ? v.minBondLevel : 0;
+    if (min > 0 && bondLevel < min) return false;
+    const fest = normalizeFestivalKey(v.festival);
+    if (fest && fest !== today) return false;
+    return true;
+  });
+}
+
 export function pickWeightedVariant(variants?: ThemeVariant[]): ThemeVariant | null {
   if (!variants || variants.length === 0) return null;
   const valid = variants.filter((v) => v && typeof v.image === "string" && v.image.trim() !== "");

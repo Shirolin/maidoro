@@ -509,6 +509,24 @@ export interface Messages {
   "stats.bond.milestoneUnlocked": string; // {lv}, {label}
   "stats.bond.milestoneLocked": string; // {lv}, {label}
 
+  "stats.achievements.title": string;
+  "stats.achievements.count": string; // {unlocked}, {total}
+  "stats.achievements.aria": string;
+  "stats.achievements.unlockedAt": string; // {date}
+  "stats.achievements.progress": string; // {progress}, {target}
+  "stats.achievements.first_focus.title": string;
+  "stats.achievements.first_focus.desc": string;
+  "stats.achievements.morning_reader.title": string;
+  "stats.achievements.morning_reader.desc": string;
+  "stats.achievements.night_owl.title": string;
+  "stats.achievements.night_owl.desc": string;
+  "stats.achievements.deep_flow.title": string;
+  "stats.achievements.deep_flow.desc": string;
+  "stats.achievements.streak_7.title": string;
+  "stats.achievements.streak_7.desc": string;
+  "stats.achievements.century_focus.title": string;
+  "stats.achievements.century_focus.desc": string;
+
   "stats.metric.todayRounds": string;
   "stats.metric.avgPerRound": string; // {duration}
   "stats.metric.noRoundsToday": string;

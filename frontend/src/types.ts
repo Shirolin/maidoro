@@ -170,6 +170,8 @@ export interface ThemeVariant {
   image: string;
   durationMs?: number;
   weight?: number;
+  minBondLevel?: number;
+  festival?: string;
 }
 
 export interface ThemeStateTransitions {
@@ -290,6 +292,14 @@ export interface WeeklyReport {
   notes: WeeklyNoteItem[];
 }
 
+export interface Achievement {
+  id: string;
+  unlocked: boolean;
+  unlockedAt?: string;
+  progress: number;
+  target: number;
+}
+
 export interface StatsSummary {
   today: DailyStat;
   week: DailyStat[];
@@ -297,6 +307,7 @@ export interface StatsSummary {
   tags?: TagStat[];
   bond?: BondSummary;
   recent: RecordItem[];
+  achievements?: Achievement[];
 }
 
 export interface DialogueEvent {

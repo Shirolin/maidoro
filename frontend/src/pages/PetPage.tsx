@@ -37,6 +37,7 @@ import {
   buildAssetUrl,
   isVfxEnabled,
   isVideoMedia,
+  filterEligibleVariants,
   pickWeightedVariant,
   resolveAnchorOrigin,
   resolveStateBadge,
@@ -200,7 +201,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const { t, phaseLabel } = useI18n();
   const tRef = useRef(t);
   tRef.current = t;
-  const { timer, settings, windowState, activeTheme, dialogue, sound, themeVersion, tasks } = state;
+  const { timer, settings, windowState, activeTheme, dialogue, sound, themeVersion, tasks, stats } = state;
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -640,9 +641,16 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     setActiveVariant(null);
   }, [visualState, activeTheme.id, themeVersion, variantBlocked]);
 
+  const bondLevel = stats.bond?.level ?? 1;
+  const todayDate = stats.today?.date ?? "";
+  const eligibleVariants = useMemo(
+    () => filterEligibleVariants(stateConfig.variants, bondLevel),
+    [stateConfig.variants, bondLevel, todayDate],
+  );
+
   useEffect(() => {
     if (variantBlocked) return;
-    const variants = stateConfig.variants;
+    const variants = eligibleVariants;
     if (!variants || variants.length === 0) return;
 
     let cancelled = false;
@@ -688,7 +696,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       cancelled = true;
       clearAll();
     };
-  }, [variantBlocked, activeVariant, stateConfig.variants, stateConfig.variantIntervalSec]);
+  }, [variantBlocked, activeVariant, eligibleVariants, stateConfig.variantIntervalSec]);
 
   const effectiveMedia = useMemo(() => {
     if (transition.isTransitioning) {
@@ -944,7 +952,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       setBubbleFading(false);
     }, BUBBLE_DURATION_MS);
 
-    if (dialogue.trigger === "complete") {
+    if (dialogue.trigger === "complete" || dialogue.trigger === "achievement") {
       triggerCelebrate();
     } else if (dialogue.trigger === "taskComplete") {
       triggerCelebrate(2400);
@@ -1472,7 +1480,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         <div className="pet-bubble-slot">
           {bubbleText && (
             <div
-              className={`pet-bubble${bubbleFading ? " is-fading" : ""}${bubbleTrigger === "distracted" ? " is-distracted" : ""}`}
+              className={`pet-bubble${bubbleFading ? " is-fading" : ""}${bubbleTrigger === "distracted" ? " is-distracted" : ""}${bubbleTrigger === "achievement" ? " is-achievement" : ""}`}
               data-input-region="true"
               onClick={dismissBubble}
               onContextMenu={handleContextMenu}

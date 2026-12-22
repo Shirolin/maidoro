@@ -23,6 +23,7 @@ import {
 } from "../bridge";
 import { OctopusMark } from "../components/OctopusMark";
 import type {
+  Achievement,
   AmbientSettings,
   AmbientTrackId,
   AppearanceMode,
@@ -156,6 +157,89 @@ const AMBIENT_PRESET_I18N: Record<string, { labelKey: keyof Messages; descKey: k
   "cozy-cabin": { labelKey: "ambient.preset.cozyCabin.label", descKey: "ambient.preset.cozyCabin.desc" },
   "quiet-cafe": { labelKey: "ambient.preset.quietCafe.label", descKey: "ambient.preset.quietCafe.desc" },
 };
+
+const ACHIEVEMENT_COPY: Record<string, { title: keyof Messages; desc: keyof Messages }> = {
+  first_focus: {
+    title: "stats.achievements.first_focus.title",
+    desc: "stats.achievements.first_focus.desc",
+  },
+  morning_reader: {
+    title: "stats.achievements.morning_reader.title",
+    desc: "stats.achievements.morning_reader.desc",
+  },
+  night_owl: {
+    title: "stats.achievements.night_owl.title",
+    desc: "stats.achievements.night_owl.desc",
+  },
+  deep_flow: {
+    title: "stats.achievements.deep_flow.title",
+    desc: "stats.achievements.deep_flow.desc",
+  },
+  streak_7: {
+    title: "stats.achievements.streak_7.title",
+    desc: "stats.achievements.streak_7.desc",
+  },
+  century_focus: {
+    title: "stats.achievements.century_focus.title",
+    desc: "stats.achievements.century_focus.desc",
+  },
+};
+
+function AchievementBadgeIcon({ id }: { id: string }) {
+  const common = {
+    width: 22,
+    height: 22,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.55,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true as const,
+  };
+  switch (id) {
+    case "morning_reader":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="3.5" />
+          <path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6.2 6.2l1.6 1.6M16.2 16.2l1.6 1.6M17.8 6.2l-1.6 1.6M7.8 16.2l-1.6 1.6" />
+        </svg>
+      );
+    case "night_owl":
+      return (
+        <svg {...common}>
+          <path d="M15.5 4.8A7.4 7.4 0 1 0 19.2 16 5.8 5.8 0 0 1 15.5 4.8z" />
+        </svg>
+      );
+    case "deep_flow":
+      return (
+        <svg {...common}>
+          <path d="M4 9.5c1.8 0 1.8 2 3.6 2s1.8-2 3.6-2 1.8 2 3.6 2 1.8-2 3.6-2" />
+          <path d="M4 14.5c1.8 0 1.8 2 3.6 2s1.8-2 3.6-2 1.8 2 3.6 2 1.8-2 3.6-2" />
+        </svg>
+      );
+    case "streak_7":
+      return (
+        <svg {...common}>
+          <rect x="4" y="5.5" width="16" height="14" rx="2.2" />
+          <path d="M8 3.8v3.2M16 3.8v3.2M4 9.5h16" />
+          <path d="M8.2 14.2h2.2M13.6 14.2h2.2" />
+        </svg>
+      );
+    case "century_focus":
+      return (
+        <svg {...common}>
+          <path d="M7 8.2 12 5.5 17 8.2v5.2c0 3.3-2.2 5.3-5 6.3-2.8-1-5-3-5-6.3z" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <path d="M12 4.5 13.7 9h4.8l-3.9 3 1.5 4.8L12 14.4 7.9 16.8 9.4 12 5.5 9h4.8z" />
+        </svg>
+      );
+  }
+}
 
 const LANGUAGE_OPTIONS: Array<{ value: LanguageMode; labelKey: keyof Messages }> = [
   { value: "system", labelKey: "lang.system" },
@@ -992,6 +1076,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     activeToday: false,
   };
   const resolvedBondTitle = bondTitle(bond.level);
+  const achievements: Achievement[] = stats.achievements ?? [];
+  const unlockedAchievementCount = achievements.filter((item) => item.unlocked).length;
   const isMaxBond = bond.level >= 5 || bond.nextLevelPts <= bond.currentLevelPts;
   const bondProgressPct = isMaxBond
     ? 100
@@ -3296,6 +3382,56 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 </div>
               </div>
             </section>
+
+            {achievements.length > 0 && (
+            <section className="settings-card achievements-card">
+              <div className="achievements-head">
+                <h2 className="card-title">{t("stats.achievements.title")}</h2>
+                <span className="achievements-count tabular-nums">
+                  {t("stats.achievements.count", {
+                    unlocked: unlockedAchievementCount,
+                    total: achievements.length,
+                  })}
+                </span>
+              </div>
+              <div className="achievements-grid" role="list" aria-label={t("stats.achievements.aria")}>
+                {achievements.map((badge) => {
+                  const copy = ACHIEVEMENT_COPY[badge.id];
+                  const title = copy ? t(copy.title) : badge.id;
+                  const desc = copy ? t(copy.desc) : "";
+                  return (
+                    <article
+                      key={badge.id}
+                      role="listitem"
+                      className={`achievement-badge${badge.unlocked ? " is-unlocked" : " is-locked"}`}
+                    >
+                      <div className="achievement-badge-top">
+                        <span className="achievement-badge-icon">
+                          <AchievementBadgeIcon id={badge.id} />
+                        </span>
+                        <div className="achievement-badge-copy">
+                          <strong className="achievement-badge-title">{title}</strong>
+                          <span className="achievement-badge-desc">{desc}</span>
+                        </div>
+                      </div>
+                      {badge.unlocked && badge.unlockedAt ? (
+                        <span className="achievement-badge-meta tabular-nums">
+                          {t("stats.achievements.unlockedAt", { date: badge.unlockedAt })}
+                        </span>
+                      ) : (
+                        <span className="achievement-badge-progress tabular-nums">
+                          {t("stats.achievements.progress", {
+                            progress: badge.progress,
+                            target: badge.target,
+                          })}
+                        </span>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+            )}
 
             {/* Summary Metric Cards */}
             <section className="stats-cards">

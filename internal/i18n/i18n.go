@@ -103,3 +103,8 @@ func BondTitle(locale string, level int) string {
 	}
 	return T(locale, fmt.Sprintf("bond.title.%d", level))
 }
+
+// AchievementTitle returns the localized title for a built-in achievement id.
+func AchievementTitle(locale, id string) string {
+	return T(locale, "achievement.title."+id)
+}
