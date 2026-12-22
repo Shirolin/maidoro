@@ -144,6 +144,26 @@ export interface Settings {
   soundFadeInSec?: number;
   profiles?: FocusProfile[];
   activeProfileId?: string;
+  noteSync?: NoteSyncSettings;
+}
+
+export interface NoteSyncSettings {
+  enabled: boolean;
+  dir?: string;
+  filenameTemplate: string;
+}
+
+export interface NoteSyncResult {
+  ok: boolean;
+  path?: string;
+  message?: string;
+}
+
+export interface DirPickResult {
+  ok: boolean;
+  canceled?: boolean;
+  path?: string;
+  message?: string;
 }
 
 export type SettingsPatch = Partial<Settings>;

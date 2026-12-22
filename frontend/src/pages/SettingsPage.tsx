@@ -6,12 +6,15 @@ import {
   DeleteRecord,
   ExportBackupJSON,
   ExportCSV,
+  GetDailyMarkdown,
   GetFocusRhythm,
   GetWeeklyReport,
   ImportBackupJSON,
   ImportThemeZip,
   SelectCustomAmbientAudio,
+  SelectNoteSyncDir,
   ListOpenWindows,
+  SyncDailyNote,
   OpenThemesDir,
   PreviewBreakGuide,
   ResetPetPosition,
@@ -42,6 +45,7 @@ import type {
   FocusRhythm,
   FocusRhythmRange,
   LanguageMode,
+  NoteSyncSettings,
   OpenWindowInfo,
   Settings,
   SettingsPatch,
@@ -561,6 +565,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const [showMotionDebug, setShowMotionDebug] = useState(false);
   const [confirmReplaceBackup, setConfirmReplaceBackup] = useState(false);
   const [confirmResetAll, setConfirmResetAll] = useState(false);
+  const [noteDirDraft, setNoteDirDraft] = useState(settings.noteSync?.dir ?? "");
+  const [noteTemplateDraft, setNoteTemplateDraft] = useState(
+    settings.noteSync?.filenameTemplate || "YYYY-MM-DD.md",
+  );
+  const [syncingNote, setSyncingNote] = useState(false);
   const [editingProfile, setEditingProfile] = useState<FocusProfile | null>(null);
   const [confirmDeleteProfileId, setConfirmDeleteProfileId] = useState<string | null>(null);
   const confirmDeleteProfileTimerRef = useRef<number | null>(null);
@@ -637,6 +646,33 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         });
     },
     [showToast, t],
+  );
+
+  const noteSync: NoteSyncSettings = settings.noteSync ?? {
+    enabled: false,
+    dir: "",
+    filenameTemplate: "YYYY-MM-DD.md",
+  };
+
+  useEffect(() => {
+    setNoteDirDraft(noteSync.dir ?? "");
+  }, [noteSync.dir]);
+
+  useEffect(() => {
+    setNoteTemplateDraft(noteSync.filenameTemplate || "YYYY-MM-DD.md");
+  }, [noteSync.filenameTemplate]);
+
+  const patchNoteSync = useCallback(
+    (partial: Partial<NoteSyncSettings>) => {
+      patchSettings({
+        noteSync: {
+          enabled: partial.enabled ?? noteSync.enabled,
+          dir: partial.dir ?? noteDirDraft.trim(),
+          filenameTemplate: partial.filenameTemplate ?? noteTemplateDraft.trim(),
+        },
+      });
+    },
+    [noteSync.enabled, noteDirDraft, noteTemplateDraft, patchSettings],
   );
 
   const tags = settings.tags ?? [];
@@ -1642,61 +1678,54 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   }, [recentRecords, effectiveRecordTagFilter]);
 
   const handleCopyDailyMarkdown = useCallback(async () => {
-    const dateLabel = todayDateStr || new Date().toISOString().slice(0, 10);
-    const todayFocusRecords = recentRecords.filter((rec) => {
-      if (rec.phase !== "focus") return false;
-      const d = new Date(rec.endedAt || rec.startedAt);
-      if (Number.isNaN(d.getTime())) return false;
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      return key === dateLabel;
-    });
-
-    const lines: string[] = [
-      t("md.daily.heading", { date: dateLabel }),
-      "",
-      t("md.daily.summary", {
-        rounds: todayRounds,
-        duration: formatDuration(todayFocusSeconds),
-        goalMins: dailyGoalMinutes,
-        goalStatus: dailyGoalReached ? t("md.daily.goalReached") : `${dailyGoalPct}%`,
-      }),
-      t("md.daily.streakBond", {
-        streak: bond.currentStreak,
-        level: bond.level,
-        title: resolvedBondTitle,
-      }),
-    ];
-
-    if (todayFocusRecords.length > 0) {
-      lines.push("", t("md.daily.detailsHeading"));
-      for (const rec of [...todayFocusRecords].reverse()) {
-        const tagPart = rec.tag ? ` \`#${rec.tag}\`` : "";
-        const modePart = rec.mode === "stopwatch" ? t("md.modeFlowTag") : "";
-        const statusPart = rec.completed ? "" : t("md.incompleteTag");
-        const notePart = rec.note ? ` — ${rec.note}` : "";
-        lines.push(
-          `- ${formatDateTimeShort(rec.startedAt).slice(6)} · ${formatDuration(rec.actualSeconds)}${modePart}${statusPart}${tagPart}${notePart}`,
-        );
+    try {
+      const md = await GetDailyMarkdown();
+      if (!md) {
+        showToast(t("toast.dailyMdFetchFailed"), true);
+        return;
       }
+      const ok = await copyTextToClipboard(md);
+      showToast(ok ? t("toast.dailyMdCopied") : t("toast.copyFailed"), !ok);
+    } catch {
+      showToast(t("toast.dailyMdFetchFailed"), true);
     }
+  }, [showToast, t]);
 
-    const ok = await copyTextToClipboard(lines.join("\n"));
-    showToast(ok ? t("toast.dailyMdCopied") : t("toast.copyFailed"), !ok);
-  }, [
-    todayDateStr,
-    recentRecords,
-    todayRounds,
-    todayFocusSeconds,
-    dailyGoalMinutes,
-    dailyGoalReached,
-    dailyGoalPct,
-    bond.currentStreak,
-    bond.level,
-    resolvedBondTitle,
-    formatDuration,
-    showToast,
-    t,
-  ]);
+  const handlePickNoteDir = useCallback(async () => {
+    try {
+      const res = await SelectNoteSyncDir();
+      if (res.ok && res.path) {
+        setNoteDirDraft(res.path);
+        patchNoteSync({ dir: res.path });
+      } else if (res.message) {
+        showToast(res.message, true);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), true);
+    }
+  }, [patchNoteSync, showToast]);
+
+  const handleSyncDailyNote = useCallback(async () => {
+    setSyncingNote(true);
+    try {
+      const trimmedDir = noteDirDraft.trim();
+      const trimmedTemplate = noteTemplateDraft.trim();
+      if (
+        trimmedDir !== (noteSync.dir ?? "") ||
+        trimmedTemplate !== (noteSync.filenameTemplate ?? "")
+      ) {
+        await UpdateSettings({
+          noteSync: { ...noteSync, dir: trimmedDir, filenameTemplate: trimmedTemplate },
+        });
+      }
+      const res = await SyncDailyNote();
+      showToast(res.message || (res.ok ? t("toast.dailyMdCopied") : t("toast.copyFailed")), !res.ok);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), true);
+    } finally {
+      setSyncingNote(false);
+    }
+  }, [noteSync, noteDirDraft, noteTemplateDraft, showToast, t]);
 
   useEffect(() => {
     if (tab !== "stats") return;
@@ -3983,6 +4012,91 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <div className="setting-list">{hotkeyRows.map(renderHotkeyRow)}</div>
             </section>
 
+            {/* Local Notes Sync */}
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot is-cyan" />
+                  {t("settings.noteSync.title")}
+                </h2>
+                <span className="card-hint">{t("settings.noteSync.hint")}</span>
+              </div>
+              <div className="setting-list">
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.noteSync.enabledName")}</span>
+                    <span className="setting-desc">{t("settings.noteSync.enabledDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.noteSync.enabledName")}
+                    checked={noteSync.enabled}
+                    onChange={(v) => patchNoteSync({ enabled: v })}
+                  />
+                </div>
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.noteSync.dirName")}</span>
+                    <span className="setting-desc">{t("settings.noteSync.dirDesc")}</span>
+                  </div>
+                  <div className="inline-controls is-nowrap">
+                    <input
+                      type="text"
+                      className="tag-add-input"
+                      placeholder={t("settings.noteSync.dirPlaceholder")}
+                      value={noteDirDraft}
+                      onChange={(e) => setNoteDirDraft(e.target.value)}
+                      onBlur={() => {
+                        const trimmed = noteDirDraft.trim();
+                        if (trimmed !== (noteSync.dir ?? "")) {
+                          patchNoteSync({ dir: trimmed });
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => void handlePickNoteDir()}
+                    >
+                      {t("settings.noteSync.pickDirBtn")}
+                    </button>
+                  </div>
+                </div>
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.noteSync.templateName")}</span>
+                    <span className="setting-desc">{t("settings.noteSync.templateDesc")}</span>
+                  </div>
+                  <input
+                    type="text"
+                    className="tag-add-input"
+                    maxLength={80}
+                    value={noteTemplateDraft}
+                    onChange={(e) => setNoteTemplateDraft(e.target.value)}
+                    onBlur={() => {
+                      const trimmed = noteTemplateDraft.trim();
+                      if (trimmed !== (noteSync.filenameTemplate ?? "")) {
+                        patchNoteSync({ filenameTemplate: trimmed });
+                      }
+                    }}
+                  />
+                </div>
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.noteSync.syncName")}</span>
+                    <span className="setting-desc">{t("settings.noteSync.syncDesc")}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={syncingNote}
+                    onClick={() => void handleSyncDailyNote()}
+                  >
+                    {syncingNote ? t("settings.noteSync.syncing") : t("settings.noteSync.syncBtn")}
+                  </button>
+                </div>
+              </div>
+            </section>
+
             {/* Startup & Safe Data Backup */}
             <section className="settings-card">
               <div className="card-header">
@@ -5025,6 +5139,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     onClick={() => void handleCopyDailyMarkdown()}
                   >
                     {t("stats.records.copyDailyBtn")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    title={t("stats.records.syncNoteTitle")}
+                    disabled={syncingNote}
+                    onClick={() => void handleSyncDailyNote()}
+                  >
+                    {syncingNote ? t("settings.noteSync.syncing") : t("stats.records.syncNoteBtn")}
                   </button>
                   <button
                     type="button"

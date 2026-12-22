@@ -137,6 +137,24 @@ var catalog = map[string]map[string]string{
 		"backup.err.parse":          "Failed to parse backup JSON: %v",
 		"backup.err.invalidFormat":  "Not a valid Maidoro backup file (missing format identifier)",
 		"backup.err.unsupportedVer": "Unsupported backup version: v%d",
+
+		"duration.hoursMinutes": "%dh %dm",
+		"duration.hours":        "%dh",
+		"duration.minutes":      "%dm",
+		"duration.seconds":      "%ds",
+
+		"md.daily.heading":        "## Maidoro Daily Focus Report (%s)",
+		"md.daily.summary":        "- **Completed Today**: %d rounds · %s (Goal %d min, %s)",
+		"md.daily.goalReached":    "Goal Reached ✓",
+		"md.daily.streakBond":     "- **Streak**: %d days · Bond Lv.%d \"%s\"",
+		"md.daily.detailsHeading": "### Today's Sessions",
+		"md.modeFlowTag":          " (Flow)",
+		"md.incompleteTag":        " (Incomplete)",
+
+		"dialog.noteSyncDir.title": "Select local notes folder",
+		"noteSync.err.noDir":       "Choose a local notes folder in Settings first.",
+		"noteSync.err.write":       "Failed to write note: %v",
+		"noteSync.success":         "Synced to %s",
 	},
 	ZhCN: {
 		"window.settings.title":   "Maidoro 设置与统计",
@@ -264,6 +282,24 @@ var catalog = map[string]map[string]string{
 		"backup.err.parse":          "备份 JSON 解析失败：%v",
 		"backup.err.invalidFormat":  "不是有效的 Maidoro 备份文件（缺少 format 标识）",
 		"backup.err.unsupportedVer": "不支持的备份版本：v%d",
+
+		"duration.hoursMinutes": "%d 小时 %d 分钟",
+		"duration.hours":        "%d 小时",
+		"duration.minutes":      "%d 分钟",
+		"duration.seconds":      "%d 秒",
+
+		"md.daily.heading":        "## Maidoro 专注日报（%s）",
+		"md.daily.summary":        "- **今日完成**：%d 轮 · %s（目标 %d 分钟，%s）",
+		"md.daily.goalReached":    "已达标 ✓",
+		"md.daily.streakBond":     "- **连续专注**：%d 天 · 羁绊 Lv.%d「%s」",
+		"md.daily.detailsHeading": "### 今日专注明细",
+		"md.modeFlowTag":          "（心流）",
+		"md.incompleteTag":        "（未完成）",
+
+		"dialog.noteSyncDir.title": "选择本地笔记目录",
+		"noteSync.err.noDir":       "请先在设置中指定本地笔记目录。",
+		"noteSync.err.write":       "写入笔记失败：%v",
+		"noteSync.success":         "已同步到 %s",
 	},
 	ZhTW: {
 		"window.settings.title":   "Maidoro 設定與統計",
@@ -391,6 +427,24 @@ var catalog = map[string]map[string]string{
 		"backup.err.parse":          "備份 JSON 解析失敗：%v",
 		"backup.err.invalidFormat":  "不是有效的 Maidoro 備份檔案（缺少 format 識別碼）",
 		"backup.err.unsupportedVer": "不支援的備份版本：v%d",
+
+		"duration.hoursMinutes": "%d 小時 %d 分鐘",
+		"duration.hours":        "%d 小時",
+		"duration.minutes":      "%d 分鐘",
+		"duration.seconds":      "%d 秒",
+
+		"md.daily.heading":        "## Maidoro 專注日報（%s）",
+		"md.daily.summary":        "- **今日完成**：%d 輪 · %s（目標 %d 分鐘，%s）",
+		"md.daily.goalReached":    "已達標 ✓",
+		"md.daily.streakBond":     "- **連續專注**：%d 天 · 羈絆 Lv.%d「%s」",
+		"md.daily.detailsHeading": "### 今日專注明細",
+		"md.modeFlowTag":          "（心流）",
+		"md.incompleteTag":        "（未完成）",
+
+		"dialog.noteSyncDir.title": "選擇本機筆記資料夾",
+		"noteSync.err.noDir":       "請先在設定中指定本機筆記資料夾。",
+		"noteSync.err.write":       "寫入筆記失敗：%v",
+		"noteSync.success":         "已同步到 %s",
 	},
 	Ja: {
 		"window.settings.title":   "Maidoro 設定と統計",
@@ -518,6 +572,24 @@ var catalog = map[string]map[string]string{
 		"backup.err.parse":          "バックアップ JSON の解析に失敗しました：%v",
 		"backup.err.invalidFormat":  "有効な Maidoro バックアップファイルではありません（format 識別子なし）",
 		"backup.err.unsupportedVer": "未対応のバックアップバージョンです：v%d",
+
+		"duration.hoursMinutes": "%d時間%d分",
+		"duration.hours":        "%d時間",
+		"duration.minutes":      "%d分",
+		"duration.seconds":      "%d秒",
+
+		"md.daily.heading":        "## Maidoro 集中日報（%s）",
+		"md.daily.summary":        "- **本日の完了**：%d ラウンド · %s（目標 %d 分、%s）",
+		"md.daily.goalReached":    "達成 ✓",
+		"md.daily.streakBond":     "- **連続集中**：%d 日 · 絆 Lv.%d「%s」",
+		"md.daily.detailsHeading": "### 本日の集中明細",
+		"md.modeFlowTag":          "（フロー）",
+		"md.incompleteTag":        "（未完了）",
+
+		"dialog.noteSyncDir.title": "ローカルノートフォルダーを選択",
+		"noteSync.err.noDir":       "先に設定でローカルノートフォルダーを指定してください。",
+		"noteSync.err.write":       "ノートへの書き込みに失敗しました：%v",
+		"noteSync.success":         "%s に同期しました",
 	},
 	Ko: {
 		"window.settings.title":   "Maidoro 설정 및 통계",
@@ -645,5 +717,23 @@ var catalog = map[string]map[string]string{
 		"backup.err.parse":          "백업 JSON 파싱 실패: %v",
 		"backup.err.invalidFormat":  "유효한 Maidoro 백업 파일이 아닙니다 (format 식별자 누락)",
 		"backup.err.unsupportedVer": "지원되지 않는 백업 버전입니다: v%d",
+
+		"duration.hoursMinutes": "%d시간 %d분",
+		"duration.hours":        "%d시간",
+		"duration.minutes":      "%d분",
+		"duration.seconds":      "%d초",
+
+		"md.daily.heading":        "## Maidoro 일일 집중 리포트 (%s)",
+		"md.daily.summary":        "- **오늘 완료**: %d라운드 · %s (목표 %d분, %s)",
+		"md.daily.goalReached":    "목표 달성 ✓",
+		"md.daily.streakBond":     "- **연속 집중**: %d일 · 유대 Lv.%d '%s'",
+		"md.daily.detailsHeading": "### 오늘의 집중 내역",
+		"md.modeFlowTag":          " (플로우)",
+		"md.incompleteTag":        " (미완료)",
+
+		"dialog.noteSyncDir.title": "로컬 노트 폴더 선택",
+		"noteSync.err.noDir":       "먼저 설정에서 로컬 노트 폴더를 지정하세요.",
+		"noteSync.err.write":       "노트 쓰기 실패: %v",
+		"noteSync.success":         "%s에 동기화됨",
 	},
 }

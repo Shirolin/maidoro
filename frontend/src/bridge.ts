@@ -7,7 +7,9 @@ import type {
   BreakGuideMode,
   BreakGuideSettings,
   DailyStat,
+  DirPickResult,
   ExportCSVResult,
+  NoteSyncResult,
   FocusProfile,
   ImportThemeResult,
   InputRect,
@@ -805,6 +807,7 @@ class MockBackend {
         ambient: { ...p.ambient, tracks: { ...p.ambient.tracks } },
       })),
       activeProfileId: "",
+      noteSync: { enabled: false, dir: "", filenameTemplate: "YYYY-MM-DD.md" },
     };
 
     const weekly = createMockWeekly();
@@ -1659,6 +1662,23 @@ class MockBackend {
     };
   }
 
+  async getDailyMarkdown(): Promise<string> {
+    return "## Maidoro\n\n- Preview mode (no local files are written)";
+  }
+
+  async syncDailyNote(): Promise<NoteSyncResult> {
+    const noteSync = this.state.settings.noteSync;
+    if (!noteSync?.dir) {
+      const loc = resolveLocale(this.state.settings.language, this.state.effectiveLanguage);
+      return { ok: false, message: translate(loc, "settings.noteSync.dirDesc") };
+    }
+    return { ok: true, path: `${noteSync.dir}\\preview.md`, message: noteSync.dir };
+  }
+
+  async selectNoteSyncDir(): Promise<DirPickResult> {
+    return { ok: false, canceled: true };
+  }
+
   async poke(): Promise<void> {
     this.emit("poke");
   }
@@ -2262,6 +2282,18 @@ export function ExportCSV(): Promise<ExportCSVResult> {
   return isMyGoRuntime() ? invoke<ExportCSVResult>("ExportCSV") : mockBackend.exportCSV();
 }
 
+export function GetDailyMarkdown(): Promise<string> {
+  return isMyGoRuntime() ? invoke<string>("GetDailyMarkdown") : mockBackend.getDailyMarkdown();
+}
+
+export function SyncDailyNote(): Promise<NoteSyncResult> {
+  return isMyGoRuntime() ? invoke<NoteSyncResult>("SyncDailyNote") : mockBackend.syncDailyNote();
+}
+
+export function SelectNoteSyncDir(): Promise<DirPickResult> {
+  return isMyGoRuntime() ? invoke<DirPickResult>("SelectNoteSyncDir") : mockBackend.selectNoteSyncDir();
+}
+
 export function Poke(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("Poke") : mockBackend.poke();
 }
@@ -2491,6 +2523,9 @@ export const bridge = {
   ImportThemeZip,
   SelectCustomAmbientAudio,
   ExportCSV,
+  GetDailyMarkdown,
+  SyncDailyNote,
+  SelectNoteSyncDir,
   Poke,
   SnoozeFocusGuard,
   DismissBreakGuide,

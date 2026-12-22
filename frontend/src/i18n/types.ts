@@ -471,6 +471,20 @@ export interface Messages {
   "settings.hotkeys.defaultSuffix": string; // {val}
   "settings.hotkeys.recording": string;
   "settings.hotkeys.unset": string;
+  "settings.noteSync.title": string;
+  "settings.noteSync.hint": string;
+  "settings.noteSync.enabledName": string;
+  "settings.noteSync.enabledDesc": string;
+  "settings.noteSync.dirName": string;
+  "settings.noteSync.dirDesc": string;
+  "settings.noteSync.dirPlaceholder": string;
+  "settings.noteSync.pickDirBtn": string;
+  "settings.noteSync.templateName": string;
+  "settings.noteSync.templateDesc": string;
+  "settings.noteSync.syncName": string;
+  "settings.noteSync.syncDesc": string;
+  "settings.noteSync.syncBtn": string;
+  "settings.noteSync.syncing": string;
   "settings.backup.title": string;
   "settings.backup.hint": string;
   "settings.backup.openAtLoginName": string;
@@ -558,6 +572,7 @@ export interface Messages {
   "toast.scaleUpdated": string; // {pct}
   "toast.scaleFailed": string; // {err}
   "toast.dailyMdCopied": string;
+  "toast.dailyMdFetchFailed": string;
   "toast.weeklyMdCopied": string; // {weekTitle}
   "toast.copyFailed": string;
   "toast.weeklyFetchFailed": string;
@@ -684,6 +699,8 @@ export interface Messages {
   "stats.records.addManual": string;
   "stats.records.copyDailyBtn": string;
   "stats.records.copyDailyTitle": string;
+  "stats.records.syncNoteBtn": string;
+  "stats.records.syncNoteTitle": string;
   "stats.records.exportingCsv": string;
   "stats.records.exportCsvBtn": string;
   "stats.records.manualEndedAt": string;
@@ -717,13 +734,7 @@ export interface Messages {
   "stats.records.deleteAria": string;
 
   // Markdown export templates
-  "md.daily.heading": string; // {date}
-  "md.daily.summary": string; // {rounds}, {duration}, {goalMins}, {goalStatus}
-  "md.daily.goalReached": string;
-  "md.daily.streakBond": string; // {streak}, {level}, {title}
-  "md.daily.detailsHeading": string;
   "md.modeFlowTag": string;
-  "md.incompleteTag": string;
   "md.weekly.heading": string; // {weekTitle}, {range}
   "md.weekly.total": string; // {duration}, {wow}
   "md.weekly.rounds": string; // {rounds}, {roundsDelta}, {avg}
