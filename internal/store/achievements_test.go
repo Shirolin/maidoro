@@ -252,6 +252,10 @@ func TestBackupRestoreAchievementsAndLegacyCompat(t *testing.T) {
 	}
 
 	legacyPath := filepath.Join(t.TempDir(), "legacy-backup.json")
+	// RestoreBackupFromFile evaluates achievements against time.Now(), so pin the
+	// record to local midday to stay independent of the runner's timezone/hour.
+	localNow := time.Now()
+	legacyEnd := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 12, 0, 0, 0, time.Local)
 	legacy := BackupData{
 		Format:      BackupFormat,
 		Version:     BackupVersion,
@@ -260,8 +264,8 @@ func TestBackupRestoreAchievementsAndLegacyCompat(t *testing.T) {
 		WindowState: DefaultWindowState(),
 		Records: []Record{{
 			ID:            "legacy-focus",
-			StartedAt:     end.Add(-25 * time.Minute),
-			EndedAt:       end,
+			StartedAt:     legacyEnd.Add(-25 * time.Minute),
+			EndedAt:       legacyEnd,
 			Phase:         PhaseFocus,
 			ActualSeconds: 1500,
 			Completed:     true,
