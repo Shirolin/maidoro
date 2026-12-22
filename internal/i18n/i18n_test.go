@@ -82,3 +82,17 @@ func TestBondTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestAchievementTitle(t *testing.T) {
+	ids := []string{
+		"first_focus", "morning_reader", "night_owl",
+		"deep_flow", "streak_7", "century_focus",
+	}
+	for _, loc := range SupportedLocales {
+		for _, id := range ids {
+			if title := AchievementTitle(loc, id); title == "" || title == "achievement.title."+id {
+				t.Errorf("AchievementTitle(%q, %q) returned %q", loc, id, title)
+			}
+		}
+	}
+}

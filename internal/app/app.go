@@ -153,6 +153,7 @@ type Controller struct {
 	pendingLevelUp       *store.BondSummary
 	lastGoalAchievedDate string
 	pendingGoalReached   bool
+	pendingAchievements  []store.Achievement
 
 	petWin                *mygo.Window
 	settingsWin           *mygo.Window
@@ -224,6 +225,9 @@ func NewController() (*Controller, error) {
 	mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
 
 	now := time.Now()
+	if err := st.SyncAchievementsOnStartup(now); err != nil {
+		log.Printf("maidoro: sync achievements fallback: %v", err)
+	}
 	initialBond, _ := st.BondSummary(now)
 	if initialBond.Level < 1 {
 		initialBond.Level = 1
@@ -730,6 +734,10 @@ func (c *Controller) onRecord(rec store.Record) {
 	now := time.Now()
 	bond, err := c.store.BondSummary(now)
 	todaySum, todayErr := c.store.TodaySummary(now)
+	newlyUnlocked, achErr := c.store.CheckAndAcknowledgeAchievements(now)
+	if achErr != nil {
+		log.Printf("maidoro: check achievements failed: %v", achErr)
+	}
 
 	c.mu.Lock()
 	if err == nil && bond.Level > c.lastBondLevel {
@@ -741,6 +749,9 @@ func (c *Controller) onRecord(rec store.Record) {
 	if todayErr == nil && goalMinutes > 0 && todaySum.FocusSeconds >= goalMinutes*60 && todaySum.Date != c.lastGoalAchievedDate {
 		c.lastGoalAchievedDate = todaySum.Date
 		c.pendingGoalReached = true
+	}
+	if achErr == nil && len(newlyUnlocked) > 0 && rec.Completed {
+		c.pendingAchievements = append(c.pendingAchievements, newlyUnlocked...)
 	}
 	c.mu.Unlock()
 }
@@ -762,6 +773,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	breakGuideKind := c.settings.BreakGuide.Kind
 	var levelUp *store.BondSummary
 	var goalReached bool
+	var unlockedBadges []store.Achievement
 	if ev.Type == timer.EventComplete {
 		if c.pendingLevelUp != nil {
 			levelUp = c.pendingLevelUp
@@ -770,6 +782,10 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		if c.pendingGoalReached {
 			goalReached = true
 			c.pendingGoalReached = false
+		}
+		if len(c.pendingAchievements) > 0 {
+			unlockedBadges = append([]store.Achievement(nil), c.pendingAchievements...)
+			c.pendingAchievements = nil
 		}
 	}
 	c.mu.Unlock()
@@ -837,7 +853,9 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	case timer.EventComplete:
 		c.guardEval.ClearSnooze()
 		c.dismissBreakGuideIfNotPreview()
-		if levelUp != nil {
+		if len(unlockedBadges) > 0 {
+			dialogue = achievementDialogue(c.nextID("dlg"), locale, unlockedBadges)
+		} else if levelUp != nil {
 			dialogue = &DialogueEvent{
 				ID:        c.nextID("dlg"),
 				Trigger:   "complete",
@@ -1464,6 +1482,28 @@ func dialogueTextOr(d *DialogueEvent, fallback string) string {
 	return fallback
 }
 
+func achievementDialogue(id, locale string, badges []store.Achievement) *DialogueEvent {
+	titles := make([]string, len(badges))
+	for i, a := range badges {
+		titles[i] = i18n.AchievementTitle(locale, a.ID)
+	}
+	text := i18n.T(locale, "dialogue.achievementUnlocked", titles[0])
+	if len(badges) > 1 {
+		sep := ", "
+		switch locale {
+		case i18n.ZhCN, i18n.ZhTW, i18n.Ja:
+			sep = "、"
+		}
+		text = i18n.T(locale, "dialogue.achievementsUnlocked", len(badges), strings.Join(titles, sep))
+	}
+	return &DialogueEvent{
+		ID:        id,
+		Trigger:   "achievement",
+		Text:      text,
+		Timestamp: time.Now().UnixMilli(),
+	}
+}
+
 func themeSourceForAppearance(mode string) mygo.ThemeSource {
 	switch mode {
 	case store.AppearanceLight:
@@ -1611,9 +1651,12 @@ func (c *Controller) syncMilestoneBaseline() {
 		goalDate = todaySum.Date
 	}
 
+	_ = c.store.AcknowledgeUnlockedAchievements(now)
+
 	c.mu.Lock()
 	c.lastBondLevel = bond.Level
 	c.lastGoalAchievedDate = goalDate
+	c.pendingAchievements = nil
 	c.mu.Unlock()
 }
 

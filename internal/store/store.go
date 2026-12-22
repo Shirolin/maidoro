@@ -391,12 +391,13 @@ type BondSummary struct {
 
 // StatsSummary bundles today's summary, the last 7 days, 91-day heatmap, tag breakdown, bond progression, and recent records.
 type StatsSummary struct {
-	Today   DaySummary   `json:"today"`
-	Week    []DaySummary `json:"week"`
-	Heatmap []DaySummary `json:"heatmap"`
-	Tags    []TagSummary `json:"tags"`
-	Bond    BondSummary  `json:"bond"`
-	Recent  []Record     `json:"recent"`
+	Today        DaySummary    `json:"today"`
+	Week         []DaySummary  `json:"week"`
+	Heatmap      []DaySummary  `json:"heatmap"`
+	Tags         []TagSummary  `json:"tags"`
+	Bond         BondSummary   `json:"bond"`
+	Recent       []Record      `json:"recent"`
+	Achievements []Achievement `json:"achievements"`
 }
 
 // WindowState holds persisted desktop pet window geometry and interaction flags.
@@ -455,15 +456,17 @@ type Store struct {
 	mu  sync.RWMutex
 	dir string
 
-	settingsLoaded    bool
-	settings          Settings
-	windowStateLoaded bool
-	windowState       WindowState
-	recordsLoaded     bool
-	records           []Record
-	recordsGen        uint64
-	tasksLoaded       bool
-	tasks             TaskQueue
+	settingsLoaded     bool
+	settings           Settings
+	windowStateLoaded  bool
+	windowState        WindowState
+	recordsLoaded      bool
+	records            []Record
+	recordsGen         uint64
+	tasksLoaded        bool
+	tasks              TaskQueue
+	achievementsLoaded bool
+	achievements       AchievementState
 
 	statsCache  cachedSlot[StatsSummary]
 	bondCache   cachedSlot[BondSummary]
@@ -490,6 +493,7 @@ func cloneStatsSummary(s StatsSummary) StatsSummary {
 	s.Heatmap = slices.Clone(s.Heatmap)
 	s.Tags = slices.Clone(s.Tags)
 	s.Recent = slices.Clone(s.Recent)
+	s.Achievements = slices.Clone(s.Achievements)
 	return s
 }
 
@@ -816,13 +820,14 @@ func (s *Store) AddManualRecord(input ManualRecordInput, now time.Time) (Record,
 
 // BackupData is the portable JSON backup bundle for settings, window state, records, and tasks.
 type BackupData struct {
-	Format      string      `json:"format"`
-	Version     int         `json:"version"`
-	ExportedAt  time.Time   `json:"exportedAt"`
-	Settings    Settings    `json:"settings"`
-	WindowState WindowState `json:"windowState"`
-	Records     []Record    `json:"records"`
-	Tasks       *TaskQueue  `json:"tasks,omitempty"`
+	Format       string            `json:"format"`
+	Version      int               `json:"version"`
+	ExportedAt   time.Time         `json:"exportedAt"`
+	Settings     Settings          `json:"settings"`
+	WindowState  WindowState       `json:"windowState"`
+	Records      []Record          `json:"records"`
+	Tasks        *TaskQueue        `json:"tasks,omitempty"`
+	Achievements *AchievementState `json:"achievements,omitempty"`
 }
 
 // RestoreSummary reports what was persisted after a backup import.
@@ -874,19 +879,25 @@ func (s *Store) ExportBackupToFile(targetPath string) (int, error) {
 	if err == nil {
 		tasks, err = s.loadTasksLocked()
 	}
+	var achievements AchievementState
+	if err == nil {
+		achievements, err = s.loadAchievementsLocked()
+	}
 	if err != nil {
 		s.mu.Unlock()
 		return 0, err
 	}
 	tasksCopy := cloneTaskQueue(tasks)
+	achCopy := cloneAchievementState(achievements)
 	bundle := BackupData{
-		Format:      BackupFormat,
-		Version:     BackupVersion,
-		ExportedAt:  time.Now(),
-		Settings:    cloneSettings(cfg),
-		WindowState: ws,
-		Records:     slices.Clone(recs),
-		Tasks:       &tasksCopy,
+		Format:       BackupFormat,
+		Version:      BackupVersion,
+		ExportedAt:   time.Now(),
+		Settings:     cloneSettings(cfg),
+		WindowState:  ws,
+		Records:      slices.Clone(recs),
+		Tasks:        &tasksCopy,
+		Achievements: &achCopy,
 	}
 	s.mu.Unlock()
 
@@ -978,6 +989,9 @@ func (s *Store) RestoreBackupFromFileLocalized(srcPath, mode, locale string) (Re
 
 	restoredTasks, err := s.restoreTasksLocked(bundle.Tasks, mode)
 	if err != nil {
+		return RestoreSummary{}, err
+	}
+	if err := s.restoreAchievementsLocked(bundle.Achievements, mode, finalRecords, time.Now()); err != nil {
 		return RestoreSummary{}, err
 	}
 
@@ -1709,12 +1723,13 @@ func buildStatsSummary(records []Record, now time.Time, recentLimit int) StatsSu
 
 	week := slices.Clone(heatmap[heatmapDays-7:])
 	return StatsSummary{
-		Today:   week[len(week)-1],
-		Week:    week,
-		Heatmap: heatmap,
-		Tags:    sortTagSummaries(byTag),
-		Bond:    finalizeBondSummary(totalFocusSec, totalRounds, &activeDays, todayNum),
-		Recent:  recent,
+		Today:        week[len(week)-1],
+		Week:         week,
+		Heatmap:      heatmap,
+		Tags:         sortTagSummaries(byTag),
+		Bond:         finalizeBondSummary(totalFocusSec, totalRounds, &activeDays, todayNum),
+		Recent:       recent,
+		Achievements: SummarizeAchievements(records, now),
 	}
 }
 

@@ -461,6 +461,14 @@ class MockBackend {
           longestStreak: 7,
           activeToday: true,
         },
+        achievements: [
+          { id: "first_focus", unlocked: true, unlockedAt: "2026-12-10", progress: 1, target: 1 },
+          { id: "morning_reader", unlocked: false, progress: 2, target: 5 },
+          { id: "night_owl", unlocked: true, unlockedAt: "2026-12-18", progress: 1, target: 1 },
+          { id: "deep_flow", unlocked: false, progress: 25, target: 60 },
+          { id: "streak_7", unlocked: true, unlockedAt: "2026-12-16", progress: 7, target: 7 },
+          { id: "century_focus", unlocked: false, progress: 12, target: 100 },
+        ],
         recent: mockRecords,
       },
       tasks: {
@@ -719,6 +727,7 @@ class MockBackend {
         heatmap: this.state.stats.heatmap?.map((h) => ({ ...h })),
         tags: computeMockTagStats(this.state.stats.recent),
         bond: this.state.stats.bond ? { ...this.state.stats.bond } : undefined,
+        achievements: this.state.stats.achievements?.map((item) => ({ ...item })),
         recent: [...this.state.stats.recent],
       },
       tasks: this.cloneTasks(),

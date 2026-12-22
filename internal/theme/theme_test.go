@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 	"testing/fstest"
+	"time"
 
 	"maidoro/internal/assets"
 	"maidoro/internal/i18n"
@@ -674,6 +674,143 @@ func TestLocalizedThemesAndDialogues(t *testing.T) {
 	}
 	if got := mgr.GetForLocale("pink-casual", i18n.Ja).Name; got != "Pink Casual（普段着）" {
 		t.Fatalf("expected Japanese pink-casual name, got %q", got)
+	}
+}
+
+func TestVariantBondFestivalAndHiddenDialogues(t *testing.T) {
+	userDir := t.TempDir()
+	pack := filepath.Join(userDir, "egg-maid")
+	mustWriteFile(t, filepath.Join(pack, "assets", "idle.png"), "IDLE")
+	mustWriteFile(t, filepath.Join(pack, "assets", "xmas.png"), "XMAS")
+	mustWriteFile(t, filepath.Join(pack, "assets", "bond.png"), "BOND")
+	mustWriteFile(t, filepath.Join(pack, "assets", "bad.png"), "BAD")
+	mustWriteFile(t, filepath.Join(pack, "theme.json"), `{
+		"id": "egg-maid",
+		"name": "Egg Maid",
+		"states": {
+			"idle": {
+				"image": "assets/idle.png",
+				"variants": [
+					{"image": "assets/idle.png", "weight": 1},
+					{"image": "assets/xmas.png", "festival": "christmas", "weight": 2},
+					{"image": "assets/xmas.png", "festival": "12-25", "weight": 2},
+					{"image": "assets/xmas.png", "festival": "02-30", "weight": 4},
+					{"image": "assets/bond.png", "minBondLevel": 99, "weight": 3},
+					{"image": "assets/bad.png", "festival": "not-a-day", "weight": 9},
+					{"image": "assets/idle.png", "durationMs": -10, "weight": -2, "minBondLevel": -3}
+				]
+			}
+		},
+		"hiddenDialogues": [
+			{"trigger": "poke", "minBondLevel": 3, "lines": ["BOND_POKE"]},
+			{"trigger": "*", "festival": "christmas", "lines": ["XMAS_LINE"], "linesI18n": {"en": ["XMAS_EN"], "zh-CN": ["XMAS_ZH"]}},
+			{"festival": "nope", "lines": ["INVALID"]},
+			{"lines": ["  ", ""]},
+			{"trigger": "complete", "lines": ["COMPLETE_HIDDEN"]},
+			{"trigger": "start", "lines": ["START_ALIAS"]}
+		]
+	}`)
+	mustWriteFile(t, filepath.Join(userDir, "plain-maid", "theme.json"), `{"id":"plain-maid","name":"Plain"}`)
+
+	mgr := NewManager(Options{UserThemesDir: userDir, EmbeddedFS: makeEmbeddedFS()})
+	got := mgr.Get("egg-maid")
+	variants := got.States["idle"].Variants
+	if len(variants) != 5 {
+		t.Fatalf("expected 5 valid variants (invalid festivals skipped), got %d: %+v", len(variants), variants)
+	}
+	if variants[0].MinBondLevel != 0 || variants[0].Festival != "" {
+		t.Fatalf("omitted gates should stay empty: %+v", variants[0])
+	}
+	if variants[1].Festival != "12-25" {
+		t.Fatalf("christmas alias: %+v", variants[1])
+	}
+	if variants[2].Festival != "12-25" {
+		t.Fatalf("MM-DD festival: %+v", variants[2])
+	}
+	if variants[3].MinBondLevel != 5 {
+		t.Fatalf("minBondLevel 99 should clamp to 5, got %+v", variants[3])
+	}
+	if variants[4].DurationMs != 0 || variants[4].Weight != 0 || variants[4].MinBondLevel != 0 {
+		t.Fatalf("negative clamps: %+v", variants[4])
+	}
+	for _, v := range variants {
+		if v.Image == "assets/bad.png" || v.Festival == "02-30" {
+			t.Fatalf("invalid festival variant leaked: %+v", v)
+		}
+	}
+
+	hidden := got.HiddenDialogues
+	if len(hidden) != 4 {
+		t.Fatalf("expected 4 sanitized hiddenDialogues, got %d: %+v", len(hidden), hidden)
+	}
+	if hidden[3].Trigger != "focusStart" {
+		t.Fatalf("start alias should canonicalize to focusStart, got %+v", hidden[3])
+	}
+
+	mut := got.HiddenDialogues[0].Lines[0]
+	got.HiddenDialogues[0].Lines[0] = "mutated"
+	if mgr.Get("egg-maid").HiddenDialogues[0].Lines[0] != mut {
+		t.Fatalf("mutating returned HiddenDialogues leaked into manager")
+	}
+
+	loc := time.FixedZone("CST", 8*3600)
+	xmas := time.Date(2026, 12, 25, 10, 0, 0, 0, loc)
+	ordinary := time.Date(2026, 12, 18, 10, 0, 0, 0, loc)
+
+	if line := mgr.PickDialogueWithContext("egg-maid", "poke", DialogueContext{BondLevel: 1, Now: ordinary}); line == "BOND_POKE" {
+		t.Fatalf("Lv.1 must not unlock bond-gated hidden poke")
+	}
+	seenBond := false
+	for i := 0; i < 40; i++ {
+		if mgr.PickDialogueWithContext("egg-maid", "poke", DialogueContext{BondLevel: 3, Now: ordinary}) == "BOND_POKE" {
+			seenBond = true
+			break
+		}
+	}
+	if !seenBond {
+		t.Fatalf("expected Lv.3 poke pool to include BOND_POKE")
+	}
+
+	seenZH := false
+	for i := 0; i < 40; i++ {
+		if mgr.PickDialogueWithContext("egg-maid", "greeting", DialogueContext{
+			Now: xmas, BondLevel: 1, Locale: i18n.ZhCN,
+		}) == "XMAS_ZH" {
+			seenZH = true
+			break
+		}
+	}
+	if !seenZH {
+		t.Fatalf("expected christmas greeting zh-CN hidden line")
+	}
+	for i := 0; i < 20; i++ {
+		line := mgr.PickDialogueWithContext("egg-maid", "greeting", DialogueContext{
+			Now: ordinary, BondLevel: 1, Locale: i18n.En,
+		})
+		if line == "XMAS_EN" || line == "XMAS_LINE" || line == "XMAS_ZH" {
+			t.Fatalf("festival line leaked on ordinary day: %q", line)
+		}
+	}
+	for i := 0; i < 16; i++ {
+		line := mgr.PickDialogueWithContext("egg-maid", "focusHalf", DialogueContext{Now: xmas, BondLevel: 5})
+		if line == "XMAS_EN" || line == "XMAS_LINE" || line == "XMAS_ZH" {
+			t.Fatalf("* hidden line should not apply to focusHalf: %q", line)
+		}
+	}
+	seenComplete := false
+	for i := 0; i < 40; i++ {
+		if mgr.PickDialogueWithContext("egg-maid", "complete", DialogueContext{Now: ordinary, BondLevel: 1}) == "COMPLETE_HIDDEN" {
+			seenComplete = true
+			break
+		}
+	}
+	if !seenComplete {
+		t.Fatalf("expected complete hidden line")
+	}
+
+	other := mgr.Get("plain-maid")
+	if len(other.HiddenDialogues) != 0 {
+		t.Fatalf("different theme must not inherit hiddenDialogues, got %+v", other.HiddenDialogues)
 	}
 }
 
