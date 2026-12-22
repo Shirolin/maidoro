@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"encoding/csv"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -1248,5 +1249,141 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 	}
 	if legacyRes.Settings.BreakGuide.Mode != BreakGuideModeCard || legacyRes.Settings.BreakGuide.Kind != BreakGuideKindBreathing {
 		t.Fatalf("legacy backup must keep default breakGuide card/breathing, got %+v", legacyRes.Settings.BreakGuide)
+	}
+}
+
+func TestSoundExperienceSettingsNormalizeAndLegacy(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	cfg, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings: %v", err)
+	}
+	if cfg.Ambient.TickingEnabled || cfg.Ambient.TickingVolume != 0.35 || cfg.Ambient.CustomTrackVolume != 0.6 {
+		t.Fatalf("unexpected default ambient sound fields: %+v", cfg.Ambient)
+	}
+	if cfg.Ambient.CustomTrackPath != "" || cfg.Ambient.CustomTrackName != "" {
+		t.Fatalf("expected empty custom track by default, got %+v", cfg.Ambient)
+	}
+	if cfg.SoundFadeIn || cfg.SoundFadeInSec != 2.0 {
+		t.Fatalf("expected default soundFadeIn=false / 2.0s, got fadeIn=%v sec=%v", cfg.SoundFadeIn, cfg.SoundFadeInSec)
+	}
+
+	legacyJSON := `{"focusMinutes":25,"shortBreakMinutes":5,"longBreakMinutes":15,"roundsBeforeLongBreak":4,"soundEnabled":true,"soundVolume":0.7,"activeTheme":"pink-maid"}`
+	legacyDir := t.TempDir()
+	stLegacy, err := New(legacyDir)
+	if err != nil {
+		t.Fatalf("New legacy: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, settingsFileName), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy settings: %v", err)
+	}
+	legacyCfg, err := stLegacy.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings legacy: %v", err)
+	}
+	if legacyCfg.Ambient.TickingEnabled || legacyCfg.Ambient.TickingVolume != 0.35 || legacyCfg.Ambient.CustomTrackVolume != 0.6 {
+		t.Fatalf("legacy JSON missing sound fields should default ticking/custom volumes, got %+v", legacyCfg.Ambient)
+	}
+	if legacyCfg.SoundFadeIn || legacyCfg.SoundFadeInSec != 2.0 {
+		t.Fatalf("legacy JSON missing soundFadeIn should default false/2.0, got fadeIn=%v sec=%v", legacyCfg.SoundFadeIn, legacyCfg.SoundFadeInSec)
+	}
+
+	zeroVolJSON := `{
+  "focusMinutes": 25,
+  "shortBreakMinutes": 5,
+  "longBreakMinutes": 15,
+  "roundsBeforeLongBreak": 4,
+  "soundEnabled": true,
+  "soundVolume": 0.7,
+  "activeTheme": "pink-maid",
+  "ambient": {
+    "enabled": true,
+    "followFocus": true,
+    "master": 0.55,
+    "tracks": {"rain": 0.65, "fireplace": 0, "wind": 0, "cafe": 0, "pink": 0},
+    "tickingEnabled": true,
+    "tickingVolume": 0,
+    "customTrackVolume": 0
+  },
+  "soundFadeIn": true,
+  "soundFadeInSec": 0
+}`
+	zeroDir := t.TempDir()
+	stZero, err := New(zeroDir)
+	if err != nil {
+		t.Fatalf("New zero: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(zeroDir, settingsFileName), []byte(zeroVolJSON), 0o644); err != nil {
+		t.Fatalf("write zero volume settings: %v", err)
+	}
+	zeroCfg, err := stZero.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings zero volumes: %v", err)
+	}
+	if !zeroCfg.Ambient.TickingEnabled || zeroCfg.Ambient.TickingVolume != 0 || zeroCfg.Ambient.CustomTrackVolume != 0 {
+		t.Fatalf("explicit 0 volumes must remain 0, got %+v", zeroCfg.Ambient)
+	}
+	if !zeroCfg.SoundFadeIn || zeroCfg.SoundFadeInSec != 2.0 {
+		t.Fatalf("soundFadeInSec<=0 should normalize to 2.0, got fadeIn=%v sec=%v", zeroCfg.SoundFadeIn, zeroCfg.SoundFadeInSec)
+	}
+
+	cfg.Ambient.TickingEnabled = true
+	cfg.Ambient.TickingVolume = 1.8
+	cfg.Ambient.CustomTrackVolume = -0.2
+	customPath := filepath.Join("sounds", "Rain Loop.MP3")
+	cfg.Ambient.CustomTrackPath = "  " + customPath + "  "
+	cfg.Ambient.CustomTrackName = "ignored"
+	cfg.SoundFadeIn = true
+	cfg.SoundFadeInSec = 3.14
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings clamp: %v", err)
+	}
+	loaded, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings after clamp: %v", err)
+	}
+	if !loaded.Ambient.TickingEnabled || loaded.Ambient.TickingVolume != 1 || loaded.Ambient.CustomTrackVolume != 0 {
+		t.Fatalf("expected clamped ticking/custom volumes, got %+v", loaded.Ambient)
+	}
+	if loaded.Ambient.CustomTrackPath != customPath || loaded.Ambient.CustomTrackName != "Rain Loop.MP3" {
+		t.Fatalf("expected trimmed path and derived name, got path=%q name=%q", loaded.Ambient.CustomTrackPath, loaded.Ambient.CustomTrackName)
+	}
+	if !loaded.SoundFadeIn || loaded.SoundFadeInSec != 3.1 {
+		t.Fatalf("expected soundFadeInSec rounded to 1 decimal, got %v", loaded.SoundFadeInSec)
+	}
+
+	loaded.Ambient.CustomTrackPath = filepath.Join("music", "secret.exe")
+	loaded.Ambient.CustomTrackName = "secret.exe"
+	loaded.SoundFadeInSec = 9.9
+	if err := st.SaveSettings(loaded); err != nil {
+		t.Fatalf("SaveSettings invalid ext: %v", err)
+	}
+	stripped, err := st.LoadSettings()
+	if err != nil {
+		t.Fatalf("LoadSettings invalid ext: %v", err)
+	}
+	if stripped.Ambient.CustomTrackPath != "" || stripped.Ambient.CustomTrackName != "" {
+		t.Fatalf("invalid custom audio extension must clear path and name, got %+v", stripped.Ambient)
+	}
+	if stripped.SoundFadeInSec != 5.0 {
+		t.Fatalf("expected soundFadeInSec clamped to 5.0, got %v", stripped.SoundFadeInSec)
+	}
+
+	stripped.SoundFadeInSec = math.NaN()
+	if err := st.SaveSettings(stripped); err != nil {
+		t.Fatalf("SaveSettings NaN fade: %v", err)
+	}
+	nanCfg, err := st.LoadSettings()
+	if err != nil || nanCfg.SoundFadeInSec != 2.0 {
+		t.Fatalf("expected NaN soundFadeInSec to default to 2.0, got %v err=%v", nanCfg.SoundFadeInSec, err)
+	}
+
+	if !IsAllowedCustomAudioExt("room.flac") || !IsAllowedCustomAudioExt("A.OGG") || IsAllowedCustomAudioExt("x.m4a") {
+		t.Fatalf("IsAllowedCustomAudioExt mismatch")
 	}
 }

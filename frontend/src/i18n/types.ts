@@ -104,6 +104,7 @@ export interface Messages {
   "pet.ambientOnFollowFocus": string;
   "pet.ambientOff": string;
   "pet.ambientOn": string;
+  "pet.customAudioMissing": string;
   "pet.modeCountdownShort": string;
   "pet.modeStopwatch": string;
   "pet.manageTags": string;
@@ -260,6 +261,11 @@ export interface Messages {
   "settings.sound.volumeDescOn": string;
   "settings.sound.volumeDescOff": string;
   "settings.sound.previewBtn": string;
+  "settings.sound.fadeInName": string;
+  "settings.sound.fadeInDesc": string;
+  "settings.sound.fadeInDurationName": string;
+  "settings.sound.fadeInDurationDesc": string;
+  "settings.sound.fadeInDurationValue": string; // {sec}
 
   // SettingsPage: Ambient
   "settings.ambient.title": string;
@@ -277,6 +283,21 @@ export interface Messages {
   "settings.ambient.muteTrack": string; // {label}
   "settings.ambient.unmuteTrack": string; // {label}
   "settings.ambient.trackVolumeAria": string; // {label}
+  "settings.ambient.tickingName": string;
+  "settings.ambient.tickingDesc": string;
+  "settings.ambient.tickingVolumeName": string;
+  "settings.ambient.tickingVolumeDesc": string;
+  "settings.ambient.tickingVolumeAria": string;
+  "settings.ambient.customTrackName": string;
+  "settings.ambient.customTrackDesc": string;
+  "settings.ambient.customTrackPick": string;
+  "settings.ambient.customTrackReplace": string;
+  "settings.ambient.customTrackClear": string;
+  "settings.ambient.customTrackVolumeName": string;
+  "settings.ambient.customTrackVolumeDesc": string;
+  "settings.ambient.customTrackVolumeAria": string;
+  "settings.ambient.customTrackMissing": string;
+  "settings.ambient.customTrackError": string;
   "ambient.track.rain.label": string;
   "ambient.track.rain.desc": string;
   "ambient.track.fireplace.label": string;
@@ -483,6 +504,12 @@ export interface Messages {
   "toast.csvExportFailed": string;
   "toast.csvExportFailedErr": string; // {err}
   "toast.resetAllDone": string;
+  "toast.customAudioSelected": string; // {name}
+  "toast.customAudioCleared": string;
+  "toast.customAudioFailed": string;
+  "toast.customAudioFailedErr": string; // {err}
+  "toast.customAudioInvalid": string;
+  "toast.customAudioTooLarge": string;
   "toast.resetPosDone": string;
   "toast.resetPosFailed": string; // {err}
   "toast.scaleUpdated": string; // {pct}

@@ -25,9 +25,15 @@ func main() {
 	themeHandler := ctrl.ThemeManager().Handler()
 	themePrefixHandler := http.StripPrefix("/theme", themeHandler)
 
+	customAudioHandler := ctrl.CustomAudioHandler()
+
 	if err := mygo.Protocol.Handle("mygo", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/theme/") {
 			themePrefixHandler.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/audio/custom" {
+			customAudioHandler.ServeHTTP(w, r)
 			return
 		}
 		frontendHandler.ServeHTTP(w, r)

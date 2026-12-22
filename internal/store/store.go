@@ -65,6 +65,28 @@ const (
 
 var allowedAmbientTracks = []string{"rain", "fireplace", "wind", "cafe", "pink"}
 
+const (
+	maxCustomTrackPathLen    = 512
+	defaultTickingVolume     = 0.35
+	defaultCustomTrackVolume = 0.6
+	defaultSoundFadeInSec    = 2.0
+	minSoundFadeInSec        = 1.0
+	maxSoundFadeInSec        = 5.0
+)
+
+var allowedCustomAudioExts = []string{".mp3", ".wav", ".ogg", ".flac"}
+
+// IsAllowedCustomAudioExt reports whether path has an allowed local ambient audio extension.
+func IsAllowedCustomAudioExt(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	for _, allowed := range allowedCustomAudioExts {
+		if ext == allowed {
+			return true
+		}
+	}
+	return false
+}
+
 // FocusGuardSettings holds gentle distraction-guard preferences (in-memory matching only).
 type FocusGuardSettings struct {
 	Enabled         bool     `json:"enabled"`
@@ -127,17 +149,24 @@ func DefaultBreakGuideSettings() BreakGuideSettings {
 
 // AmbientSettings holds multi-track ambient white-noise mixer preferences.
 type AmbientSettings struct {
-	Enabled     bool               `json:"enabled"`
-	FollowFocus bool               `json:"followFocus"`
-	Master      float64            `json:"master"`
-	Tracks      map[string]float64 `json:"tracks"`
+	Enabled           bool               `json:"enabled"`
+	FollowFocus       bool               `json:"followFocus"`
+	Master            float64            `json:"master"`
+	Tracks            map[string]float64 `json:"tracks"`
+	TickingEnabled    bool               `json:"tickingEnabled,omitempty"`
+	TickingVolume     float64            `json:"tickingVolume"`
+	CustomTrackPath   string             `json:"customTrackPath,omitempty"`
+	CustomTrackName   string             `json:"customTrackName,omitempty"`
+	CustomTrackVolume float64            `json:"customTrackVolume"`
 }
 
 // DefaultAmbientSettings returns default mixer settings (gentle rain ready to toggle on).
 func DefaultAmbientSettings() AmbientSettings {
 	return AmbientSettings{
-		FollowFocus: true,
-		Master:      0.55,
+		FollowFocus:       true,
+		Master:            0.55,
+		TickingVolume:     defaultTickingVolume,
+		CustomTrackVolume: defaultCustomTrackVolume,
 		Tracks: map[string]float64{
 			"rain":      0.65,
 			"fireplace": 0,
@@ -178,6 +207,8 @@ type Settings struct {
 	WheelScaleMode        string             `json:"wheelScaleMode,omitempty"`
 	PetOpacity            float64            `json:"petOpacity,omitempty"`
 	Language              string             `json:"language,omitempty"`
+	SoundFadeIn           bool               `json:"soundFadeIn,omitempty"`
+	SoundFadeInSec        float64            `json:"soundFadeInSec,omitempty"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -205,6 +236,8 @@ func DefaultSettings() Settings {
 		WheelScaleMode:        WheelScaleCtrl,
 		PetOpacity:            1.0,
 		Language:              i18n.System,
+		SoundFadeIn:           false,
+		SoundFadeInSec:        defaultSoundFadeInSec,
 	}
 }
 
@@ -284,6 +317,33 @@ func clampOrDefaultInt(v, defVal, lo, hi int) int {
 	return min(max(v, lo), hi)
 }
 
+func clampUnitVolume(v, defVal float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return defVal
+	}
+	return min(max(v, 0), 1)
+}
+
+func normalizeCustomTrack(raw string) (path, name string) {
+	path = strings.TrimSpace(raw)
+	if path == "" || len(path) > maxCustomTrackPathLen || !IsAllowedCustomAudioExt(path) {
+		return "", ""
+	}
+	return path, filepath.Base(path)
+}
+
+func normalizeSoundFadeInSec(v float64) float64 {
+	if v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return defaultSoundFadeInSec
+	}
+	if v < minSoundFadeInSec {
+		v = minSoundFadeInSec
+	} else if v > maxSoundFadeInSec {
+		v = maxSoundFadeInSec
+	}
+	return math.Round(v*10) / 10
+}
+
 func normalizeSettings(s Settings) Settings {
 	def := DefaultSettings()
 	if s.FocusMinutes <= 0 {
@@ -324,12 +384,16 @@ func normalizeSettings(s Settings) Settings {
 	s.PetOpacity = math.Round(s.PetOpacity*100) / 100
 	s.Language = i18n.NormalizeSetting(s.Language)
 
-	s.Ambient.Master = min(max(s.Ambient.Master, 0), 1)
+	s.Ambient.Master = clampUnitVolume(s.Ambient.Master, 0)
 	tracks := make(map[string]float64, len(allowedAmbientTracks))
 	for _, key := range allowedAmbientTracks {
-		tracks[key] = min(max(s.Ambient.Tracks[key], 0), 1)
+		tracks[key] = clampUnitVolume(s.Ambient.Tracks[key], 0)
 	}
 	s.Ambient.Tracks = tracks
+	s.Ambient.TickingVolume = clampUnitVolume(s.Ambient.TickingVolume, defaultTickingVolume)
+	s.Ambient.CustomTrackVolume = clampUnitVolume(s.Ambient.CustomTrackVolume, defaultCustomTrackVolume)
+	s.Ambient.CustomTrackPath, s.Ambient.CustomTrackName = normalizeCustomTrack(s.Ambient.CustomTrackPath)
+	s.SoundFadeInSec = normalizeSoundFadeInSec(s.SoundFadeInSec)
 
 	s.FocusGuard.GraceSeconds = clampOrDefaultInt(s.FocusGuard.GraceSeconds, 10, 5, 60)
 	s.FocusGuard.CooldownSeconds = clampOrDefaultInt(s.FocusGuard.CooldownSeconds, 90, 30, 300)
