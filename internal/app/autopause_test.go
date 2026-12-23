@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"maidoro/internal/guard"
 	"maidoro/internal/store"
 	"maidoro/internal/timer"
 )
@@ -77,6 +78,66 @@ func TestMaybePauseForIdleIgnoresShortIdle(t *testing.T) {
 	}
 }
 
+func TestMaybePauseForIdleRewindsToLastInput(t *testing.T) {
+	c := newAutoPauseController(t, store.DefaultSettings())
+	c.engine.Start()
+	time.Sleep(20 * time.Millisecond)
+	c.idleTimeFn = func() time.Duration { return 5 * time.Minute }
+	c.maybePauseForIdle()
+	snap := c.engine.Snapshot()
+	if snap.State != timer.StatePaused {
+		t.Fatalf("idle should pause running timer, got %s", snap.State)
+	}
+	if snap.RemainingSeconds < snap.TotalSeconds-1 {
+		t.Fatalf("idle pause should rewind to last input, remaining=%d total=%d", snap.RemainingSeconds, snap.TotalSeconds)
+	}
+}
+
+func TestMaybePauseForIdleSkipsPresentation(t *testing.T) {
+	c := newAutoPauseController(t, store.DefaultSettings())
+	c.engine.Start()
+	c.idleTimeFn = func() time.Duration { return 10 * time.Minute }
+	c.windowProvider = stubForeground{snap: guard.ForegroundSnapshot{
+		NotificationState: guard.QUNSPresentationMode,
+		Window:            guard.WindowInfo{ProcessName: "powerpnt.exe"},
+	}}
+	c.maybePauseForIdle()
+	if snap := c.engine.Snapshot(); snap.State != timer.StateFocus {
+		t.Fatalf("presentation should skip idle pause, got %s", snap.State)
+	}
+}
+
+func TestMaybePauseForLockUsesPolledState(t *testing.T) {
+	c := newAutoPauseController(t, store.DefaultSettings())
+	c.engine.Start()
+	c.lockStateFn = func() bool { return true }
+	c.maybePauseForLock()
+	if snap := c.engine.Snapshot(); snap.State != timer.StatePaused {
+		t.Fatalf("polled lock should pause running timer, got %s", snap.State)
+	}
+}
+
+func TestHandleSuspendPausesWhenAutoPauseEnabled(t *testing.T) {
+	c := newAutoPauseController(t, store.DefaultSettings())
+	c.engine.Start()
+	c.handleSuspend()
+	if snap := c.engine.Snapshot(); snap.State != timer.StatePaused {
+		t.Fatalf("suspend should pause running timer, got %s", snap.State)
+	}
+}
+
+func TestHandleSuspendKeepsSleepCatchupWhenAutoPauseDisabled(t *testing.T) {
+	cfg := store.DefaultSettings()
+	cfg.AutoPause.PauseOnLock = false
+	cfg.AutoPause.PauseOnIdle = false
+	c := newAutoPauseController(t, cfg)
+	c.engine.Start()
+	c.handleSuspend()
+	if snap := c.engine.Snapshot(); snap.State != timer.StateFocus {
+		t.Fatalf("disabled auto-pause should keep sleep catch-up, got %s", snap.State)
+	}
+}
+
 func TestMaybePauseForIdleRespectsDisabledSetting(t *testing.T) {
 	cfg := store.DefaultSettings()
 	cfg.AutoPause.PauseOnIdle = false
@@ -108,3 +169,13 @@ func newAutoPauseController(t *testing.T, cfg store.Settings) *Controller {
 		settings: loaded,
 	}
 }
+
+type stubForeground struct {
+	snap guard.ForegroundSnapshot
+}
+
+func (s stubForeground) Foreground() (guard.WindowInfo, error) { return s.snap.Window, nil }
+func (s stubForeground) ForegroundSnapshot() (guard.ForegroundSnapshot, error) {
+	return s.snap, nil
+}
+func (s stubForeground) ListVisible() ([]guard.WindowInfo, error) { return nil, nil }

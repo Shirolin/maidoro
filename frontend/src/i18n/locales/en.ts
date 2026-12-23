@@ -191,10 +191,10 @@ export const en: Messages = {
     "When countdown focus hits 0, gently chime and keep counting up instead of interrupting (default off)",
   "settings.rhythm.pauseOnLockName": "Pause when screen locks",
   "settings.rhythm.pauseOnLockDesc":
-    "Pause the current focus or break when the screen locks; resume manually when you return (default on)",
+    "Pause the current focus or break when the screen locks or the PC sleeps; resume manually when you return (default on)",
   "settings.rhythm.pauseOnIdleName": "Pause when idle",
   "settings.rhythm.pauseOnIdleDesc":
-    "Pause after a period with no keyboard or mouse input so away time is not counted as focus (default on)",
+    "Pause after no keyboard or mouse input and rewind to the last input; fullscreen, presentation, and meetings do not count as idle (default on)",
   "settings.rhythm.idlePauseLabel": "Idle time before pause",
   "settings.rhythm.idlePauseUnit": "minutes (default 5)",
 

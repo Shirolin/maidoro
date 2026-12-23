@@ -61,7 +61,7 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 
 #### ⏱️ Authoritative Go Pomodoro & Flow Stopwatch Engine
 - Driven by monotonic clocks + wall-clock deadlines (`internal/timer`) with accurate sleep-resume catch-up (never cascades missed rounds).
-- **Pause on lock / idle**: Locks the current round when the screen locks or after a configurable idle period (default on, 5 minutes). Resume is manual so away time is not counted as completed focus.
+- **Pause on lock / idle**: Pauses the current round when the screen locks, the PC sleeps, or idle time reaches the configured threshold (default on, 5 minutes). Idle pause rewinds to the last input; fullscreen, presentation, and meetings are not treated as away. Resume is manual.
 - Supports **Classic Countdown** (`25/5`, `50/10`, `90/20` quick presets) and **Flow Stopwatch** (counts up from `00:00` and chains directly into a break on finish).
 - Skipping ≥ 60s logs incomplete focus time without incrementing round count; reset writes nothing.
 

@@ -187,9 +187,9 @@ export const zhTW: Messages = {
   "settings.rhythm.overtimeName": "心流超時續跑",
   "settings.rhythm.overtimeDesc": "倒數專注到點後輕聲提示並自動正計時續跑，不打斷當前心流（預設關閉）",
   "settings.rhythm.pauseOnLockName": "鎖屏時自動暫停",
-  "settings.rhythm.pauseOnLockDesc": "鎖定螢幕後暫停目前專注或休息，回來後需手動繼續（預設開啟）",
+  "settings.rhythm.pauseOnLockDesc": "鎖定螢幕或電腦休眠後暫停目前專注或休息，回來後需手動繼續（預設開啟）",
   "settings.rhythm.pauseOnIdleName": "閒置時自動暫停",
-  "settings.rhythm.pauseOnIdleDesc": "一段時間沒有鍵盤或滑鼠操作後暫停計時，避免把離開時間算進專注（預設開啟）",
+  "settings.rhythm.pauseOnIdleDesc": "一段時間沒有鍵盤或滑鼠操作後暫停，並回撥到最後一次輸入；全螢幕、簡報或會議中不會因此暫停（預設開啟）",
   "settings.rhythm.idlePauseLabel": "閒置多久後暫停",
   "settings.rhythm.idlePauseUnit": "分鐘（預設 5）",
 

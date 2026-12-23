@@ -201,7 +201,10 @@ type Controller struct {
 	offThemeUpdated    func()
 	offTrayAppearance  func()
 	offLockScreen      func()
+	offUnlockScreen    func()
 	idleTimeFn         func() time.Duration
+	lockStateFn        func() bool
+	sessionLocked      atomic.Bool
 
 	savePosMu    sync.Mutex
 	savePosTimer *time.Timer
@@ -295,14 +298,14 @@ func (c *Controller) Start() {
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
 	c.releaseKeepRunning = mygo.Power.KeepRunning("Maidoro Pomodoro Timer")
-	mygo.Power.OnSuspend(func() {
-		// Nothing to stop; wallDeadline handles elapsed sleep time on resume.
-	})
+	mygo.Power.OnSuspend(c.handleSuspend)
 	mygo.Power.OnResume(func() {
 		c.engine.HandleResume(time.Now())
 	})
 	c.idleTimeFn = mygo.Power.IdleTime
+	c.lockStateFn = guard.SessionLocked
 	c.offLockScreen = mygo.Power.OnLockScreen(c.handleLockScreen)
+	c.offUnlockScreen = mygo.Power.OnUnlockScreen(c.handleUnlockScreen)
 
 	c.createPetWindow()
 	c.createTray()
@@ -358,6 +361,10 @@ func (c *Controller) Shutdown() {
 	if c.offLockScreen != nil {
 		c.offLockScreen()
 		c.offLockScreen = nil
+	}
+	if c.offUnlockScreen != nil {
+		c.offUnlockScreen()
+		c.offUnlockScreen = nil
 	}
 	c.stopBreakGuideSnoozeTimer()
 	c.mu.Lock()
@@ -936,6 +943,7 @@ func (c *Controller) runFocusGuardLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			c.maybePauseForLock()
 			c.maybePauseForIdle()
 			c.sampleWindowAwareness(now)
 		}

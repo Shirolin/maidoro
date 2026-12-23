@@ -613,6 +613,107 @@ func TestHandleResumeExtendedAndOvertime(t *testing.T) {
 	}
 }
 
+func TestPauseRewindRestoresCountdownRemaining(t *testing.T) {
+	clk := &fakeClock{now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}
+	cfg := store.DefaultSettings()
+	cfg.FocusMinutes = 10
+	eng := New(Options{Settings: cfg, Clock: clk})
+
+	eng.Start()
+	clk.Advance(4 * time.Minute)
+	eng.Tick()
+	if undone := eng.PauseRewind(3 * time.Minute); undone != nil {
+		t.Fatalf("running rewind should not undo a record, got %+v", undone)
+	}
+	snap := eng.Snapshot()
+	if snap.State != StatePaused || snap.RemainingSeconds != 9*60 {
+		t.Fatalf("expected paused with 9m remaining after rewinding 3m of 4m elapsed, got %+v", snap)
+	}
+}
+
+func TestPauseRewindUndoesCompletionDuringIdle(t *testing.T) {
+	clk := &fakeClock{now: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)}
+	cfg := store.DefaultSettings()
+	cfg.FocusMinutes = 10
+	cfg.AutoStartBreak = true
+
+	var records []store.Record
+	eng := New(Options{
+		Settings: cfg,
+		Clock:    clk,
+		OnRecord: func(rec store.Record) { records = append(records, rec) },
+	})
+
+	eng.Start()
+	clk.Advance(10 * time.Minute)
+	eng.Tick()
+	if snap := eng.Snapshot(); snap.State != StateShortBreak {
+		t.Fatalf("expected auto-started break after completion, got %+v", snap)
+	}
+	clk.Advance(3 * time.Minute)
+
+	undone := eng.PauseRewind(5 * time.Minute)
+	if undone == nil || !undone.Completed || undone.Phase != string(PhaseFocus) {
+		t.Fatalf("expected undone focus completion, got %+v", undone)
+	}
+	if len(records) != 1 {
+		t.Fatalf("engine still emitted the original completion record, got %d", len(records))
+	}
+	snap := eng.Snapshot()
+	if snap.State != StatePaused || snap.Phase != PhaseFocus || snap.RemainingSeconds != 2*60 {
+		t.Fatalf("expected paused focus with 2m remaining, got %+v", snap)
+	}
+}
+
+func TestPauseRewindKeepsCompletionIfPresentAtEnd(t *testing.T) {
+	clk := &fakeClock{now: time.Date(2026, 12, 23, 11, 0, 0, 0, time.UTC)}
+	cfg := store.DefaultSettings()
+	cfg.FocusMinutes = 10
+	eng := New(Options{Settings: cfg, Clock: clk})
+
+	eng.Start()
+	clk.Advance(10 * time.Minute)
+	eng.Tick()
+	clk.Advance(5 * time.Minute)
+	if undone := eng.PauseRewind(5 * time.Minute); undone != nil {
+		t.Fatalf("completion while present should stay, got %+v", undone)
+	}
+	if snap := eng.Snapshot(); snap.State != StateIdle {
+		t.Fatalf("expected idle after kept completion, got %+v", snap)
+	}
+}
+
+func TestPauseRewindStopwatchAndOvertime(t *testing.T) {
+	clk := &fakeClock{now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
+	cfg := store.DefaultSettings()
+	cfg.TimerMode = store.TimerModeStopwatch
+	eng := New(Options{Settings: cfg, Clock: clk})
+
+	eng.Start()
+	clk.Advance(8 * time.Minute)
+	eng.PauseRewind(3 * time.Minute)
+	if snap := eng.Snapshot(); snap.State != StatePaused || snap.ElapsedSeconds != 5*60 {
+		t.Fatalf("stopwatch rewind: got %+v", snap)
+	}
+
+	clk2 := &fakeClock{now: time.Date(2026, 12, 23, 13, 0, 0, 0, time.UTC)}
+	cfg2 := store.DefaultSettings()
+	cfg2.FocusMinutes = 10
+	cfg2.OvertimeEnabled = true
+	eng2 := New(Options{Settings: cfg2, Clock: clk2})
+	eng2.Start()
+	clk2.Advance(12 * time.Minute)
+	eng2.Tick()
+	if snap := eng2.Snapshot(); !snap.Overtime || snap.OvertimeSeconds != 2*60 {
+		t.Fatalf("expected 2m overtime, got %+v", snap)
+	}
+	eng2.PauseRewind(5 * time.Minute)
+	snap := eng2.Snapshot()
+	if snap.State != StatePaused || snap.Overtime || snap.RemainingSeconds != 3*60 {
+		t.Fatalf("overtime rewind should restore 3m remaining, got %+v", snap)
+	}
+}
+
 func hasEventType(events []Event, target EventType) bool {
 	for _, ev := range events {
 		if ev.Type == target {

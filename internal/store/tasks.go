@@ -496,6 +496,33 @@ func (s *Store) IncrementActiveTaskPomodoro() (*Task, TaskQueue, error) {
 	return &t, cloneTaskQueue(s.tasks), nil
 }
 
+// DecrementActiveTaskPomodoro reverses one completed pomodoro on the active task.
+func (s *Store) DecrementActiveTaskPomodoro() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	q, err := s.loadTasksLocked()
+	if err != nil {
+		return err
+	}
+	if q.ActiveTaskID == "" {
+		return nil
+	}
+	idx := -1
+	for i := range q.Tasks {
+		if q.Tasks[i].ID == q.ActiveTaskID && !q.Tasks[i].Done {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 || q.Tasks[idx].CompletedPomodoros <= 0 {
+		return nil
+	}
+	updated := cloneTaskQueue(q)
+	updated.Tasks[idx].CompletedPomodoros--
+	return s.saveTasksLocked(updated)
+}
+
 func (s *Store) restoreTasksLocked(bundle *TaskQueue, mode string) (TaskQueue, error) {
 	if bundle == nil {
 		existing, err := s.loadTasksLocked()

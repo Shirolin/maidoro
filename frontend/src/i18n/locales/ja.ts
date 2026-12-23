@@ -187,9 +187,9 @@ export const ja: Messages = {
   "settings.rhythm.overtimeName": "フロー延長",
   "settings.rhythm.overtimeDesc": "集中のカウントダウンが0になると、やさしくお知らせして延長計測を続けます（初期値オフ）",
   "settings.rhythm.pauseOnLockName": "ロック時に自動一時停止",
-  "settings.rhythm.pauseOnLockDesc": "画面ロック後に現在の集中または休憩を一時停止し、戻ったら手動で再開します（初期値オン）",
+  "settings.rhythm.pauseOnLockDesc": "画面ロックまたはスリープ後に現在の集中や休憩を一時停止し、戻ったら手動で再開します（初期値オン）",
   "settings.rhythm.pauseOnIdleName": "アイドル時に自動一時停止",
-  "settings.rhythm.pauseOnIdleDesc": "キーボードやマウス操作がない状態が続くと一時停止し、離席時間を集中に含めません（初期値オン）",
+  "settings.rhythm.pauseOnIdleDesc": "キーボードやマウス操作がない状態が続くと一時停止し、最後の入力時点まで戻します。全画面・プレゼン・会議中は対象外です（初期値オン）",
   "settings.rhythm.idlePauseLabel": "一時停止までのアイドル時間",
   "settings.rhythm.idlePauseUnit": "分（初期値 5）",
 
