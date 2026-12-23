@@ -145,6 +145,29 @@ func DefaultAutoHideSettings() AutoHideSettings {
 	}
 }
 
+// AutoPauseSettings holds lock-screen and idle auto-pause preferences.
+type AutoPauseSettings struct {
+	PauseOnLock      bool `json:"pauseOnLock"`
+	PauseOnIdle      bool `json:"pauseOnIdle"`
+	IdlePauseMinutes int  `json:"idlePauseMinutes"`
+}
+
+const (
+	defaultIdlePauseMinutes = 5
+	minIdlePauseMinutes     = 1
+	maxIdlePauseMinutes     = 30
+)
+
+// DefaultAutoPauseSettings pauses a running round when the screen locks or the
+// user has been idle, so away time is not counted as focus.
+func DefaultAutoPauseSettings() AutoPauseSettings {
+	return AutoPauseSettings{
+		PauseOnLock:      true,
+		PauseOnIdle:      true,
+		IdlePauseMinutes: defaultIdlePauseMinutes,
+	}
+}
+
 // BreakGuideSettings holds gentle rest-guide preferences shown during breaks.
 type BreakGuideSettings struct {
 	Mode string `json:"mode"` // "off" | "card" | "mask"
@@ -238,6 +261,7 @@ type Settings struct {
 	WellnessReminders     bool               `json:"wellnessReminders"`
 	OvertimeEnabled       bool               `json:"overtimeEnabled"`
 	BreakGuide            BreakGuideSettings `json:"breakGuide"`
+	AutoPause             AutoPauseSettings  `json:"autoPause"`
 	WheelScaleMode        string             `json:"wheelScaleMode,omitempty"`
 	PetOpacity            float64            `json:"petOpacity,omitempty"`
 	Language              string             `json:"language,omitempty"`
@@ -270,6 +294,7 @@ func DefaultSettings() Settings {
 		DailyGoalMinutes:      100,
 		WellnessReminders:     true,
 		BreakGuide:            DefaultBreakGuideSettings(),
+		AutoPause:             DefaultAutoPauseSettings(),
 		WheelScaleMode:        WheelScaleCtrl,
 		PetOpacity:            1.0,
 		Language:              i18n.System,
@@ -652,6 +677,7 @@ func normalizeSettings(s Settings) Settings {
 	if s.BreakGuide.Kind != BreakGuideKindEyeRest {
 		s.BreakGuide.Kind = BreakGuideKindBreathing
 	}
+	s.AutoPause.IdlePauseMinutes = clampOrDefaultInt(s.AutoPause.IdlePauseMinutes, defaultIdlePauseMinutes, minIdlePauseMinutes, maxIdlePauseMinutes)
 
 	s.NoteSync = normalizeNoteSyncSettings(s.NoteSync)
 

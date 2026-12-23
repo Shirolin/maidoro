@@ -189,6 +189,14 @@ export const en: Messages = {
   "settings.rhythm.overtimeName": "Flow overtime",
   "settings.rhythm.overtimeDesc":
     "When countdown focus hits 0, gently chime and keep counting up instead of interrupting (default off)",
+  "settings.rhythm.pauseOnLockName": "Pause when screen locks",
+  "settings.rhythm.pauseOnLockDesc":
+    "Pause the current focus or break when the screen locks; resume manually when you return (default on)",
+  "settings.rhythm.pauseOnIdleName": "Pause when idle",
+  "settings.rhythm.pauseOnIdleDesc":
+    "Pause after a period with no keyboard or mouse input so away time is not counted as focus (default on)",
+  "settings.rhythm.idlePauseLabel": "Idle time before pause",
+  "settings.rhythm.idlePauseUnit": "minutes (default 5)",
 
   "settings.profiles.title": "Focus Profiles",
   "settings.profiles.hint": "Switch duration, tag, ambient mix, and focus guard in one tap",

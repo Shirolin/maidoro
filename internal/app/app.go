@@ -62,6 +62,7 @@ type SettingsPatch struct {
 	WellnessReminders     *bool                     `json:"wellnessReminders,omitempty"`
 	OvertimeEnabled       *bool                     `json:"overtimeEnabled,omitempty"`
 	BreakGuide            *store.BreakGuideSettings `json:"breakGuide,omitempty"`
+	AutoPause             *store.AutoPauseSettings  `json:"autoPause,omitempty"`
 	WheelScaleMode        *string                   `json:"wheelScaleMode,omitempty"`
 	PetOpacity            *float64                  `json:"petOpacity,omitempty"`
 	Language              *string                   `json:"language,omitempty"`
@@ -199,6 +200,8 @@ type Controller struct {
 	releaseKeepRunning func()
 	offThemeUpdated    func()
 	offTrayAppearance  func()
+	offLockScreen      func()
+	idleTimeFn         func() time.Duration
 
 	savePosMu    sync.Mutex
 	savePosTimer *time.Timer
@@ -298,6 +301,8 @@ func (c *Controller) Start() {
 	mygo.Power.OnResume(func() {
 		c.engine.HandleResume(time.Now())
 	})
+	c.idleTimeFn = mygo.Power.IdleTime
+	c.offLockScreen = mygo.Power.OnLockScreen(c.handleLockScreen)
 
 	c.createPetWindow()
 	c.createTray()
@@ -349,6 +354,10 @@ func (c *Controller) Shutdown() {
 	if c.offTrayAppearance != nil {
 		c.offTrayAppearance()
 		c.offTrayAppearance = nil
+	}
+	if c.offLockScreen != nil {
+		c.offLockScreen()
+		c.offLockScreen = nil
 	}
 	c.stopBreakGuideSnoozeTimer()
 	c.mu.Lock()
@@ -927,6 +936,7 @@ func (c *Controller) runFocusGuardLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			c.maybePauseForIdle()
 			c.sampleWindowAwareness(now)
 		}
 	}
@@ -1854,6 +1864,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	}
 	if patch.BreakGuide != nil {
 		cfg.BreakGuide = *patch.BreakGuide
+	}
+	if patch.AutoPause != nil {
+		cfg.AutoPause = *patch.AutoPause
 	}
 	if patch.WheelScaleMode != nil {
 		cfg.WheelScaleMode = *patch.WheelScaleMode

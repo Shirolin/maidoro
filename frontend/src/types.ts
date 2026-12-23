@@ -66,6 +66,12 @@ export interface BreakGuideSettings {
   kind: BreakGuideKind;
 }
 
+export interface AutoPauseSettings {
+  pauseOnLock: boolean;
+  pauseOnIdle: boolean;
+  idlePauseMinutes: number;
+}
+
 export interface BreakGuideState {
   active: boolean;
   sessionId?: string;
@@ -137,6 +143,7 @@ export interface Settings {
   wellnessReminders: boolean;
   overtimeEnabled?: boolean;
   breakGuide?: BreakGuideSettings;
+  autoPause?: AutoPauseSettings;
   wheelScaleMode?: WheelScaleMode;
   petOpacity?: number;
   language?: LanguageMode;

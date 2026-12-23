@@ -6,6 +6,7 @@ import type {
   CustomAudioResult,
   BreakGuideMode,
   BreakGuideSettings,
+  AutoPauseSettings,
   DailyStat,
   DirPickResult,
   ExportCSVResult,
@@ -618,6 +619,12 @@ const DEFAULT_MOCK_BREAK_GUIDE: BreakGuideSettings = {
   kind: "breathing",
 };
 
+const DEFAULT_MOCK_AUTO_PAUSE: AutoPauseSettings = {
+  pauseOnLock: true,
+  pauseOnIdle: true,
+  idlePauseMinutes: 5,
+};
+
 const MAX_FOCUS_PROFILES = 16;
 const AMBIENT_TRACK_IDS = ["rain", "fireplace", "wind", "cafe", "pink"] as const;
 
@@ -799,6 +806,7 @@ class MockBackend {
       wellnessReminders: true,
       overtimeEnabled: false,
       breakGuide: { ...DEFAULT_MOCK_BREAK_GUIDE },
+      autoPause: { ...DEFAULT_MOCK_AUTO_PAUSE },
       wheelScaleMode: "ctrl",
       petOpacity: 1.0,
       language: "system",
@@ -1464,6 +1472,13 @@ class MockBackend {
     }
     if (patch.breakGuide) {
       nextSettings.breakGuide = this.normalizeBreakGuide(patch.breakGuide);
+    }
+    if (patch.autoPause) {
+      nextSettings.autoPause = {
+        ...DEFAULT_MOCK_AUTO_PAUSE,
+        ...(this.state.settings.autoPause ?? {}),
+        ...patch.autoPause,
+      };
     }
     this.state.settings = nextSettings;
     if (patch.breakGuide && nextSettings.breakGuide?.mode === "off") {

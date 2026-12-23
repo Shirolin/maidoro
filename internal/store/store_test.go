@@ -34,6 +34,9 @@ func TestStoreAtomicWriteAndDefaults(t *testing.T) {
 	if cfg.BreakGuide.Mode != BreakGuideModeOff || cfg.BreakGuide.Kind != BreakGuideKindBreathing {
 		t.Fatalf("expected default BreakGuide off/breathing, got %+v", cfg.BreakGuide)
 	}
+	if !cfg.AutoPause.PauseOnLock || !cfg.AutoPause.PauseOnIdle || cfg.AutoPause.IdlePauseMinutes != 5 {
+		t.Fatalf("expected default AutoPause lock+idle/5min, got %+v", cfg.AutoPause)
+	}
 
 	// Save custom settings including cleared hotkey, then overwrite to test atomic replace.
 	cfg.FocusMinutes = 30
@@ -256,6 +259,9 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	if !cfg.AutoHide.HidePet || !cfg.AutoHide.MuteSound || !cfg.AutoHide.DetectFullscreen || len(cfg.AutoHide.WhitelistProcesses) == 0 {
 		t.Fatalf("expected default autoHide preserved on legacy load, got %+v", cfg.AutoHide)
 	}
+	if !cfg.AutoPause.PauseOnLock || !cfg.AutoPause.PauseOnIdle || cfg.AutoPause.IdlePauseMinutes != 5 {
+		t.Fatalf("expected default autoPause preserved on legacy load, got %+v", cfg.AutoPause)
+	}
 
 	// Normalization: trim, dedupe, clamp length, invalid timerMode fallback, ambient & focusGuard clamp.
 	cfg.TimerMode = "stopwatch"
@@ -275,6 +281,7 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 		TitleKeywords:   []string{" 哔哩哔哩 ", "哔哩哔哩", "YouTube"},
 	}
 	cfg.DailyGoalMinutes = 5 // clamps to 15
+	cfg.AutoPause.IdlePauseMinutes = 99
 	cfg.WellnessReminders = false
 	cfg.WheelScaleMode = "invalid-mode" // falls back to ctrl
 	cfg.PetOpacity = 0.2                // clamps to 0.6
@@ -301,6 +308,9 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	}
 	if loaded.DailyGoalMinutes != 15 || loaded.WellnessReminders || loaded.WheelScaleMode != WheelScaleCtrl || loaded.PetOpacity != 0.6 {
 		t.Fatalf("unexpected normalized dailyGoal/wellness/wheelScaleMode/petOpacity: %+v", loaded)
+	}
+	if loaded.AutoPause.IdlePauseMinutes != 30 {
+		t.Fatalf("expected idlePauseMinutes clamped to 30, got %+v", loaded.AutoPause)
 	}
 	loaded.PetOpacity = 1.5 // clamps to 1.0
 	if err := st.SaveSettings(loaded); err != nil {

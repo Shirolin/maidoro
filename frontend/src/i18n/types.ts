@@ -198,6 +198,12 @@ export interface Messages {
   "settings.rhythm.autoFocusDesc": string;
   "settings.rhythm.overtimeName": string;
   "settings.rhythm.overtimeDesc": string;
+  "settings.rhythm.pauseOnLockName": string;
+  "settings.rhythm.pauseOnLockDesc": string;
+  "settings.rhythm.pauseOnIdleName": string;
+  "settings.rhythm.pauseOnIdleDesc": string;
+  "settings.rhythm.idlePauseLabel": string;
+  "settings.rhythm.idlePauseUnit": string;
 
   // SettingsPage: Focus Profiles
   "settings.profiles.title": string;

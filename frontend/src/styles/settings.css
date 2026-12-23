@@ -4168,6 +4168,10 @@ button.tag-stat-row.is-clickable.is-selected {
   border-top: 1px solid var(--border-color);
 }
 
+.rhythm-idle-grid {
+  margin-top: 12px;
+}
+
 .setting-row.is-disabled {
   opacity: 0.56;
 }

@@ -37,6 +37,7 @@ import type {
   AppearanceMode,
   AppStatePayload,
   AutoHideSettings,
+  AutoPauseSettings,
   BreakGuideKind,
   BreakGuideMode,
   BreakGuideSettings,
@@ -124,6 +125,12 @@ const QUICK_GUARD_PROCESSES: Array<{ label?: string; labelKey?: keyof Messages; 
   { label: "QQ", value: "qq.exe" },
   { labelKey: "settings.guard.quickProc.cloudmusic", value: "cloudmusic.exe" },
 ];
+
+const DEFAULT_AUTO_PAUSE: AutoPauseSettings = {
+  pauseOnLock: true,
+  pauseOnIdle: true,
+  idlePauseMinutes: 5,
+};
 
 const DEFAULT_AUTO_HIDE: AutoHideSettings = {
   hidePet: true,
@@ -930,6 +937,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     [settings.autoHide],
   );
 
+  const autoPause: AutoPauseSettings = useMemo(
+    () => ({
+      ...DEFAULT_AUTO_PAUSE,
+      ...(settings.autoPause ?? {}),
+    }),
+    [settings.autoPause],
+  );
+
+  const patchAutoPause = useCallback(
+    (partial: Partial<AutoPauseSettings>) => {
+      patchSettings({
+        autoPause: {
+          ...autoPause,
+          ...partial,
+        },
+      });
+    },
+    [autoPause, patchSettings],
+  );
+
   const patchAutoHide = useCallback(
     (partial: Partial<AutoHideSettings>) => {
       patchSettings({
@@ -1596,6 +1623,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       },
       wellnessReminders: true,
       breakGuide: { ...DEFAULT_BREAK_GUIDE },
+      autoPause: { ...DEFAULT_AUTO_PAUSE },
       wheelScaleMode: "ctrl",
       petOpacity: 1.0,
       language: "system",
@@ -2672,7 +2700,41 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     onChange={(v) => patchSettings({ overtimeEnabled: v })}
                   />
                 </div>
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.rhythm.pauseOnLockName")}</span>
+                    <span className="setting-desc">{t("settings.rhythm.pauseOnLockDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.rhythm.pauseOnLockName")}
+                    checked={autoPause.pauseOnLock}
+                    onChange={(v) => patchAutoPause({ pauseOnLock: v })}
+                  />
+                </div>
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.rhythm.pauseOnIdleName")}</span>
+                    <span className="setting-desc">{t("settings.rhythm.pauseOnIdleDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.rhythm.pauseOnIdleName")}
+                    checked={autoPause.pauseOnIdle}
+                    onChange={(v) => patchAutoPause({ pauseOnIdle: v })}
+                  />
+                </div>
               </div>
+              {autoPause.pauseOnIdle && (
+                <div className="duration-grid rhythm-idle-grid">
+                  <NumberStepper
+                    label={t("settings.rhythm.idlePauseLabel")}
+                    unit={t("settings.rhythm.idlePauseUnit")}
+                    value={autoPause.idlePauseMinutes}
+                    min={1}
+                    max={30}
+                    onChange={(v) => patchAutoPause({ idlePauseMinutes: v })}
+                  />
+                </div>
+              )}
             </section>
 
             {/* Focus Tags Library */}

@@ -186,6 +186,12 @@ export const ko: Messages = {
   "settings.rhythm.autoFocusDesc": "휴식 종료 후 자동으로 다음 집중 라운드 시작 (기본 꺼짐)",
   "settings.rhythm.overtimeName": "플로우 오버타임",
   "settings.rhythm.overtimeDesc": "집중 카운트다운이 0이 되면 부드럽게 알리고 오버타임으로 이어갑니다 (기본 꺼짐)",
+  "settings.rhythm.pauseOnLockName": "잠금 시 자동 일시정지",
+  "settings.rhythm.pauseOnLockDesc": "화면이 잠기면 현재 집중 또는 휴식을 일시정지하고, 돌아오면 직접 다시 시작합니다 (기본 켜짐)",
+  "settings.rhythm.pauseOnIdleName": "자리 비움 시 자동 일시정지",
+  "settings.rhythm.pauseOnIdleDesc": "키보드나 마우스 입력이 없으면 타이머를 멈춰 자리를 비운 시간이 집중에 들어가지 않게 합니다 (기본 켜짐)",
+  "settings.rhythm.idlePauseLabel": "일시정지까지 대기 시간",
+  "settings.rhythm.idlePauseUnit": "분 (기본 5)",
 
   "settings.profiles.title": "집중 프로필",
   "settings.profiles.hint": "시간, 태그, 환경음, 집중 가드를 한 번에 전환",

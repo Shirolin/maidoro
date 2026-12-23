@@ -186,6 +186,12 @@ export const zhTW: Messages = {
   "settings.rhythm.autoFocusDesc": "休息結束後自動開始下一輪專注（預設關閉）",
   "settings.rhythm.overtimeName": "心流超時續跑",
   "settings.rhythm.overtimeDesc": "倒數專注到點後輕聲提示並自動正計時續跑，不打斷當前心流（預設關閉）",
+  "settings.rhythm.pauseOnLockName": "鎖屏時自動暫停",
+  "settings.rhythm.pauseOnLockDesc": "鎖定螢幕後暫停目前專注或休息，回來後需手動繼續（預設開啟）",
+  "settings.rhythm.pauseOnIdleName": "閒置時自動暫停",
+  "settings.rhythm.pauseOnIdleDesc": "一段時間沒有鍵盤或滑鼠操作後暫停計時，避免把離開時間算進專注（預設開啟）",
+  "settings.rhythm.idlePauseLabel": "閒置多久後暫停",
+  "settings.rhythm.idlePauseUnit": "分鐘（預設 5）",
 
   "settings.profiles.title": "專注場景",
   "settings.profiles.hint": "一鍵切換時長、標籤、白噪音與防分心",
