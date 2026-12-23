@@ -45,9 +45,9 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 
 ---
 
-## Key Features (v0.7.0 + Unreleased)
+## Key Features (as of v0.8.0)
 
-#### ✨ Unreleased: Focus Experience Upgrades (Issues #1–#10)
+#### ✨ Focus Experience Upgrades (Issues #1–#10)
 - **Extend Current Round & Flow Overtime (#1)**: `+5 min` in the last minute or while waiting at zero; extended time is merged into the same focus record. The "Flow overtime" switch in Focus Rhythm (default off) plays a soft cue at zero and switches to a `+MM:SS` count-up that settles into a break when you finish.
 - **Lightweight Today's Task Queue (#2)**: A dedicated focusable `#/tasks` flyout with single-level tasks (title, estimated pomodoros, tag, reorder/delete/clear completed). The selected task increments on each completed round and feeds its title/tag into the record; stored in `tasks.json`, compatible with legacy backups.
 - **Smart Auto-Hide / Silent (#3)**: Automatically hides the pet and mutes alert sounds for fullscreen apps or whitelisted meeting/recording processes, restoring on exit. Ships with 7 common meeting/recording processes and three default-on switches; auto-hide and manual hide stay independent, in-memory only, zero CGO.
