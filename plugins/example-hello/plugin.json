@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "example-hello",
+  "name": "Example Hello",
+  "version": "0.1.0",
+  "description": "Official sample sidecar: logs focus events and can send a notification.",
+  "command": "example-hello.exe",
+  "args": [],
+  "events": ["focus.started", "focus.completed", "break.started"],
+  "permissions": ["timer:read", "notify", "kv"]
+}

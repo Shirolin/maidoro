@@ -3,13 +3,20 @@ package main
 import (
 	"log"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/egoist/mygo"
 	"maidoro/internal/app"
+	"maidoro/internal/cli"
 )
 
 func main() {
+	if cli.LooksLikeCommand(os.Args[1:]) {
+		cli.AttachParentConsole()
+		os.Exit(cli.Run(os.Args[1:]))
+	}
+
 	mygo.App.SetName("Maidoro")
 
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -60,6 +67,9 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		ctrl.Start()
+		if os.Getenv("MAIDORO_E2E_OPEN_SETTINGS") == "1" {
+			ctrl.RPC().OpenSettings()
+		}
 	})
 
 	if err := mygo.App.Run(); err != nil {

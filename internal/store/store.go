@@ -270,6 +270,9 @@ type Settings struct {
 	Profiles              []FocusProfile     `json:"profiles"`
 	ActiveProfileID       string             `json:"activeProfileId,omitempty"`
 	NoteSync              NoteSyncSettings   `json:"noteSync"`
+	Automation            AutomationSettings `json:"automation"`
+	MediaSync             MediaSyncSettings  `json:"mediaSync"`
+	Plugins               PluginSettings     `json:"plugins"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -302,6 +305,9 @@ func DefaultSettings() Settings {
 		SoundFadeInSec:        defaultSoundFadeInSec,
 		Profiles:              DefaultFocusProfiles(),
 		NoteSync:              DefaultNoteSyncSettings(),
+		Automation:            DefaultAutomationSettings(),
+		MediaSync:             DefaultMediaSyncSettings(),
+		Plugins:               DefaultPluginSettings(),
 	}
 }
 
@@ -680,6 +686,9 @@ func normalizeSettings(s Settings) Settings {
 	s.AutoPause.IdlePauseMinutes = clampOrDefaultInt(s.AutoPause.IdlePauseMinutes, defaultIdlePauseMinutes, minIdlePauseMinutes, maxIdlePauseMinutes)
 
 	s.NoteSync = normalizeNoteSyncSettings(s.NoteSync)
+	s.Automation = normalizeAutomationSettings(s.Automation)
+	s.MediaSync = normalizeMediaSyncSettings(s.MediaSync)
+	s.Plugins = normalizePluginSettings(s.Plugins)
 
 	s.Profiles = normalizeFocusProfiles(s.Profiles)
 	s.ActiveProfileID = strings.TrimSpace(s.ActiveProfileID)
@@ -824,6 +833,8 @@ func cloneSettings(cfg Settings) Settings {
 	cfg.FocusGuard.TitleKeywords = slices.Clone(cfg.FocusGuard.TitleKeywords)
 	cfg.AutoHide.WhitelistProcesses = slices.Clone(cfg.AutoHide.WhitelistProcesses)
 	cfg.Profiles = cloneFocusProfiles(cfg.Profiles)
+	cfg.Automation = cloneAutomationSettings(cfg.Automation)
+	cfg.Plugins = clonePluginSettings(cfg.Plugins)
 	return cfg
 }
 
@@ -1233,7 +1244,7 @@ func (s *Store) ExportBackupToFile(targetPath string) (int, error) {
 		Format:       BackupFormat,
 		Version:      BackupVersion,
 		ExportedAt:   time.Now(),
-		Settings:     cloneSettings(cfg),
+		Settings:     RedactBackupSettings(cfg),
 		WindowState:  ws,
 		Records:      slices.Clone(recs),
 		Tasks:        &tasksCopy,

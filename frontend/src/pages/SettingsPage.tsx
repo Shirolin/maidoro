@@ -13,6 +13,16 @@ import {
   ImportThemeZip,
   SelectCustomAmbientAudio,
   SelectNoteSyncDir,
+  TestWebhook,
+  GetLocalAPIStatus,
+  GetMediaState,
+  TestMediaToggle,
+  ListPlugins,
+  SetPluginEnabled,
+  RestartPlugin,
+  ReadPluginLog,
+  OpenPluginsDir,
+  RegenerateLocalAPIToken,
   ListOpenWindows,
   SyncDailyNote,
   OpenThemesDir,
@@ -47,8 +57,14 @@ import type {
   FocusRhythmRange,
   LanguageMode,
   NoteSyncSettings,
+  AutomationSettings,
+  LocalAPIStatus,
+  MediaState,
+  MediaSyncSettings,
+  PluginInfo,
   OpenWindowInfo,
   Settings,
+  WebhookTarget,
   SettingsPatch,
   WeeklyReport,
 } from "../types";
@@ -544,6 +560,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const confirmDeleteTimerRef = useRef<number | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [webhookNameDraft, setWebhookNameDraft] = useState("");
+  const [webhookUrlDraft, setWebhookUrlDraft] = useState("");
+  const [webhookSecretDraft, setWebhookSecretDraft] = useState("");
+  const [localApiStatus, setLocalApiStatus] = useState<LocalAPIStatus | null>(null);
+  const [localPortDraft, setLocalPortDraft] = useState("38421");
+  const [mediaState, setMediaState] = useState<MediaState | null>(null);
+  const [plugins, setPlugins] = useState<PluginInfo[]>([]);
+  const [pluginLog, setPluginLog] = useState("");
   const [recordTagFilter, setRecordTagFilter] = useState<string>("__all__");
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null);
@@ -681,6 +705,42 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     },
     [noteSync.enabled, noteDirDraft, noteTemplateDraft, patchSettings],
   );
+
+  const automation: AutomationSettings = settings.automation ?? {
+    webhooks: [],
+    localApi: { enabled: false, port: 38421 },
+  };
+  const mediaSync: MediaSyncSettings = settings.mediaSync ?? {
+    enabled: false,
+    playOnFocus: true,
+    pauseOnBreak: true,
+    pauseOnTimerStop: true,
+    resumeAfterBreak: true,
+  };
+
+  const patchAutomation = useCallback(
+    (next: AutomationSettings) => {
+      patchSettings({ automation: next });
+    },
+    [patchSettings],
+  );
+
+  useEffect(() => {
+    setLocalPortDraft(String(automation.localApi.port || 38421));
+  }, [automation.localApi.port]);
+
+  useEffect(() => {
+    if (section !== "advanced") return;
+    void GetLocalAPIStatus()
+      .then(setLocalApiStatus)
+      .catch(() => setLocalApiStatus(null));
+    void GetMediaState()
+      .then(setMediaState)
+      .catch(() => setMediaState(null));
+    void ListPlugins()
+      .then((list) => setPlugins(Array.isArray(list) ? list : []))
+      .catch(() => setPlugins([]));
+  }, [section, automation.localApi.enabled, automation.localApi.port]);
 
   const tags = settings.tags ?? [];
   const breakGuide: BreakGuideSettings = settings.breakGuide ?? DEFAULT_BREAK_GUIDE;
@@ -4168,6 +4228,336 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     onClick={() => void handleSyncDailyNote()}
                   >
                     {syncingNote ? t("settings.noteSync.syncing") : t("settings.noteSync.syncBtn")}
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot is-cyan" />
+                  {t("settings.media.title")}
+                </h2>
+                <span className="card-hint">{t("settings.media.hint")}</span>
+              </div>
+              <div className="setting-list">
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.media.enabledName")}</span>
+                    <span className="setting-desc">{t("settings.media.enabledDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.media.enabledName")}
+                    checked={mediaSync.enabled}
+                    onChange={(v) => patchSettings({ mediaSync: { ...mediaSync, enabled: v } })}
+                  />
+                </div>
+                {(
+                  [
+                    ["playOnFocus", "settings.media.playOnFocus"],
+                    ["pauseOnBreak", "settings.media.pauseOnBreak"],
+                    ["pauseOnTimerStop", "settings.media.pauseOnTimerStop"],
+                    ["resumeAfterBreak", "settings.media.resumeAfterBreak"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <div className="setting-row" key={key}>
+                    <div className="setting-info">
+                      <span className="setting-name">{t(label)}</span>
+                    </div>
+                    <Switch
+                      label={t(label)}
+                      checked={mediaSync[key]}
+                      onChange={(v) => patchSettings({ mediaSync: { ...mediaSync, [key]: v } })}
+                    />
+                  </div>
+                ))}
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.media.status")}</span>
+                    <span className="setting-desc">
+                      {mediaState?.appId || "—"} · {mediaState?.status ?? "unknown"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      void TestMediaToggle().then(() => GetMediaState().then(setMediaState));
+                    }}
+                  >
+                    {t("settings.media.test")}
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot is-cyan" />
+                  {t("settings.webhook.title")}
+                </h2>
+                <span className="card-hint">{t("settings.webhook.hint")}</span>
+              </div>
+              <div className="setting-list">
+                {automation.webhooks.length === 0 && (
+                  <div className="setting-row">
+                    <div className="setting-info">
+                      <span className="setting-desc">{t("settings.webhook.empty")}</span>
+                    </div>
+                  </div>
+                )}
+                {automation.webhooks.map((wh) => (
+                  <div className="setting-row" key={wh.id}>
+                    <div className="setting-info">
+                      <span className="setting-name">{wh.name}</span>
+                      <span className="setting-desc">{wh.url}</span>
+                    </div>
+                    <div className="inline-controls is-nowrap">
+                      <Switch
+                        label={wh.name}
+                        checked={wh.enabled}
+                        onChange={(v) =>
+                          patchAutomation({
+                            ...automation,
+                            webhooks: automation.webhooks.map((item) =>
+                              item.id === wh.id ? { ...item, enabled: v } : item,
+                            ),
+                          })
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          void TestWebhook(wh.id).then((res) => {
+                            showToast(res.ok ? t("settings.webhook.test") : res.error || t("toast.saveFailed", { err: "webhook" }), !res.ok);
+                          });
+                        }}
+                      >
+                        {t("settings.webhook.test")}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() =>
+                          patchAutomation({
+                            ...automation,
+                            webhooks: automation.webhooks.filter((item) => item.id !== wh.id),
+                          })
+                        }
+                      >
+                        {t("settings.webhook.delete")}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.webhook.add")}</span>
+                  </div>
+                  <div className="inline-controls">
+                    <input
+                      type="text"
+                      className="tag-add-input"
+                      placeholder={t("settings.webhook.name")}
+                      value={webhookNameDraft}
+                      onChange={(e) => setWebhookNameDraft(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="tag-add-input"
+                      placeholder={t("settings.webhook.url")}
+                      value={webhookUrlDraft}
+                      onChange={(e) => setWebhookUrlDraft(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="tag-add-input"
+                      placeholder={t("settings.webhook.secret")}
+                      value={webhookSecretDraft}
+                      onChange={(e) => setWebhookSecretDraft(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        const url = webhookUrlDraft.trim();
+                        if (!url) return;
+                        const next: WebhookTarget = {
+                          id: `wh-${Date.now()}`,
+                          name: webhookNameDraft.trim() || url,
+                          url,
+                          enabled: true,
+                          secret: webhookSecretDraft.trim() || undefined,
+                        };
+                        patchAutomation({
+                          ...automation,
+                          webhooks: [...automation.webhooks, next],
+                        });
+                        setWebhookNameDraft("");
+                        setWebhookUrlDraft("");
+                        setWebhookSecretDraft("");
+                      }}
+                    >
+                      {t("settings.webhook.add")}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot" />
+                  {t("settings.localApi.title")}
+                </h2>
+                <span className="card-hint">{t("settings.localApi.hint")}</span>
+              </div>
+              <div className="setting-list">
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.localApi.enabledName")}</span>
+                    <span className="setting-desc">{t("settings.localApi.enabledDesc")}</span>
+                  </div>
+                  <Switch
+                    label={t("settings.localApi.enabledName")}
+                    checked={automation.localApi.enabled}
+                    onChange={(v) =>
+                      patchAutomation({
+                        ...automation,
+                        localApi: { ...automation.localApi, enabled: v },
+                      })
+                    }
+                  />
+                </div>
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.localApi.portName")}</span>
+                    <span className="setting-desc">
+                      {localApiStatus?.running ? t("settings.localApi.running") : t("settings.localApi.stopped")}
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    className="tag-add-input"
+                    min={1024}
+                    max={65535}
+                    value={localPortDraft}
+                    onChange={(e) => setLocalPortDraft(e.target.value)}
+                    onBlur={() => {
+                      const port = Number(localPortDraft);
+                      if (!Number.isFinite(port)) return;
+                      patchAutomation({
+                        ...automation,
+                        localApi: { ...automation.localApi, port },
+                      });
+                    }}
+                  />
+                </div>
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.localApi.tokenName")}</span>
+                    <span className="setting-desc">{localApiStatus?.token ? "••••••••" : "—"}</span>
+                  </div>
+                  <div className="inline-controls is-nowrap">
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        const token = localApiStatus?.token;
+                        if (!token) return;
+                        void copyTextToClipboard(token);
+                      }}
+                    >
+                      {t("settings.localApi.copyBtn")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        void RegenerateLocalAPIToken().then(() => GetLocalAPIStatus().then(setLocalApiStatus));
+                      }}
+                    >
+                      {t("settings.localApi.regenBtn")}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section className="settings-card">
+              <div className="card-header">
+                <h2 className="card-title">
+                  <span className="card-dot" />
+                  {t("settings.plugin.title")}
+                </h2>
+                <span className="card-hint">{t("settings.plugin.hint")}</span>
+              </div>
+              <div className="setting-list">
+                {(plugins ?? []).length === 0 && (
+                  <div className="setting-row">
+                    <div className="setting-info">
+                      <span className="setting-desc">{t("settings.plugin.empty")}</span>
+                    </div>
+                  </div>
+                )}
+                {(plugins ?? []).map((item) => (
+                  <div className="setting-row" key={item.manifest.id}>
+                    <div className="setting-info">
+                      <span className="setting-name">
+                        {item.manifest.name} {item.manifest.version}
+                      </span>
+                      <span className="setting-desc">
+                        {item.status}
+                        {item.manifest.permissions?.length
+                          ? ` · ${t("settings.plugin.permissions")}: ${item.manifest.permissions.join(", ")}`
+                          : ""}
+                        {item.lastError ? ` · ${item.lastError}` : ""}
+                      </span>
+                    </div>
+                    <div className="inline-controls is-nowrap">
+                      <Switch
+                        label={item.manifest.name}
+                        checked={item.enabled}
+                        onChange={(v) => {
+                          void SetPluginEnabled(item.manifest.id, v).then(() => ListPlugins().then(setPlugins));
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          void RestartPlugin(item.manifest.id).then(() => ListPlugins().then(setPlugins));
+                        }}
+                      >
+                        {t("settings.plugin.restart")}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          void ReadPluginLog(item.manifest.id, 80).then(setPluginLog);
+                        }}
+                      >
+                        {t("settings.plugin.log")}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {pluginLog && (
+                  <div className="setting-row">
+                    <pre className="setting-desc">{pluginLog}</pre>
+                  </div>
+                )}
+                <div className="setting-row">
+                  <div className="setting-info">
+                    <span className="setting-name">{t("settings.plugin.openDir")}</span>
+                  </div>
+                  <button type="button" className="btn" onClick={() => void OpenPluginsDir()}>
+                    {t("settings.plugin.openDir")}
                   </button>
                 </div>
               </div>

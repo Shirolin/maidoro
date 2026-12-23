@@ -152,6 +152,80 @@ export interface Settings {
   profiles?: FocusProfile[];
   activeProfileId?: string;
   noteSync?: NoteSyncSettings;
+  automation?: AutomationSettings;
+  mediaSync?: MediaSyncSettings;
+}
+
+export interface MediaSyncSettings {
+  enabled: boolean;
+  playOnFocus: boolean;
+  pauseOnBreak: boolean;
+  pauseOnTimerStop: boolean;
+  resumeAfterBreak: boolean;
+}
+
+export interface MediaState {
+  available: boolean;
+  appId?: string;
+  status: "unknown" | "playing" | "paused" | "stopped";
+}
+
+export interface PluginManifest {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  command: string;
+  args?: string[];
+  events?: string[];
+  permissions?: string[];
+}
+
+export interface PluginInfo {
+  manifest: PluginManifest;
+  enabled: boolean;
+  status: string;
+  lastError?: string;
+  pid?: number;
+  startedAt?: string;
+}
+
+export interface WebhookTarget {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  events?: string[];
+  secret?: string;
+}
+
+export interface LocalAPISettings {
+  enabled: boolean;
+  port: number;
+}
+
+export interface AutomationSettings {
+  webhooks: WebhookTarget[];
+  localApi: LocalAPISettings;
+}
+
+export interface WebhookDeliveryResult {
+  at: string;
+  targetId: string;
+  targetName: string;
+  eventType: string;
+  status?: number;
+  ok: boolean;
+  error?: string;
+}
+
+export interface LocalAPIStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  token?: string;
+  error?: string;
 }
 
 export interface NoteSyncSettings {

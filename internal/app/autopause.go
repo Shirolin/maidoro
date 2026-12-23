@@ -4,6 +4,7 @@ import (
 	"log"
 	"time"
 
+	"maidoro/internal/events"
 	"maidoro/internal/guard"
 	"maidoro/internal/store"
 	"maidoro/internal/timer"
@@ -21,11 +22,15 @@ func isTimerRunning(state timer.State) bool {
 
 func (c *Controller) handleLockScreen() {
 	c.sessionLocked.Store(true)
+	locked := true
+	c.publish(events.Event{Type: events.LockChanged, Locked: &locked, Snapshot: snapshotPtr(c.TimerSnapshot())})
 	c.pauseForLock()
 }
 
 func (c *Controller) handleUnlockScreen() {
 	c.sessionLocked.Store(false)
+	locked := false
+	c.publish(events.Event{Type: events.LockChanged, Locked: &locked, Snapshot: snapshotPtr(c.TimerSnapshot())})
 }
 
 func (c *Controller) handleSuspend() {
@@ -56,7 +61,11 @@ func (c *Controller) maybePauseForLock() {
 	if !locked {
 		return
 	}
-	c.sessionLocked.Store(true)
+	wasLocked := c.sessionLocked.Swap(true)
+	if !wasLocked {
+		lockedTrue := true
+		c.publish(events.Event{Type: events.LockChanged, Locked: &lockedTrue, Snapshot: snapshotPtr(c.TimerSnapshot())})
+	}
 	c.pauseForLock()
 }
 

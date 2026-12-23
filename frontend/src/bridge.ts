@@ -10,6 +10,10 @@ import type {
   DailyStat,
   DirPickResult,
   ExportCSVResult,
+  LocalAPIStatus,
+  MediaState,
+  PluginInfo,
+  WebhookDeliveryResult,
   NoteSyncResult,
   FocusProfile,
   ImportThemeResult,
@@ -816,6 +820,14 @@ class MockBackend {
       })),
       activeProfileId: "",
       noteSync: { enabled: false, dir: "", filenameTemplate: "YYYY-MM-DD.md" },
+      automation: { webhooks: [], localApi: { enabled: false, port: 38421 } },
+      mediaSync: {
+        enabled: false,
+        playOnFocus: true,
+        pauseOnBreak: true,
+        pauseOnTimerStop: true,
+        resumeAfterBreak: true,
+      },
     };
 
     const weekly = createMockWeekly();
@@ -1694,6 +1706,55 @@ class MockBackend {
     return { ok: false, canceled: true };
   }
 
+  async testWebhook(id: string): Promise<WebhookDeliveryResult> {
+    return {
+      at: new Date().toISOString(),
+      targetId: id,
+      targetName: id,
+      eventType: "settings.changed",
+      ok: true,
+      status: 204,
+    };
+  }
+
+  async getWebhookLogs(): Promise<WebhookDeliveryResult[]> {
+    return [];
+  }
+
+  async getLocalAPIStatus(): Promise<LocalAPIStatus> {
+    const local = this.state.settings.automation?.localApi;
+    return {
+      enabled: Boolean(local?.enabled),
+      running: Boolean(local?.enabled),
+      port: local?.port ?? 38421,
+      token: local?.enabled ? "preview-token" : "",
+    };
+  }
+
+  async regenerateLocalAPIToken(): Promise<string> {
+    return "preview-token";
+  }
+
+  async getMediaState(): Promise<MediaState> {
+    return { available: true, status: "stopped" };
+  }
+
+  async testMediaToggle(): Promise<void> {}
+
+  async listPlugins(): Promise<PluginInfo[]> {
+    return [];
+  }
+
+  async setPluginEnabled(_id: string, _enabled: boolean): Promise<void> {}
+
+  async restartPlugin(_id: string): Promise<void> {}
+
+  async readPluginLog(_id: string, _tailLines = 80): Promise<string> {
+    return "";
+  }
+
+  async openPluginsDir(): Promise<void> {}
+
   async poke(): Promise<void> {
     this.emit("poke");
   }
@@ -2307,6 +2368,50 @@ export function SyncDailyNote(): Promise<NoteSyncResult> {
 
 export function SelectNoteSyncDir(): Promise<DirPickResult> {
   return isMyGoRuntime() ? invoke<DirPickResult>("SelectNoteSyncDir") : mockBackend.selectNoteSyncDir();
+}
+
+export function TestWebhook(id: string): Promise<WebhookDeliveryResult> {
+  return isMyGoRuntime() ? invoke<WebhookDeliveryResult>("TestWebhook", id) : mockBackend.testWebhook(id);
+}
+
+export function GetWebhookLogs(): Promise<WebhookDeliveryResult[]> {
+  return isMyGoRuntime() ? invoke<WebhookDeliveryResult[]>("GetWebhookLogs") : mockBackend.getWebhookLogs();
+}
+
+export function GetLocalAPIStatus(): Promise<LocalAPIStatus> {
+  return isMyGoRuntime() ? invoke<LocalAPIStatus>("GetLocalAPIStatus") : mockBackend.getLocalAPIStatus();
+}
+
+export function RegenerateLocalAPIToken(): Promise<string> {
+  return isMyGoRuntime() ? invoke<string>("RegenerateLocalAPIToken") : mockBackend.regenerateLocalAPIToken();
+}
+
+export function GetMediaState(): Promise<MediaState> {
+  return isMyGoRuntime() ? invoke<MediaState>("GetMediaState") : mockBackend.getMediaState();
+}
+
+export function TestMediaToggle(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("TestMediaToggle") : mockBackend.testMediaToggle();
+}
+
+export function ListPlugins(): Promise<PluginInfo[]> {
+  return isMyGoRuntime() ? invoke<PluginInfo[]>("ListPlugins") : mockBackend.listPlugins();
+}
+
+export function SetPluginEnabled(id: string, enabled: boolean): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("SetPluginEnabled", id, enabled) : mockBackend.setPluginEnabled(id, enabled);
+}
+
+export function RestartPlugin(id: string): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("RestartPlugin", id) : mockBackend.restartPlugin(id);
+}
+
+export function ReadPluginLog(id: string, tailLines = 80): Promise<string> {
+  return isMyGoRuntime() ? invoke<string>("ReadPluginLog", id, tailLines) : mockBackend.readPluginLog(id, tailLines);
+}
+
+export function OpenPluginsDir(): Promise<void> {
+  return isMyGoRuntime() ? invoke<void>("OpenPluginsDir") : mockBackend.openPluginsDir();
 }
 
 export function Poke(): Promise<void> {
