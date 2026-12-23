@@ -8,16 +8,19 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"maidoro/internal/events"
+	"maidoro/internal/media"
 	"maidoro/internal/store"
 	"maidoro/internal/timer"
 )
 
-// Host is the control surface the local API and CLI share with the desktop app.
+// Host is the unified control surface shared by the local API, CLI, and sidecar plugins.
 type Host interface {
 	TimerSnapshot() timer.Snapshot
 	TimerStart()
@@ -27,8 +30,40 @@ type Host interface {
 	TimerReset()
 	ListTasks() store.TaskQueue
 	AddTask(input store.TaskInput) (store.Task, error)
+	UpdateTask(id string, patch store.TaskPatch) error
 	ToggleTaskDone(id string) error
+	SelectActiveTask(id string) error
 	TodaySummary() (store.DaySummary, error)
+	WeeklyReport(weekOffset int) store.WeeklyReport
+	Notify(title, body string)
+	MediaState() media.State
+	MediaPlay() error
+	MediaPause() error
+}
+
+// PluginDataStore provides isolated KV and settings access for authenticated plugins.
+type PluginDataStore interface {
+	KVGet(pluginID, key string) (any, error)
+	KVSet(pluginID, key string, value any) error
+	KVDelete(pluginID, key string) error
+	KVList(pluginID string) ([]string, error)
+	SettingsGet(pluginID string) (map[string]any, error)
+}
+
+// PluginGrant binds an ephemeral bearer token to one running plugin's identity and scopes.
+type PluginGrant struct {
+	PluginID    string
+	Permissions map[string]bool
+	Events      map[string]bool
+}
+
+type authPrincipal struct {
+	isUser bool
+	plugin *PluginGrant
+}
+
+type notifyWindow struct {
+	times []time.Time
 }
 
 // StatusPayload is returned by GET /v1/status.
@@ -46,36 +81,109 @@ type LocalAPIStatus struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// Server is a loopback-only HTTP control API.
+// Server is a loopback-only HTTP + SSE control API shared by CLI, scripts, and sidecar plugins.
 type Server struct {
-	mu      sync.Mutex
-	host    Host
-	bus     *events.Bus
-	token   string
-	version string
-	port    int
-	httpSrv *http.Server
-	ln      net.Listener
-	lastErr string
+	mu           sync.Mutex
+	host         Host
+	bus          *events.Bus
+	pluginStore  PluginDataStore
+	token        string // non-empty only when user Local API is enabled
+	version      string
+	port         int
+	userPort     int
+	httpSrv      *http.Server
+	ln           net.Listener
+	lastErr      string
+	pluginGrants map[string]PluginGrant
+	notifyRates  map[string]*notifyWindow
 }
 
 // NewServer constructs a stopped local API server.
 func NewServer(host Host, bus *events.Bus, version string) *Server {
 	if version == "" {
-		version = "0.1.0"
+		version = "0.8.0"
 	}
-	return &Server{host: host, bus: bus, version: version}
+	return &Server{
+		host:         host,
+		bus:          bus,
+		version:      version,
+		pluginGrants: make(map[string]PluginGrant),
+		notifyRates:  make(map[string]*notifyWindow),
+	}
 }
 
-// Start binds 127.0.0.1:port. Port 0 picks an ephemeral port.
+// SetPluginStore attaches the per-plugin KV and settings backend.
+func (s *Server) SetPluginStore(ps PluginDataStore) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.pluginStore = ps
+	s.mu.Unlock()
+}
+
+// RegisterPluginToken authorizes an ephemeral scoped token for a running sidecar plugin.
+func (s *Server) RegisterPluginToken(token string, grant PluginGrant) {
+	if s == nil || token == "" {
+		return
+	}
+	s.mu.Lock()
+	s.pluginGrants[token] = grant
+	s.mu.Unlock()
+}
+
+// UnregisterPluginToken revokes a plugin's scoped token.
+func (s *Server) UnregisterPluginToken(token string) {
+	if s == nil || token == "" {
+		return
+	}
+	s.mu.Lock()
+	delete(s.pluginGrants, token)
+	s.mu.Unlock()
+}
+
+// EnsureRunningForPlugins guarantees the loopback API is listening so sidecar plugins
+// can connect even when the user-facing Local API is disabled.
+func (s *Server) EnsureRunningForPlugins() (int, error) {
+	if s == nil {
+		return 0, fmt.Errorf("local api is nil")
+	}
+	s.mu.Lock()
+	if s.httpSrv != nil && s.port > 0 {
+		port := s.port
+		s.mu.Unlock()
+		return port, nil
+	}
+	s.mu.Unlock()
+	if err := s.startListener(0, ""); err != nil {
+		return 0, err
+	}
+	return s.Port(), nil
+}
+
+// Start binds 127.0.0.1:port for the user-facing Local API. Port 0 picks an ephemeral port.
 func (s *Server) Start(port int, token string) error {
 	if s == nil {
 		return fmt.Errorf("local api is nil")
 	}
-	s.Stop()
 	if port < 0 {
 		port = 0
 	}
+	s.mu.Lock()
+	// Hot-swap token without disturbing active plugin connections when already bound to the target port.
+	if s.httpSrv != nil && port > 0 && s.port == port {
+		s.token = token
+		s.userPort = port
+		s.lastErr = ""
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	return s.startListener(port, token)
+}
+
+func (s *Server) startListener(port int, userToken string) error {
+	s.stopListener()
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		s.mu.Lock()
@@ -86,16 +194,24 @@ func (s *Server) Start(port int, token string) error {
 	actual := ln.Addr().(*net.TCPAddr).Port
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/health", s.handleHealth)
-	mux.HandleFunc("/v1/status", s.auth(s.handleStatus))
-	mux.HandleFunc("/v1/timer/start", s.auth(s.handleTimer("start")))
-	mux.HandleFunc("/v1/timer/pause", s.auth(s.handleTimer("pause")))
-	mux.HandleFunc("/v1/timer/toggle", s.auth(s.handleTimer("toggle")))
-	mux.HandleFunc("/v1/timer/skip", s.auth(s.handleTimer("skip")))
-	mux.HandleFunc("/v1/timer/reset", s.auth(s.handleTimer("reset")))
-	mux.HandleFunc("/v1/tasks", s.auth(s.handleTasks))
-	mux.HandleFunc("/v1/tasks/", s.auth(s.handleTaskDone))
-	mux.HandleFunc("/v1/stats/today", s.auth(s.handleToday))
-	mux.HandleFunc("/v1/events", s.auth(s.handleEvents))
+	mux.HandleFunc("/v1/status", s.auth("timer:read", s.handleStatus))
+	mux.HandleFunc("/v1/timer/start", s.auth("timer:control", s.handleTimer("start")))
+	mux.HandleFunc("/v1/timer/pause", s.auth("timer:control", s.handleTimer("pause")))
+	mux.HandleFunc("/v1/timer/toggle", s.auth("timer:control", s.handleTimer("toggle")))
+	mux.HandleFunc("/v1/timer/skip", s.auth("timer:control", s.handleTimer("skip")))
+	mux.HandleFunc("/v1/timer/reset", s.auth("timer:control", s.handleTimer("reset")))
+	mux.HandleFunc("/v1/tasks", s.authDynamic(s.handleTasks))
+	mux.HandleFunc("/v1/tasks/", s.auth("tasks:write", s.handleTaskSubroute))
+	mux.HandleFunc("/v1/stats/today", s.auth("records:read", s.handleToday))
+	mux.HandleFunc("/v1/stats/weekly", s.auth("records:read", s.handleWeekly))
+	mux.HandleFunc("/v1/media", s.auth("media:control", s.handleMediaState))
+	mux.HandleFunc("/v1/media/play", s.auth("media:control", s.handleMediaAction(true)))
+	mux.HandleFunc("/v1/media/pause", s.auth("media:control", s.handleMediaAction(false)))
+	mux.HandleFunc("/v1/notify", s.auth("notify", s.handleNotify))
+	mux.HandleFunc("/v1/events", s.auth("", s.handleEvents))
+	mux.HandleFunc("/v1/plugin/kv", s.authPluginOnly("kv", s.handlePluginKVList))
+	mux.HandleFunc("/v1/plugin/kv/", s.authPluginOnly("kv", s.handlePluginKVKey))
+	mux.HandleFunc("/v1/plugin/settings", s.authPluginOnly("", s.handlePluginSettings))
 
 	srv := &http.Server{
 		Handler:           s.guardHost(actual, mux),
@@ -104,8 +220,11 @@ func (s *Server) Start(port int, token string) error {
 	s.mu.Lock()
 	s.ln = ln
 	s.httpSrv = srv
-	s.token = token
+	s.token = userToken
 	s.port = actual
+	if userToken != "" {
+		s.userPort = actual
+	}
 	s.lastErr = ""
 	s.mu.Unlock()
 
@@ -120,15 +239,40 @@ func (s *Server) Start(port int, token string) error {
 	return nil
 }
 
-// Stop shuts the listener down.
+// DisableUserAPI revokes user-token access; stops the listener if no plugins are active.
+func (s *Server) DisableUserAPI() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.token = ""
+	s.userPort = 0
+	hasPlugins := len(s.pluginGrants) > 0
+	s.mu.Unlock()
+	if !hasPlugins {
+		s.stopListener()
+	}
+}
+
+// Stop shuts the listener down completely (used on application shutdown).
 func (s *Server) Stop() {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
+	s.token = ""
+	s.userPort = 0
+	s.pluginGrants = make(map[string]PluginGrant)
+	s.mu.Unlock()
+	s.stopListener()
+}
+
+func (s *Server) stopListener() {
+	s.mu.Lock()
 	srv := s.httpSrv
 	s.httpSrv = nil
 	s.ln = nil
+	s.port = 0
 	s.mu.Unlock()
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -137,17 +281,22 @@ func (s *Server) Stop() {
 	}
 }
 
-// Status reports bind state for Settings.
+// Status reports user-facing Local API state for Settings.
 func (s *Server) Status(enabled bool, token string) LocalAPIStatus {
 	if s == nil {
 		return LocalAPIStatus{Enabled: enabled, Token: token}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	running := s.httpSrv != nil && s.token != ""
+	port := s.userPort
+	if !running {
+		port = 0
+	}
 	return LocalAPIStatus{
 		Enabled: enabled,
-		Running: s.httpSrv != nil,
-		Port:    s.port,
+		Running: running,
+		Port:    port,
 		Token:   token,
 		Error:   s.lastErr,
 	}
@@ -169,8 +318,7 @@ func (s *Server) guardHost(port int, next http.Handler) http.Handler {
 		fmt.Sprintf("localhost:%d", port): {},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.Host
-		if _, ok := allowed[host]; !ok {
+		if _, ok := allowed[r.Host]; !ok {
 			writeAPIError(w, http.StatusForbidden, "forbidden_host", "host must be loopback")
 			return
 		}
@@ -178,17 +326,70 @@ func (s *Server) guardHost(port int, next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		s.mu.Lock()
-		want := s.token
+func (s *Server) authenticate(r *http.Request) (authPrincipal, bool) {
+	got := bearerToken(r.Header.Get("Authorization"))
+	if got == "" {
+		return authPrincipal{}, false
+	}
+	s.mu.Lock()
+	userTok := s.token
+	if userTok != "" && subtle.ConstantTimeCompare([]byte(got), []byte(userTok)) == 1 {
 		s.mu.Unlock()
-		got := bearerToken(r.Header.Get("Authorization"))
-		if want == "" || subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
+		return authPrincipal{isUser: true}, true
+	}
+	for tok, grant := range s.pluginGrants {
+		if subtle.ConstantTimeCompare([]byte(got), []byte(tok)) == 1 {
+			cp := grant
+			s.mu.Unlock()
+			return authPrincipal{plugin: &cp}, true
+		}
+	}
+	s.mu.Unlock()
+	return authPrincipal{}, false
+}
+
+func (s *Server) auth(needPerm string, next func(http.ResponseWriter, *http.Request, authPrincipal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := s.authenticate(r)
+		if !ok {
 			writeAPIError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
 			return
 		}
-		next(w, r)
+		if p.plugin != nil && needPerm != "" && !p.plugin.Permissions[needPerm] {
+			writeAPIError(w, http.StatusForbidden, "permission_denied", "missing permission: "+needPerm)
+			return
+		}
+		next(w, r, p)
+	}
+}
+
+func (s *Server) authDynamic(next func(http.ResponseWriter, *http.Request, authPrincipal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := s.authenticate(r)
+		if !ok {
+			writeAPIError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
+			return
+		}
+		next(w, r, p)
+	}
+}
+
+func (s *Server) authPluginOnly(needPerm string, next func(http.ResponseWriter, *http.Request, *PluginGrant)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := s.authenticate(r)
+		if !ok {
+			writeAPIError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
+			return
+		}
+		if p.plugin == nil {
+			writeAPIError(w, http.StatusForbidden, "plugin_only", "endpoint requires a plugin token")
+			return
+		}
+		if needPerm != "" && !p.plugin.Permissions[needPerm] {
+			writeAPIError(w, http.StatusForbidden, "permission_denied", "missing permission: "+needPerm)
+			return
+		}
+		next(w, r, p.plugin)
 	}
 }
 
@@ -208,7 +409,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.version})
 }
 
-func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request, _ authPrincipal) {
 	if r.Method != http.MethodGet {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET required")
 		return
@@ -231,8 +432,8 @@ func (s *Server) statusPayload() StatusPayload {
 	return payload
 }
 
-func (s *Server) handleTimer(action string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTimer(action string) func(http.ResponseWriter, *http.Request, authPrincipal) {
+	return func(w http.ResponseWriter, r *http.Request, _ authPrincipal) {
 		if r.Method != http.MethodPost {
 			writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST required")
 			return
@@ -253,11 +454,19 @@ func (s *Server) handleTimer(action string) http.HandlerFunc {
 	}
 }
 
-func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request, p authPrincipal) {
 	switch r.Method {
 	case http.MethodGet:
+		if p.plugin != nil && !p.plugin.Permissions["tasks:read"] {
+			writeAPIError(w, http.StatusForbidden, "permission_denied", "missing permission: tasks:read")
+			return
+		}
 		writeJSON(w, http.StatusOK, s.host.ListTasks())
 	case http.MethodPost:
+		if p.plugin != nil && !p.plugin.Permissions["tasks:write"] {
+			writeAPIError(w, http.StatusForbidden, "permission_denied", "missing permission: tasks:write")
+			return
+		}
 		var input store.TaskInput
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid task payload")
@@ -274,25 +483,54 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) handleTaskDone(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTaskSubroute(w http.ResponseWriter, r *http.Request, _ authPrincipal) {
+	path := strings.TrimPrefix(r.URL.Path, "/v1/tasks/")
+	id, rest, hasRest := strings.Cut(path, "/")
+	id = strings.TrimSpace(id)
+	if id == "" {
+		writeAPIError(w, http.StatusNotFound, "not_found", "unknown task route")
+		return
+	}
+	if !hasRest {
+		if r.Method != http.MethodPatch {
+			writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "PATCH required")
+			return
+		}
+		var patch store.TaskPatch
+		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid task patch")
+			return
+		}
+		if err := s.host.UpdateTask(id, patch); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "task_rejected", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST required")
 		return
 	}
-	path := strings.TrimPrefix(r.URL.Path, "/v1/tasks/")
-	id, rest, ok := strings.Cut(path, "/")
-	if !ok || rest != "done" || strings.TrimSpace(id) == "" {
+	switch rest {
+	case "done":
+		if err := s.host.ToggleTaskDone(id); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "task_rejected", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	case "select":
+		if err := s.host.SelectActiveTask(id); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "task_rejected", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	default:
 		writeAPIError(w, http.StatusNotFound, "not_found", "unknown task route")
-		return
 	}
-	if err := s.host.ToggleTaskDone(id); err != nil {
-		writeAPIError(w, http.StatusBadRequest, "task_rejected", err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleToday(w http.ResponseWriter, r *http.Request, _ authPrincipal) {
 	if r.Method != http.MethodGet {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET required")
 		return
@@ -305,7 +543,183 @@ func (s *Server) handleToday(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sum)
 }
 
-func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleWeekly(w http.ResponseWriter, r *http.Request, _ authPrincipal) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET required")
+		return
+	}
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			offset = n
+		}
+	}
+	writeJSON(w, http.StatusOK, s.host.WeeklyReport(offset))
+}
+
+func (s *Server) handleMediaState(w http.ResponseWriter, r *http.Request, _ authPrincipal) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET required")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.host.MediaState())
+}
+
+func (s *Server) handleMediaAction(play bool) func(http.ResponseWriter, *http.Request, authPrincipal) {
+	return func(w http.ResponseWriter, r *http.Request, _ authPrincipal) {
+		if r.Method != http.MethodPost {
+			writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST required")
+			return
+		}
+		var err error
+		if play {
+			err = s.host.MediaPlay()
+		} else {
+			err = s.host.MediaPause()
+		}
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, "media_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, s.host.MediaState())
+	}
+}
+
+func (s *Server) handleNotify(w http.ResponseWriter, r *http.Request, p authPrincipal) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "POST required")
+		return
+	}
+	var req struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid notify payload")
+		return
+	}
+	caller := "_user"
+	if p.plugin != nil {
+		caller = p.plugin.PluginID
+	}
+	if !s.allowNotify(caller) {
+		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "notify rate limited")
+		return
+	}
+	s.host.Notify(req.Title, req.Body)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) allowNotify(caller string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	win := s.notifyRates[caller]
+	if win == nil {
+		win = &notifyWindow{}
+		s.notifyRates[caller] = win
+	}
+	now := time.Now()
+	kept := win.times[:0]
+	for _, ts := range win.times {
+		if now.Sub(ts) < 10*time.Second {
+			kept = append(kept, ts)
+		}
+	}
+	if len(kept) >= 3 {
+		win.times = kept
+		return false
+	}
+	win.times = append(kept, now)
+	return true
+}
+
+func (s *Server) handlePluginKVList(w http.ResponseWriter, r *http.Request, grant *PluginGrant) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET required")
+		return
+	}
+	ps := s.getPluginStore()
+	if ps == nil {
+		writeAPIError(w, http.StatusServiceUnavailable, "store_unavailable", "plugin store unavailable")
+		return
+	}
+	keys, err := ps.KVList(grant.PluginID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "kv_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"keys": keys})
+}
+
+func (s *Server) handlePluginKVKey(w http.ResponseWriter, r *http.Request, grant *PluginGrant) {
+	ps := s.getPluginStore()
+	if ps == nil {
+		writeAPIError(w, http.StatusServiceUnavailable, "store_unavailable", "plugin store unavailable")
+		return
+	}
+	rawKey := strings.TrimPrefix(r.URL.Path, "/v1/plugin/kv/")
+	key, err := url.PathUnescape(rawKey)
+	if err != nil || strings.TrimSpace(key) == "" {
+		writeAPIError(w, http.StatusBadRequest, "invalid_key", "key is required")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		val, err := ps.KVGet(grant.PluginID, key)
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "kv_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"value": val})
+	case http.MethodPut:
+		var req struct {
+			Value any `json:"value"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "invalid_json", "invalid kv payload")
+			return
+		}
+		if err := ps.KVSet(grant.PluginID, key, req.Value); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "kv_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	case http.MethodDelete:
+		if err := ps.KVDelete(grant.PluginID, key); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "kv_error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	default:
+		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET, PUT, or DELETE required")
+	}
+}
+
+func (s *Server) handlePluginSettings(w http.ResponseWriter, r *http.Request, grant *PluginGrant) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET required")
+		return
+	}
+	ps := s.getPluginStore()
+	if ps == nil {
+		writeAPIError(w, http.StatusServiceUnavailable, "store_unavailable", "plugin store unavailable")
+		return
+	}
+	vals, err := ps.SettingsGet(grant.PluginID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "settings_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, vals)
+}
+
+func (s *Server) getPluginStore() PluginDataStore {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pluginStore
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, p authPrincipal) {
 	if r.Method != http.MethodGet {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method_not_allowed", "GET required")
 		return
@@ -324,7 +738,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	flusher.Flush()
 
-	ch, cancel := s.bus.Subscribe("sse-" + r.RemoteAddr + "-" + time.Now().Format("150405.000"))
+	ch, cancel := s.bus.Subscribe("sse-" + r.RemoteAddr + "-" + strconv.FormatInt(time.Now().UnixNano(), 10))
 	defer cancel()
 	ping := time.NewTicker(30 * time.Second)
 	defer ping.Stop()
@@ -340,6 +754,17 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case ev, ok := <-ch:
 			if !ok {
 				return
+			}
+			// Scope plugin.settings.changed strictly to the owning plugin.
+			if ev.Type == events.PluginSettingsChanged {
+				if p.plugin == nil || ev.PluginID != p.plugin.PluginID {
+					continue
+				}
+			} else if p.plugin != nil {
+				// Sidecar plugins only receive events declared in their manifest.
+				if !p.plugin.Events[string(ev.Type)] {
+					continue
+				}
 			}
 			data, err := json.Marshal(ev)
 			if err != nil {

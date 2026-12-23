@@ -22,8 +22,9 @@ const (
 	TimerResumed    Type = "timer.resumed"
 	RoundSkipped    Type = "round.skipped"
 	TaskCompleted   Type = "task.completed"
-	SettingsChanged Type = "settings.changed"
-	LockChanged     Type = "lock.changed"
+	SettingsChanged       Type = "settings.changed"
+	LockChanged           Type = "lock.changed"
+	PluginSettingsChanged Type = "plugin.settings.changed"
 )
 
 // AllTypes lists every event the bus may publish.
@@ -49,6 +50,7 @@ type Event struct {
 	Record    *store.Record   `json:"record,omitempty"`
 	Task      *store.Task     `json:"task,omitempty"`
 	Locked    *bool           `json:"locked,omitempty"`
+	PluginID  string          `json:"pluginId,omitempty"`
 }
 
 const subscriberBuffer = 64

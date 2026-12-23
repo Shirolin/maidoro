@@ -1753,6 +1753,14 @@ class MockBackend {
     return "";
   }
 
+  async getPluginSettings(_id: string): Promise<Record<string, unknown>> {
+    return {};
+  }
+
+  async setPluginSettings(_id: string, values: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return values;
+  }
+
   async openPluginsDir(): Promise<void> {}
 
   async poke(): Promise<void> {
@@ -2408,6 +2416,16 @@ export function RestartPlugin(id: string): Promise<void> {
 
 export function ReadPluginLog(id: string, tailLines = 80): Promise<string> {
   return isMyGoRuntime() ? invoke<string>("ReadPluginLog", id, tailLines) : mockBackend.readPluginLog(id, tailLines);
+}
+
+export function GetPluginSettings(id: string): Promise<Record<string, unknown>> {
+  return isMyGoRuntime() ? invoke<Record<string, unknown>>("GetPluginSettings", id) : mockBackend.getPluginSettings(id);
+}
+
+export function SetPluginSettings(id: string, values: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return isMyGoRuntime()
+    ? invoke<Record<string, unknown>>("SetPluginSettings", id, values)
+    : mockBackend.setPluginSettings(id, values);
 }
 
 export function OpenPluginsDir(): Promise<void> {

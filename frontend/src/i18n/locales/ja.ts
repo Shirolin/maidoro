@@ -511,6 +511,8 @@ export const ja: Messages = {
   "settings.plugin.restart": "再起動",
   "settings.plugin.log": "ログ",
   "settings.plugin.permissions": "権限",
+  "settings.plugin.configure": "設定",
+  "settings.plugin.save": "保存",
   "settings.backup.title": "起動とデータバックアップ",
   "settings.backup.hint": "設定・ウィンドウ状態・全集中記録を含みます",
   "settings.backup.openAtLoginName": "ログイン時に自動起動",

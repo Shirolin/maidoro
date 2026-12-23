@@ -510,6 +510,8 @@ export const zhCN: Messages = {
   "settings.plugin.restart": "重启",
   "settings.plugin.log": "日志",
   "settings.plugin.permissions": "权限",
+  "settings.plugin.configure": "配置",
+  "settings.plugin.save": "保存",
   "settings.backup.title": "启动与数据备份",
   "settings.backup.hint": "包含设置、窗口状态与全部记录",
   "settings.backup.openAtLoginName": "开机自启",

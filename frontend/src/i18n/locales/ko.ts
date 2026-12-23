@@ -511,6 +511,8 @@ export const ko: Messages = {
   "settings.plugin.restart": "다시 시작",
   "settings.plugin.log": "로그",
   "settings.plugin.permissions": "권한",
+  "settings.plugin.configure": "설정",
+  "settings.plugin.save": "저장",
   "settings.backup.title": "시작 및 데이터 백업",
   "settings.backup.hint": "설정, 창 상태 및 모든 기록 포함",
   "settings.backup.openAtLoginName": "로그인 시 자동 실행",

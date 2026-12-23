@@ -3,6 +3,8 @@
 package media
 
 import (
+	"runtime"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -22,6 +24,11 @@ var (
 		release:        syscall.NewCallback(eventHandlerRelease),
 		invoke:         syscall.NewCallback(eventHandlerInvoke),
 	}
+
+	// activeHandlers pins and retains every live COM callback handler until its
+	// COM reference count (Go owner ref + WinRT refs) drops to zero.
+	activeHandlersMu sync.Mutex
+	activeHandlers   = make(map[*eventHandler]*runtime.Pinner)
 )
 
 type eventHandlerVtbl struct {
@@ -32,16 +39,34 @@ type eventHandlerVtbl struct {
 }
 
 type eventHandler struct {
-	vtbl *eventHandlerVtbl
-	refs atomic.Int32
-	iid  guid
+	vtbl   *eventHandlerVtbl
+	refs   atomic.Int32
+	iid    guid
 	notify chan struct{}
 }
 
 func newEventHandler(iid guid, notify chan struct{}) *eventHandler {
 	h := &eventHandler{vtbl: &handlerVtbl, iid: iid, notify: notify}
 	h.refs.Store(1)
+	p := new(runtime.Pinner)
+	p.Pin(h)
+	activeHandlersMu.Lock()
+	activeHandlers[h] = p
+	activeHandlersMu.Unlock()
 	return h
+}
+
+func (h *eventHandler) release() {
+	if h == nil {
+		return
+	}
+	_ = eventHandlerRelease(h.ptr())
+}
+
+func activeHandlerCount() int {
+	activeHandlersMu.Lock()
+	defer activeHandlersMu.Unlock()
+	return len(activeHandlers)
 }
 
 func guidEqual(a, b guid) bool {
@@ -71,6 +96,14 @@ func eventHandlerAddRef(this uintptr) uintptr {
 func eventHandlerRelease(this uintptr) uintptr {
 	h := (*eventHandler)(unsafe.Pointer(this))
 	n := h.refs.Add(-1)
+	if n == 0 {
+		activeHandlersMu.Lock()
+		if p, ok := activeHandlers[h]; ok {
+			delete(activeHandlers, h)
+			p.Unpin()
+		}
+		activeHandlersMu.Unlock()
+	}
 	return uintptr(n)
 }
 

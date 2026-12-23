@@ -2,10 +2,14 @@
 
 package media
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 func TestSMTCQueryDoesNotPanic(t *testing.T) {
-	b := newPlatformBackend()
+	b := newPlatformBackend().(*winBackend)
+	defer b.Close()
 	st, err := b.Query()
 	if err != nil {
 		t.Fatalf("SMTC Query: %v", err)
@@ -17,7 +21,8 @@ func TestSMTCQueryDoesNotPanic(t *testing.T) {
 }
 
 func TestSMTCCachedQueryStable(t *testing.T) {
-	b := newPlatformBackend()
+	b := newPlatformBackend().(*winBackend)
+	defer b.Close()
 	first, err := b.Query()
 	if err != nil {
 		t.Fatalf("first query: %v", err)
@@ -32,11 +37,19 @@ func TestSMTCCachedQueryStable(t *testing.T) {
 }
 
 func TestSMTCEventSubscribeSucceeds(t *testing.T) {
-	rt := &smtcRuntime{events: make(chan struct{}, 1)}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := roInitialize(); err != nil {
+		t.Fatalf("roInitialize: %v", err)
+	}
+	before := activeHandlerCount()
+	rt := &smtcRuntime{
+		sessionEvents:  make(chan struct{}, 1),
+		playbackEvents: make(chan struct{}, 1),
+	}
 	if err := rt.ensureManager(); err != nil {
 		t.Fatalf("ensureManager: %v", err)
 	}
-	defer rt.close()
 	if rt.manager == 0 {
 		t.Fatal("expected cached manager")
 	}
@@ -47,4 +60,8 @@ func TestSMTCEventSubscribeSucceeds(t *testing.T) {
 		t.Fatal("playback event not subscribed on watched session")
 	}
 	t.Logf("subscribed current=%d sessions=%d playback=%d watched=%v", rt.currentToken, rt.sessionsToken, rt.playbackToken, rt.watchedSession != 0)
+	rt.close()
+	if got := activeHandlerCount(); got != before {
+		t.Fatalf("COM event handlers leaked after close: got=%d want=%d", got, before)
+	}
 }

@@ -17,19 +17,6 @@ import (
 )
 
 
-// LooksLikeCommand reports whether args should run as a CLI client instead of the GUI.
-func LooksLikeCommand(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	switch args[0] {
-	case "status", "start", "pause", "toggle", "skip", "reset", "task", "help", "-h", "--help":
-		return true
-	default:
-		return false
-	}
-}
-
 // Run executes a CLI command against the local API and returns a process exit code.
 func Run(args []string) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
@@ -77,11 +64,11 @@ func usage() string {
 	return `Maidoro CLI
 
 Usage:
-  maidoro status [--json]
-  maidoro start|pause|toggle|skip|reset
-  maidoro task list [--json]
-  maidoro task add <title> [--est N] [--tag TAG]
-  maidoro task done <id>
+  maidoro-cli status [--json]
+  maidoro-cli start|pause|toggle|skip|reset
+  maidoro-cli task list [--json]
+  maidoro-cli task add <title> [--est N] [--tag TAG]
+  maidoro-cli task done <id>
 `
 }
 

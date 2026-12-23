@@ -35,20 +35,26 @@ func (c *Controller) handleUnlockScreen() {
 
 func (c *Controller) handleSuspend() {
 	c.mu.Lock()
-	enabled := c.settings.AutoPause.PauseOnLock || c.settings.AutoPause.PauseOnIdle
+	cfg := c.settings.AutoPause
 	c.mu.Unlock()
-	if !enabled {
+	if !cfg.PauseOnLock && !cfg.PauseOnIdle {
 		return
+	}
+	if cfg.PauseOnIdle {
+		c.maybePauseForIdle()
 	}
 	c.pauseRunningTimer()
 }
 
 func (c *Controller) pauseForLock() {
 	c.mu.Lock()
-	enabled := c.settings.AutoPause.PauseOnLock
+	cfg := c.settings.AutoPause
 	c.mu.Unlock()
-	if !enabled {
+	if !cfg.PauseOnLock {
 		return
+	}
+	if cfg.PauseOnIdle {
+		c.maybePauseForIdle()
 	}
 	c.pauseRunningTimer()
 }

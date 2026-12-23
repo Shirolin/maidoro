@@ -15,7 +15,7 @@ import (
 	"maidoro/internal/store"
 )
 
-const appVersion = "0.1.0"
+const appVersion = "0.8.0"
 
 func (c *Controller) startIntegrations() {
 	c.webhook = automation.NewDispatcher(automation.DispatcherOptions{Version: appVersion})
@@ -27,12 +27,12 @@ func (c *Controller) startIntegrations() {
 	c.mu.Unlock()
 	c.media.SetSettings(mediaCfg)
 	c.webhook.SetTargets(auto.Webhooks)
+	c.applyLocalAPI(auto.LocalAPI)
 	c.startPlugins()
 	if c.ctx != nil {
 		c.webhook.Start(c.ctx, c.bus)
 		c.startMediaLoop()
 	}
-	c.applyLocalAPI(auto.LocalAPI)
 }
 
 func (c *Controller) startPlugins() {
@@ -49,11 +49,14 @@ func (c *Controller) startPlugins() {
 	c.plugins = plugin.NewManager(plugin.Options{
 		DataDir:    c.store.Dir(),
 		ScanDirs:   []string{exePlugins, userPlugins},
-		Host:       c,
+		API:        c.localAPI,
 		Bus:        c.bus,
 		Locale:     locale,
 		AppVersion: appVersion,
 	})
+	if c.localAPI != nil {
+		c.localAPI.SetPluginStore(c.plugins)
+	}
 	c.plugins.SetEnabledIDs(enabled)
 	c.plugins.Start()
 }
@@ -77,6 +80,9 @@ func (c *Controller) startMediaLoop() {
 				}
 				c.media.Handle(ev)
 			case <-ticker.C:
+				if !c.media.Enabled() {
+					continue
+				}
 				if st, err := c.media.Query(); err == nil {
 					c.media.NotePlayback(st)
 				}
@@ -89,11 +95,26 @@ func (c *Controller) stopIntegrations() {
 	if c.plugins != nil {
 		c.plugins.Stop()
 	}
+	if c.media != nil {
+		c.media.Close()
+	}
 	if c.localAPI != nil {
 		c.localAPI.Stop()
 	}
 	if c.webhook != nil {
 		c.webhook.Stop()
+	}
+}
+
+func (c *Controller) applyMediaSettings(cfg store.MediaSyncSettings) {
+	if c.media != nil {
+		c.media.SetSettings(cfg)
+	}
+}
+
+func (c *Controller) syncPluginsEnabled(ids []string) {
+	if c.plugins != nil {
+		c.plugins.SyncEnabledIDs(ids)
 	}
 }
 
@@ -109,7 +130,7 @@ func (c *Controller) applyLocalAPI(cfg store.LocalAPISettings) {
 		return
 	}
 	if !cfg.Enabled {
-		c.localAPI.Stop()
+		c.localAPI.DisableUserAPI()
 		return
 	}
 	token, err := automation.EnsureToken(c.store.Dir())
@@ -117,8 +138,13 @@ func (c *Controller) applyLocalAPI(cfg store.LocalAPISettings) {
 		log.Printf("maidoro: local api token: %v", err)
 		return
 	}
+	prevPort := c.localAPI.Port()
 	if err := c.localAPI.Start(cfg.Port, token); err != nil {
 		log.Printf("maidoro: local api listen 127.0.0.1:%d: %v", cfg.Port, err)
+		return
+	}
+	if prevPort != 0 && prevPort != c.localAPI.Port() && c.plugins != nil {
+		c.plugins.RestartAllRunning()
 	}
 }
 
@@ -217,6 +243,22 @@ func (a *AppRPC) RestartPlugin(id string) error {
 		return nil
 	}
 	return a.c.plugins.Restart(id)
+}
+
+// GetPluginSettings returns merged schema defaults and saved settings for one plugin.
+func (a *AppRPC) GetPluginSettings(id string) (map[string]any, error) {
+	if a.c.plugins == nil {
+		return map[string]any{}, nil
+	}
+	return a.c.plugins.GetSettings(id)
+}
+
+// SetPluginSettings persists settings for one plugin and notifies it via the event bus.
+func (a *AppRPC) SetPluginSettings(id string, values map[string]any) (map[string]any, error) {
+	if a.c.plugins == nil {
+		return map[string]any{}, nil
+	}
+	return a.c.plugins.SetSettings(id, values)
 }
 
 // ReadPluginLog returns the tail of a plugin stderr log.

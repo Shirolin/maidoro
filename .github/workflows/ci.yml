@@ -40,8 +40,9 @@ jobs:
       - name: Run Go tests
         run: go test -v -count=1 ./...
 
-      - name: Build single binary
+      - name: Build binaries
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           go build -trimpath -ldflags "-s -w -H windowsgui" -o dist/maidoro.exe .
-          Get-Item dist/maidoro.exe | Select-Object Name, Length
+          go build -trimpath -ldflags "-s -w" -o dist/maidoro-cli.exe ./cmd/maidoro-cli
+          Get-Item dist/maidoro.exe, dist/maidoro-cli.exe | Select-Object Name, Length

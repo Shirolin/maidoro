@@ -973,8 +973,8 @@ func (c *Controller) runFocusGuardLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			c.maybePauseForLock()
 			c.maybePauseForIdle()
+			c.maybePauseForLock()
 			c.sampleWindowAwareness(now)
 		}
 	}
@@ -2675,6 +2675,9 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	a.c.guardEval.ClearSnooze()
 	a.c.reevaluateAutoHide()
 	a.c.applyBreakGuideSettings(prevCfg.BreakGuide, cfg.BreakGuide)
+	a.c.applyAutomationSettings(cfg.Automation)
+	a.c.applyMediaSettings(cfg.MediaSync)
+	a.c.syncPluginsEnabled(cfg.Plugins.EnabledIDs)
 	if cfg.HotkeyToggle != prevCfg.HotkeyToggle ||
 		cfg.HotkeyVisibility != prevCfg.HotkeyVisibility ||
 		cfg.HotkeyClickThrough != prevCfg.HotkeyClickThrough ||

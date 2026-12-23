@@ -5,6 +5,7 @@ package media
 import (
 	"fmt"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -13,9 +14,14 @@ import (
 )
 
 type winBackend struct {
-	jobs   chan smtcJob
-	events chan struct{}
+	mu      sync.Mutex
+	jobs    chan smtcJob
+	quit    chan struct{}
+	running bool
+	done    chan struct{}
 }
+
+var errBackendClosed = fmt.Errorf("media backend closed")
 
 type smtcJob struct {
 	play  bool
@@ -37,31 +43,77 @@ type smtcRuntime struct {
 	currentHandler  *eventHandler
 	sessionsHandler *eventHandler
 	playbackHandler *eventHandler
-	events          chan struct{}
+	sessionEvents   chan struct{}
+	playbackEvents  chan struct{}
 }
 
 func newPlatformBackend() Backend {
-	b := &winBackend{jobs: make(chan smtcJob), events: make(chan struct{}, 1)}
-	go b.loop()
-	return b
+	// Start lazily on first Query/Play/Pause so disabled media sync does not
+	// initialize WinRT COM or subscribe OS session callbacks.
+	return &winBackend{}
 }
 
-func (b *winBackend) loop() {
+func (b *winBackend) ensureStarted() (chan smtcJob, chan struct{}) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.running {
+		jobs := make(chan smtcJob)
+		quit := make(chan struct{})
+		sessionEvents := make(chan struct{}, 1)
+		playbackEvents := make(chan struct{}, 1)
+		done := make(chan struct{})
+		b.jobs = jobs
+		b.quit = quit
+		b.done = done
+		b.running = true
+		go b.loop(jobs, quit, sessionEvents, playbackEvents, done)
+	}
+	return b.jobs, b.quit
+}
+
+func (b *winBackend) Close() {
+	b.mu.Lock()
+	if !b.running {
+		b.mu.Unlock()
+		return
+	}
+	quit := b.quit
+	done := b.done
+	b.running = false
+	b.jobs = nil
+	b.quit = nil
+	b.done = nil
+	b.mu.Unlock()
+
+	close(quit)
+	<-done
+}
+
+func (b *winBackend) isRunning() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.running
+}
+
+func (b *winBackend) loop(jobs chan smtcJob, quit chan struct{}, sessionEvents, playbackEvents chan struct{}, done chan struct{}) {
+	defer close(done)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	_ = roInitialize()
-	rt := &smtcRuntime{events: b.events}
+	rt := &smtcRuntime{sessionEvents: sessionEvents, playbackEvents: playbackEvents}
 	_ = rt.ensureManager()
 	defer rt.close()
 
 	for {
 		select {
-		case <-b.events:
+		case <-quit:
+			return
+		case <-sessionEvents:
 			rt.rebindPlaybackWatch()
-		case job, ok := <-b.jobs:
-			if !ok {
-				return
-			}
+		case <-playbackEvents:
+			// Playback state changed on the currently watched session; keep the
+			// existing subscription intact without churning COM handlers.
+		case job := <-jobs:
 			var res smtcResult
 			switch {
 			case job.play:
@@ -76,23 +128,32 @@ func (b *winBackend) loop() {
 	}
 }
 
+func (b *winBackend) sendJob(job smtcJob) smtcResult {
+	jobs, quit := b.ensureStarted()
+	select {
+	case jobs <- job:
+	case <-quit:
+		return smtcResult{state: State{Status: StatusUnknown}, err: errBackendClosed}
+	}
+	select {
+	case res := <-job.done:
+		return res
+	case <-quit:
+		return smtcResult{state: State{Status: StatusUnknown}, err: errBackendClosed}
+	}
+}
+
 func (b *winBackend) Query() (State, error) {
-	done := make(chan smtcResult, 1)
-	b.jobs <- smtcJob{done: done}
-	res := <-done
+	res := b.sendJob(smtcJob{done: make(chan smtcResult, 1)})
 	return res.state, res.err
 }
 
 func (b *winBackend) Play() error {
-	done := make(chan smtcResult, 1)
-	b.jobs <- smtcJob{play: true, done: done}
-	return (<-done).err
+	return b.sendJob(smtcJob{play: true, done: make(chan smtcResult, 1)}).err
 }
 
 func (b *winBackend) Pause() error {
-	done := make(chan smtcResult, 1)
-	b.jobs <- smtcJob{pause: true, done: done}
-	return (<-done).err
+	return b.sendJob(smtcJob{pause: true, done: make(chan smtcResult, 1)}).err
 }
 
 func (rt *smtcRuntime) ensureManager() error {
@@ -104,10 +165,20 @@ func (rt *smtcRuntime) ensureManager() error {
 		return err
 	}
 	rt.manager = manager
-	rt.currentHandler = newEventHandler(iidCurrentSessionChanged, rt.events)
-	rt.sessionsHandler = newEventHandler(iidSessionsChanged, rt.events)
-	rt.currentToken, _ = subscribeManagerEvent(manager, 8, rt.currentHandler.ptr())
-	rt.sessionsToken, _ = subscribeManagerEvent(manager, 10, rt.sessionsHandler.ptr())
+	rt.currentHandler = newEventHandler(iidCurrentSessionChanged, rt.sessionEvents)
+	rt.sessionsHandler = newEventHandler(iidSessionsChanged, rt.sessionEvents)
+	if tok, err := subscribeManagerEvent(manager, 8, rt.currentHandler.ptr()); err == nil {
+		rt.currentToken = tok
+	} else {
+		rt.currentHandler.release()
+		rt.currentHandler = nil
+	}
+	if tok, err := subscribeManagerEvent(manager, 10, rt.sessionsHandler.ptr()); err == nil {
+		rt.sessionsToken = tok
+	} else {
+		rt.sessionsHandler.release()
+		rt.sessionsHandler = nil
+	}
 	rt.rebindPlaybackWatch()
 	return nil
 }
@@ -117,12 +188,22 @@ func (rt *smtcRuntime) close() {
 	if rt.manager != 0 {
 		if rt.currentToken != 0 {
 			_ = unsubscribeManagerEvent(rt.manager, 9, rt.currentToken)
+			rt.currentToken = 0
 		}
 		if rt.sessionsToken != 0 {
 			_ = unsubscribeManagerEvent(rt.manager, 11, rt.sessionsToken)
+			rt.sessionsToken = 0
 		}
 		release(rt.manager)
 		rt.manager = 0
+	}
+	if rt.currentHandler != nil {
+		rt.currentHandler.release()
+		rt.currentHandler = nil
+	}
+	if rt.sessionsHandler != nil {
+		rt.sessionsHandler.release()
+		rt.sessionsHandler = nil
 	}
 }
 
@@ -208,16 +289,19 @@ func (rt *smtcRuntime) rebindPlaybackWatch() {
 		rt.unwatchPlayback()
 		return
 	}
-	if rt.watchedSession != 0 && rt.playbackHandler != nil {
-		// Always rebind: session identity can change even if a pointer looks similar.
-	}
-	rt.unwatchPlayback()
-	rt.playbackHandler = newEventHandler(iidPlaybackInfoChanged, rt.events)
-	token, err := subscribeSessionEvent(session, 27, rt.playbackHandler.ptr())
-	if err != nil {
+	if rt.watchedSession == session && rt.playbackHandler != nil {
 		release(session)
 		return
 	}
+	rt.unwatchPlayback()
+	h := newEventHandler(iidPlaybackInfoChanged, rt.playbackEvents)
+	token, err := subscribeSessionEvent(session, 27, h.ptr())
+	if err != nil {
+		h.release()
+		release(session)
+		return
+	}
+	rt.playbackHandler = h
 	rt.watchedSession = session
 	rt.playbackToken = token
 }
@@ -230,6 +314,10 @@ func (rt *smtcRuntime) unwatchPlayback() {
 		release(rt.watchedSession)
 		rt.watchedSession = 0
 		rt.playbackToken = 0
+	}
+	if rt.playbackHandler != nil {
+		rt.playbackHandler.release()
+		rt.playbackHandler = nil
 	}
 }
 
@@ -290,7 +378,7 @@ var (
 
 func roInitialize() error {
 	hr, _, _ := procRoInitialize.Call(1) // RO_INIT_MULTITHREADED
-	if hr != 0 && hr != 0x80010106 {     // RPC_E_CHANGED_MODE
+	if hr != 0 && hr != 1 && hr != 0x80010106 { // S_OK, S_FALSE, RPC_E_CHANGED_MODE
 		return fmt.Errorf("RoInitialize: 0x%x", hr)
 	}
 	return nil

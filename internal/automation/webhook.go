@@ -207,6 +207,9 @@ func (d *Dispatcher) Test(ctx context.Context, id string) DeliveryResult {
 }
 
 func (d *Dispatcher) deliverAll(ctx context.Context, ev events.Event) {
+	if ev.Type == events.PluginSettingsChanged {
+		return
+	}
 	d.mu.Lock()
 	targets := append([]store.WebhookTarget(nil), d.targets...)
 	d.mu.Unlock()

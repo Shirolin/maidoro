@@ -523,6 +523,8 @@ export const en: Messages = {
   "settings.plugin.restart": "Restart",
   "settings.plugin.log": "Log",
   "settings.plugin.permissions": "Permissions",
+  "settings.plugin.configure": "Configure",
+  "settings.plugin.save": "Save",
   "settings.backup.title": "Startup & Data Backup",
   "settings.backup.hint": "Includes settings, window state & all records",
   "settings.backup.openAtLoginName": "Launch at Login",

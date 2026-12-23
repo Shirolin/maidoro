@@ -8,15 +8,9 @@ import (
 
 	"github.com/egoist/mygo"
 	"maidoro/internal/app"
-	"maidoro/internal/cli"
 )
 
 func main() {
-	if cli.LooksLikeCommand(os.Args[1:]) {
-		cli.AttachParentConsole()
-		os.Exit(cli.Run(os.Args[1:]))
-	}
-
 	mygo.App.SetName("Maidoro")
 
 	if !mygo.App.RequestSingleInstanceLock() {

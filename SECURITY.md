@@ -27,6 +27,8 @@
 - **`.zip` 主题包导入保护**（`internal/theme/import.go`）：强制校验压缩包内路径以防 Zip Slip 目录穿越，并设总解压体积上限 **`256 MiB`**（`maxImportTotalBytes`）。
 - **JSON 备份恢复保护**（`internal/store/store.go`）：限制单文件大小不超过 **`32 MiB`**（`maxBackupBytes`），并校验 `format` 与 `version` 字段及数据合法性。
 - **本地主题 HTTP/协议服务**（`internal/theme`）：`/theme/` 处理器对请求路径段进行清理与边界校验，防止越权读取主题目录外文件。
+- **本地控制 API 与 Webhook（默认关闭）**（`internal/automation`）：本地 API 强制绑定 `127.0.0.1`，校验 `Host` 头防 DNS Rebinding，除 `/v1/health` 外均要求 `Authorization: Bearer <token>`（`api_token` 文件不进入 JSON 备份）。Webhook 导出备份时自动清空 `Secret`。
+- **Sidecar 插件信任边界（默认关闭）**（`internal/plugin`）：新发现插件默认禁用，需用户手动启用。插件通过宿主按实例签发的内存态作用域 Token 访问统一本地 HTTP + SSE API；插件以**当前操作系统用户权限**作为独立子进程运行，清单中的 `permissions` 仅约束其可调用的 Maidoro API 范围，**并非操作系统级沙箱**；请仅安装并启用来自可信来源的插件。插件私有 KV 与配置（含 `secret` 字段）存于 `plugin_data/`，不进入 JSON 备份。
 
 因此，我们尤其欢迎以下类别的报告：
 

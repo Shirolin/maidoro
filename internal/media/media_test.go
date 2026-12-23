@@ -9,10 +9,13 @@ import (
 )
 
 type fakeBackend struct {
-	state State
-	plays int
-	pause int
+	state  State
+	plays  int
+	pause  int
+	closes int
 }
+
+func (f *fakeBackend) Close() { f.closes++ }
 
 func (f *fakeBackend) Query() (State, error) {
 	st := f.state
@@ -117,4 +120,36 @@ func TestMediaSyncDoesNotResumeDifferentApp(t *testing.T) {
 
 func timerSnapshotFocus() timer.Snapshot {
 	return timer.Snapshot{State: timer.StateFocus, Phase: timer.PhaseFocus}
+}
+
+func TestMediaSyncRespectsResumeAfterBreakOff(t *testing.T) {
+	fb := &fakeBackend{state: State{Available: true, Status: StatusPlaying, AppID: "Spotify.exe"}}
+	c := NewCoordinator(fb)
+	cfg := store.DefaultMediaSyncSettings()
+	cfg.Enabled = true
+	cfg.ResumeAfterBreak = false
+	c.SetSettings(cfg)
+
+	c.Handle(events.Event{Type: events.FocusStarted})
+	c.Handle(events.Event{Type: events.BreakStarted})
+	if fb.pause != 1 || !c.PausedByMaidoro() {
+		t.Fatalf("break should pause playing media, pause=%d ours=%v", fb.pause, c.PausedByMaidoro())
+	}
+	c.Handle(events.Event{Type: events.FocusStarted})
+	if fb.plays != 0 {
+		t.Fatalf("ResumeAfterBreak=false must not resume after break, plays=%d", fb.plays)
+	}
+}
+
+func TestMediaSyncDisablingClosesBackend(t *testing.T) {
+	fb := &fakeBackend{state: State{Available: true, Status: StatusPlaying}}
+	c := NewCoordinator(fb)
+	cfg := store.DefaultMediaSyncSettings()
+	cfg.Enabled = true
+	c.SetSettings(cfg)
+	cfg.Enabled = false
+	c.SetSettings(cfg)
+	if fb.closes != 1 {
+		t.Fatalf("disabling media sync should close backend, closes=%d", fb.closes)
+	}
 }

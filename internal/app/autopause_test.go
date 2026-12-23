@@ -179,3 +179,49 @@ func (s stubForeground) ForegroundSnapshot() (guard.ForegroundSnapshot, error) {
 	return s.snap, nil
 }
 func (s stubForeground) ListVisible() ([]guard.WindowInfo, error) { return nil, nil }
+
+type fakeClock struct {
+	now time.Time
+}
+
+func (f *fakeClock) Now() time.Time { return f.now }
+
+func TestLockAndSuspendRewindWhenAlreadyIdle(t *testing.T) {
+	for _, trigger := range []string{"lock", "suspend"} {
+		t.Run(trigger, func(t *testing.T) {
+			clk := &fakeClock{now: time.Date(2026, 12, 23, 10, 0, 0, 0, time.Local)}
+			cfg := store.DefaultSettings()
+			cfg.AutoPause.PauseOnLock = true
+			cfg.AutoPause.PauseOnIdle = true
+			cfg.AutoPause.IdlePauseMinutes = 5
+			st, err := store.New(t.TempDir())
+			if err != nil {
+				t.Fatalf("store.New: %v", err)
+			}
+			_ = st.SaveSettings(cfg)
+			loaded, _ := st.LoadSettings()
+			c := &Controller{
+				store:      st,
+				engine:     timer.New(timer.Options{Settings: loaded, Clock: clk}),
+				settings:   loaded,
+				idleTimeFn: func() time.Duration { return 5 * time.Minute },
+			}
+			c.engine.Start()
+			// Advance 6 minutes (1 min active + 5 min idle).
+			clk.now = clk.now.Add(6 * time.Minute)
+			if trigger == "lock" {
+				c.handleLockScreen()
+			} else {
+				c.handleSuspend()
+			}
+			snap := c.engine.Snapshot()
+			if snap.State != timer.StatePaused {
+				t.Fatalf("%s should pause timer, got %s", trigger, snap.State)
+			}
+			wantRem := 24 * 60 // 25m - 1m active (5m idle rewound)
+			if snap.RemainingSeconds != wantRem {
+				t.Fatalf("%s with idle past threshold should rewind idle time: got remaining=%d, want=%d", trigger, snap.RemainingSeconds, wantRem)
+			}
+		})
+	}
+}

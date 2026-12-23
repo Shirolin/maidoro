@@ -527,6 +527,8 @@ export interface Messages {
   "settings.plugin.restart": string;
   "settings.plugin.log": string;
   "settings.plugin.permissions": string;
+  "settings.plugin.configure": string;
+  "settings.plugin.save": string;
   "settings.backup.title": string;
   "settings.backup.hint": string;
   "settings.backup.openAtLoginName": string;

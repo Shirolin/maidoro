@@ -170,6 +170,15 @@ export interface MediaState {
   status: "unknown" | "playing" | "paused" | "stopped";
 }
 
+export interface PluginSettingField {
+  key: string;
+  label: string;
+  type: "string" | "secret" | "boolean" | "number";
+  description?: string;
+  placeholder?: string;
+  default?: string | number | boolean;
+}
+
 export interface PluginManifest {
   schemaVersion: number;
   id: string;
@@ -180,6 +189,7 @@ export interface PluginManifest {
   args?: string[];
   events?: string[];
   permissions?: string[];
+  settingsSchema?: PluginSettingField[];
 }
 
 export interface PluginInfo {

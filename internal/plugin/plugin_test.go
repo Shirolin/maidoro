@@ -1,62 +1,72 @@
 package plugin
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"maidoro/internal/automation"
 	"maidoro/internal/events"
 	"maidoro/internal/media"
 	"maidoro/internal/store"
 	"maidoro/internal/timer"
 )
 
-func TestValidateManifestRejectsTraversal(t *testing.T) {
-	err := ValidateManifest(Manifest{
+func TestValidateManifestRejectsTraversalAndBadSchema(t *testing.T) {
+	if err := ValidateManifest(Manifest{
 		SchemaVersion: 1,
 		ID:            "bad-plugin",
 		Name:          "Bad",
 		Version:       "0.1.0",
 		Command:       "../evil.exe",
-	})
-	if err == nil {
+	}); err == nil {
 		t.Fatal("expected path traversal to be rejected")
 	}
-}
 
-func TestDispatcherPermissionDenied(t *testing.T) {
-	d := NewDispatcher(&stubHost{}, NewKVStore(t.TempDir()))
-	_, rpcErr := d.Handle(Manifest{ID: "x", Permissions: []string{"kv"}}, "timer.start", nil)
-	if rpcErr == nil || rpcErr.Code != codePermissionDenied {
-		t.Fatalf("expected permission_denied, got %+v", rpcErr)
+	if err := ValidateManifest(Manifest{
+		SchemaVersion: 1,
+		ID:            "bad-schema",
+		Name:          "Bad",
+		Version:       "0.1.0",
+		Command:       "helper.exe",
+		SettingsSchema: []SettingField{
+			{Key: "token", Label: "Token", Type: "invalid-type"},
+		},
+	}); err == nil {
+		t.Fatal("expected invalid settingsSchema type to be rejected")
 	}
 }
 
-func TestSidecarHandshakeAndPermission(t *testing.T) {
+func TestSidecarUnifiedHTTPAPIAndSettings(t *testing.T) {
 	dir := t.TempDir()
 	pluginDir := filepath.Join(dir, "plugins", "echo-plugin")
 	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	helperName := "helper.exe"
 	src, err := os.ReadFile(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pluginDir, helperName), src, 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(pluginDir, "helper.exe"), src, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := Manifest{
 		SchemaVersion: 1,
 		ID:            "echo-plugin",
 		Name:          "Echo",
-		Version:       "0.1.0",
-		Command:       helperName,
+		Version:       "0.2.0",
+		Command:       "helper.exe",
 		Args:          []string{"-test.run=TestPluginHelperProcess"},
 		Events:        []string{"focus.started"},
-		Permissions:   []string{"timer:read", "kv"},
+		Permissions:   []string{"kv", "notify"},
+		SettingsSchema: []SettingField{
+			{Key: "greeting", Label: "Greeting", Type: "string", Default: "hello-default"},
+		},
 	}
 	raw, _ := json.Marshal(manifest)
 	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), raw, 0o644); err != nil {
@@ -65,50 +75,186 @@ func TestSidecarHandshakeAndPermission(t *testing.T) {
 
 	bus := events.NewBus()
 	defer bus.Close()
+	host := &stubHost{}
+	apiSrv := automation.NewServer(host, bus, "test")
+	defer apiSrv.Stop()
+
 	mgr := NewManager(Options{
-		DataDir:  dir,
-		ScanDirs: []string{filepath.Join(dir, "plugins")},
-		Host:     &stubHost{},
-		Bus:      bus,
-		Locale:   "zh-CN",
+		DataDir:    dir,
+		ScanDirs:   []string{filepath.Join(dir, "plugins")},
+		API:        apiSrv,
+		Bus:        bus,
+		Locale:     "zh-CN",
+		AppVersion: "0.8.0",
 	})
+	apiSrv.SetPluginStore(mgr)
+
+	// Verify schema defaults and saving settings before launch.
+	saved, err := mgr.SetSettings("echo-plugin", map[string]any{"greeting": "hello-custom", "unknown": "dropped"})
+	if err != nil {
+		t.Fatalf("SetSettings: %v", err)
+	}
+	if saved["greeting"] != "hello-custom" || saved["unknown"] != nil {
+		t.Fatalf("unexpected saved settings: %+v", saved)
+	}
+
 	if err := mgr.Enable("echo-plugin", true); err != nil {
 		t.Fatalf("Enable: %v", err)
 	}
 	defer mgr.Stop()
 
+	// Helper process reads /v1/plugin/settings and writes it into /v1/plugin/kv/seen_greeting,
+	// and also checks that /v1/timer/start is denied with 403.
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		infos := mgr.List()
-		if len(infos) == 1 && infos[0].Status == StatusRunning {
+		val, _ := mgr.KVGet("echo-plugin", "seen_greeting")
+		denied, _ := mgr.KVGet("echo-plugin", "timer_denied")
+		if val == "hello-custom" && denied == true {
 			return
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(40 * time.Millisecond)
 	}
-	t.Fatalf("plugin did not become running: %+v log=%s", mgr.List(), mustLog(mgr, "echo-plugin"))
+	t.Fatalf("plugin did not complete unified HTTP verification; log=%s", mustLog(mgr, "echo-plugin"))
 }
 
 func TestPluginHelperProcess(t *testing.T) {
-	if os.Getenv("MAIDORO_PLUGIN_ID") != "echo-plugin" {
-		return
-	}
-	conn := NewConn(os.Stdin, os.Stdout)
-	for {
-		msg, err := conn.ReadMessage()
+	switch os.Getenv("MAIDORO_PLUGIN_ID") {
+	case "echo-plugin":
+		apiURL := os.Getenv("MAIDORO_API_URL")
+		token := os.Getenv("MAIDORO_API_TOKEN")
+		client := &http.Client{Timeout: 3 * time.Second}
+
+		// 1. Read own settings.
+		req, _ := http.NewRequest(http.MethodGet, apiURL+"/v1/plugin/settings", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := client.Do(req)
 		if err != nil {
-			os.Exit(0)
+			os.Exit(1)
 		}
-		if msg.Method == "host.hello" {
-			_ = conn.Notify("plugin.ready", map[string]any{"capabilities": []string{}})
-			continue
+		var settings map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&settings)
+		resp.Body.Close()
+
+		// 2. Verify missing timer:control scope is rejected with 403.
+		req, _ = http.NewRequest(http.MethodPost, apiURL+"/v1/timer/start", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err = client.Do(req)
+		denied := err == nil && resp.StatusCode == http.StatusForbidden
+		if resp != nil {
+			resp.Body.Close()
 		}
-		if msg.Method == "host.shutdown" {
-			os.Exit(0)
+
+		// 3. Persist results to own KV.
+		putKV := func(k string, v any) {
+			b, _ := json.Marshal(map[string]any{"value": v})
+			r, _ := http.NewRequest(http.MethodPut, apiURL+"/v1/plugin/kv/"+k, bytes.NewReader(b))
+			r.Header.Set("Authorization", "Bearer "+token)
+			r.Header.Set("Content-Type", "application/json")
+			if out, err := client.Do(r); err == nil {
+				out.Body.Close()
+			}
 		}
-		if msg.ID != nil && msg.Method != "" {
-			_ = conn.WriteMessage(Message{ID: msg.ID, Result: json.RawMessage(`{"ok":true}`)})
-		}
+		putKV("seen_greeting", settings["greeting"])
+		putKV("timer_denied", denied)
+
+		// Wait for graceful shutdown via stdin EOF.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
+
+	case "crash-plugin":
+		time.Sleep(40 * time.Millisecond)
+		os.Exit(1)
 	}
+}
+
+func TestRestartDisabledPluginRejected(t *testing.T) {
+	dir := t.TempDir()
+	pluginDir := filepath.Join(dir, "plugins", "echo-plugin")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "helper.exe"), src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := Manifest{
+		SchemaVersion: 1,
+		ID:            "echo-plugin",
+		Name:          "Echo",
+		Version:       "0.2.0",
+		Command:       "helper.exe",
+		Args:          []string{"-test.run=TestPluginHelperProcess"},
+	}
+	raw, _ := json.Marshal(manifest)
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := NewManager(Options{
+		DataDir:  dir,
+		ScanDirs: []string{filepath.Join(dir, "plugins")},
+		Locale:   "zh-CN",
+	})
+	defer mgr.Stop()
+
+	if err := mgr.Restart("echo-plugin"); err == nil {
+		t.Fatal("Restart on a disabled plugin must return an error")
+	}
+	infos := mgr.List()
+	if len(infos) != 1 || infos[0].Status != StatusDisabled || infos[0].Enabled {
+		t.Fatalf("disabled plugin must stay disabled after Restart, got %+v", infos)
+	}
+}
+
+func TestPluginCrashCircuitBreaker(t *testing.T) {
+	dir := t.TempDir()
+	pluginDir := filepath.Join(dir, "plugins", "crash-plugin")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "helper.exe"), src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := Manifest{
+		SchemaVersion: 1,
+		ID:            "crash-plugin",
+		Name:          "Crash",
+		Version:       "0.2.0",
+		Command:       "helper.exe",
+		Args:          []string{"-test.run=TestPluginHelperProcess"},
+	}
+	raw, _ := json.Marshal(manifest)
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := NewManager(Options{
+		DataDir:  dir,
+		ScanDirs: []string{filepath.Join(dir, "plugins")},
+		Locale:   "zh-CN",
+	})
+	mgr.backoffFn = func(int) time.Duration { return 20 * time.Millisecond }
+	defer mgr.Stop()
+
+	if err := mgr.Enable("crash-plugin", true); err != nil {
+		t.Fatalf("Enable: %v", err)
+	}
+	deadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) {
+		infos := mgr.List()
+		if len(infos) == 1 && infos[0].Status == StatusErrored {
+			return
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	t.Fatalf("crashing plugin did not trip circuit breaker to StatusErrored: %+v", mgr.List())
 }
 
 func mustLog(m *Manager, id string) string {
@@ -118,22 +264,20 @@ func mustLog(m *Manager, id string) string {
 
 type stubHost struct{}
 
-func (stubHost) TimerSnapshot() timer.Snapshot { return timer.Snapshot{State: timer.StateIdle} }
-func (stubHost) TimerStart()                   {}
-func (stubHost) TimerPause()                   {}
-func (stubHost) TimerToggle()                  {}
-func (stubHost) TimerSkip()                    {}
-func (stubHost) TimerReset()                   {}
-func (stubHost) ListTasks() store.TaskQueue    { return store.TaskQueue{} }
-func (stubHost) AddTask(input store.TaskInput) (store.Task, error) {
-	return store.Task{Title: input.Title}, nil
-}
-func (stubHost) UpdateTask(string, store.TaskPatch) error { return nil }
-func (stubHost) ToggleTaskDone(string) error              { return nil }
-func (stubHost) SelectActiveTask(string) error            { return nil }
-func (stubHost) TodaySummary() (store.DaySummary, error)  { return store.DaySummary{}, nil }
-func (stubHost) WeeklyReport(int) store.WeeklyReport      { return store.WeeklyReport{} }
-func (stubHost) Notify(string, string)                    {}
-func (stubHost) MediaState() media.State                  { return media.State{} }
-func (stubHost) MediaPlay() error                         { return nil }
-func (stubHost) MediaPause() error                        { return nil }
+func (stubHost) TimerSnapshot() timer.Snapshot               { return timer.Snapshot{} }
+func (stubHost) TimerStart()                                 {}
+func (stubHost) TimerPause()                                 {}
+func (stubHost) TimerToggle()                                {}
+func (stubHost) TimerSkip()                                  {}
+func (stubHost) TimerReset()                                 {}
+func (stubHost) ListTasks() store.TaskQueue                  { return store.TaskQueue{} }
+func (stubHost) AddTask(store.TaskInput) (store.Task, error) { return store.Task{}, nil }
+func (stubHost) UpdateTask(string, store.TaskPatch) error    { return nil }
+func (stubHost) ToggleTaskDone(string) error                 { return nil }
+func (stubHost) SelectActiveTask(string) error               { return nil }
+func (stubHost) TodaySummary() (store.DaySummary, error)     { return store.DaySummary{}, nil }
+func (stubHost) WeeklyReport(int) store.WeeklyReport         { return store.WeeklyReport{} }
+func (stubHost) Notify(string, string)                       {}
+func (stubHost) MediaState() media.State                     { return media.State{} }
+func (stubHost) MediaPlay() error                            { return nil }
+func (stubHost) MediaPause() error                           { return nil }

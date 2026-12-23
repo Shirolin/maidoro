@@ -28,24 +28,43 @@ var allowedEvents = map[string]struct{}{
 	"break.started":    {},
 	"break.ended":      {},
 	"timer.paused":     {},
+	"timer.resumed":    {},
 	"round.skipped":    {},
 	"task.completed":   {},
 	"settings.changed": {},
 	"lock.changed":     {},
 }
 
+var allowedSettingTypes = map[string]struct{}{
+	"string":  {},
+	"secret":  {},
+	"boolean": {},
+	"number":  {},
+}
+
+// SettingField declares one user-editable plugin setting rendered in Settings.
+type SettingField struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Type        string `json:"type"`
+	Description string `json:"description,omitempty"`
+	Placeholder string `json:"placeholder,omitempty"`
+	Default     any    `json:"default,omitempty"`
+}
+
 // Manifest is the plugin.json contract.
 type Manifest struct {
-	SchemaVersion int      `json:"schemaVersion"`
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Version       string   `json:"version"`
-	Description   string   `json:"description,omitempty"`
-	Command       string   `json:"command"`
-	Args          []string `json:"args,omitempty"`
-	Events        []string `json:"events,omitempty"`
-	Permissions   []string `json:"permissions,omitempty"`
-	Dir           string   `json:"-"`
+	SchemaVersion  int            `json:"schemaVersion"`
+	ID             string         `json:"id"`
+	Name           string         `json:"name"`
+	Version        string         `json:"version"`
+	Description    string         `json:"description,omitempty"`
+	Command        string         `json:"command"`
+	Args           []string       `json:"args,omitempty"`
+	Events         []string       `json:"events,omitempty"`
+	Permissions    []string       `json:"permissions,omitempty"`
+	SettingsSchema []SettingField `json:"settingsSchema,omitempty"`
+	Dir            string         `json:"-"`
 }
 
 // LoadManifest reads and validates plugin.json in dir.
@@ -94,6 +113,20 @@ func ValidateManifest(m Manifest) error {
 	for _, ev := range m.Events {
 		if _, ok := allowedEvents[ev]; !ok {
 			return fmt.Errorf("unknown event %q", ev)
+		}
+	}
+	seenKeys := make(map[string]struct{}, len(m.SettingsSchema))
+	for _, field := range m.SettingsSchema {
+		key := strings.TrimSpace(field.Key)
+		if key == "" {
+			return fmt.Errorf("settingsSchema field key is required")
+		}
+		if _, dup := seenKeys[key]; dup {
+			return fmt.Errorf("duplicate settingsSchema key %q", key)
+		}
+		seenKeys[key] = struct{}{}
+		if _, ok := allowedSettingTypes[field.Type]; !ok {
+			return fmt.Errorf("unsupported settingsSchema type %q for key %q", field.Type, key)
 		}
 	}
 	return nil

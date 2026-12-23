@@ -21,6 +21,8 @@ import {
   SetPluginEnabled,
   RestartPlugin,
   ReadPluginLog,
+  GetPluginSettings,
+  SetPluginSettings,
   OpenPluginsDir,
   RegenerateLocalAPIToken,
   ListOpenWindows,
@@ -568,6 +570,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const [mediaState, setMediaState] = useState<MediaState | null>(null);
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [pluginLog, setPluginLog] = useState("");
+  const [editingPluginId, setEditingPluginId] = useState<string | null>(null);
+  const [pluginSettingsDraft, setPluginSettingsDraft] = useState<Record<string, unknown>>({});
   const [recordTagFilter, setRecordTagFilter] = useState<string>("__all__");
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null);
@@ -4504,49 +4508,135 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     </div>
                   </div>
                 )}
-                {(plugins ?? []).map((item) => (
-                  <div className="setting-row" key={item.manifest.id}>
-                    <div className="setting-info">
-                      <span className="setting-name">
-                        {item.manifest.name} {item.manifest.version}
-                      </span>
-                      <span className="setting-desc">
-                        {item.status}
-                        {item.manifest.permissions?.length
-                          ? ` · ${t("settings.plugin.permissions")}: ${item.manifest.permissions.join(", ")}`
-                          : ""}
-                        {item.lastError ? ` · ${item.lastError}` : ""}
-                      </span>
+                {(plugins ?? []).map((item) => {
+                  const schema = item.manifest.settingsSchema ?? [];
+                  const isEditing = editingPluginId === item.manifest.id;
+                  return (
+                    <div key={item.manifest.id}>
+                      <div className="setting-row">
+                        <div className="setting-info">
+                          <span className="setting-name">
+                            {item.manifest.name} {item.manifest.version}
+                          </span>
+                          <span className="setting-desc">
+                            {item.status}
+                            {item.manifest.permissions?.length
+                              ? ` · ${t("settings.plugin.permissions")}: ${item.manifest.permissions.join(", ")}`
+                              : ""}
+                            {item.lastError ? ` · ${item.lastError}` : ""}
+                          </span>
+                        </div>
+                        <div className="inline-controls is-nowrap">
+                          <Switch
+                            label={item.manifest.name}
+                            checked={item.enabled}
+                            onChange={(v) => {
+                              void SetPluginEnabled(item.manifest.id, v).then(() => ListPlugins().then(setPlugins));
+                            }}
+                          />
+                          {schema.length > 0 && (
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => {
+                                if (isEditing) {
+                                  setEditingPluginId(null);
+                                  return;
+                                }
+                                void GetPluginSettings(item.manifest.id).then((vals) => {
+                                  setPluginSettingsDraft(vals ?? {});
+                                  setEditingPluginId(item.manifest.id);
+                                });
+                              }}
+                            >
+                              {t("settings.plugin.configure")}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={!item.enabled}
+                            onClick={() => {
+                              void RestartPlugin(item.manifest.id).then(() => ListPlugins().then(setPlugins));
+                            }}
+                          >
+                            {t("settings.plugin.restart")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => {
+                              void ReadPluginLog(item.manifest.id, 80).then(setPluginLog);
+                            }}
+                          >
+                            {t("settings.plugin.log")}
+                          </button>
+                        </div>
+                      </div>
+                      {isEditing && schema.length > 0 && (
+                        <div className="setting-list">
+                          {schema.map((field) => {
+                            const rawVal = pluginSettingsDraft[field.key] ?? field.default;
+                            return (
+                              <div className="setting-row" key={field.key}>
+                                <div className="setting-info">
+                                  <span className="setting-name">{field.label || field.key}</span>
+                                  {field.description && (
+                                    <span className="setting-desc">{field.description}</span>
+                                  )}
+                                </div>
+                                {field.type === "boolean" ? (
+                                  <Switch
+                                    label={field.label || field.key}
+                                    checked={Boolean(rawVal)}
+                                    onChange={(v) =>
+                                      setPluginSettingsDraft((prev) => ({ ...prev, [field.key]: v }))
+                                    }
+                                  />
+                                ) : (
+                                  <input
+                                    type={
+                                      field.type === "secret"
+                                        ? "password"
+                                        : field.type === "number"
+                                          ? "number"
+                                          : "text"
+                                    }
+                                    className="text-input"
+                                    placeholder={field.placeholder ?? ""}
+                                    value={rawVal === undefined || rawVal === null ? "" : String(rawVal)}
+                                    onChange={(e) => {
+                                      const next =
+                                        field.type === "number"
+                                          ? Number(e.target.value)
+                                          : e.target.value;
+                                      setPluginSettingsDraft((prev) => ({ ...prev, [field.key]: next }));
+                                    }}
+                                  />
+                                )}
+                              </div>
+                            );
+                          })}
+                          <div className="setting-row">
+                            <div className="setting-info" />
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => {
+                                void SetPluginSettings(item.manifest.id, pluginSettingsDraft).then((saved) => {
+                                  setPluginSettingsDraft(saved ?? {});
+                                  showToast(t("common.saved"));
+                                });
+                              }}
+                            >
+                              {t("settings.plugin.save")}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <div className="inline-controls is-nowrap">
-                      <Switch
-                        label={item.manifest.name}
-                        checked={item.enabled}
-                        onChange={(v) => {
-                          void SetPluginEnabled(item.manifest.id, v).then(() => ListPlugins().then(setPlugins));
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => {
-                          void RestartPlugin(item.manifest.id).then(() => ListPlugins().then(setPlugins));
-                        }}
-                      >
-                        {t("settings.plugin.restart")}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => {
-                          void ReadPluginLog(item.manifest.id, 80).then(setPluginLog);
-                        }}
-                      >
-                        {t("settings.plugin.log")}
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
                 {pluginLog && (
                   <div className="setting-row">
                     <pre className="setting-desc">{pluginLog}</pre>

@@ -510,6 +510,8 @@ export const zhTW: Messages = {
   "settings.plugin.restart": "重新啟動",
   "settings.plugin.log": "日誌",
   "settings.plugin.permissions": "權限",
+  "settings.plugin.configure": "設定",
+  "settings.plugin.save": "儲存",
   "settings.backup.title": "啟動與資料備份",
   "settings.backup.hint": "包含設定、視窗狀態與全部紀錄",
   "settings.backup.openAtLoginName": "開機自動啟動",
