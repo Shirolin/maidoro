@@ -87,7 +87,7 @@ const DEFAULT_HOTKEYS: Record<HotkeyField, string> = {
 };
 
 const DEFAULT_BREAK_GUIDE: BreakGuideSettings = {
-  mode: "card",
+  mode: "off",
   kind: "breathing",
 };
 
@@ -677,6 +677,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
   const tags = settings.tags ?? [];
   const breakGuide: BreakGuideSettings = settings.breakGuide ?? DEFAULT_BREAK_GUIDE;
+  // Keep the latest guide choice in a ref so rapid consecutive clicks can't overwrite each other
+  // with the stale settings snapshot from the previous render.
+  const breakGuideRef = useRef<BreakGuideSettings>(breakGuide);
+  useEffect(() => {
+    breakGuideRef.current = breakGuide;
+  }, [breakGuide]);
+  const patchBreakGuide = useCallback(
+    (partial: Partial<BreakGuideSettings>) => {
+      const next = { ...breakGuideRef.current, ...partial };
+      breakGuideRef.current = next;
+      patchSettings({ breakGuide: next });
+    },
+    [patchSettings],
+  );
   const activeTag = settings.activeTag ?? "";
   const isStopwatchMode = settings.timerMode === "stopwatch";
   const appearance: AppearanceMode = settings.appearance ?? "system";
@@ -2752,7 +2766,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       key={mode}
                       type="button"
                       className={`mode-seg-btn${breakGuide.mode === mode ? " is-active" : ""}`}
-                      onClick={() => patchSettings({ breakGuide: { ...breakGuide, mode } })}
+                      onClick={() => patchBreakGuide({ mode })}
                     >
                       {mode === "off"
                         ? t("settings.breakGuide.modeOff")
@@ -2781,7 +2795,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     key={kind}
                     type="button"
                     className={`preset-btn${breakGuide.kind === kind ? " is-active" : ""}`}
-                    onClick={() => patchSettings({ breakGuide: { ...breakGuide, kind } })}
+                    onClick={() => patchBreakGuide({ kind })}
                   >
                     <span className="preset-label">
                       {kind === "eyeRest"

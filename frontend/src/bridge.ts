@@ -614,7 +614,7 @@ const MOCK_DIALOGUES: Record<string, string[]> = {
 };
 
 const DEFAULT_MOCK_BREAK_GUIDE: BreakGuideSettings = {
-  mode: "card",
+  mode: "off",
   kind: "breathing",
 };
 

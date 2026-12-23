@@ -23,6 +23,8 @@ interface BreakGuidePageProps {
 
 const DEFAULT_KIND: BreakGuideKind = "breathing";
 const DEFAULT_MODE: BreakGuideMode = "card";
+const RING_RADIUS = 52;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 function phaseCopyKey(kind: BreakGuideKind, phase: BreakGuidePhase): keyof Messages {
   if (phase === "done") {
@@ -53,6 +55,55 @@ function phaseLabelKey(phase: BreakGuidePhase): keyof Messages {
     default:
       return "breakGuide.phase.done";
   }
+}
+
+// Pick a readable ink for the filled action button so white-on-pink never drops below body contrast.
+function buttonInk(primary: string): string {
+  const hex = primary.trim().replace(/^#/, "");
+  const full =
+    hex.length === 3
+      ? hex
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : hex;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return "#2b1c35";
+  const linear = (channel: string) => {
+    const c = parseInt(channel, 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance =
+    0.2126 * linear(full.slice(0, 2)) +
+    0.7152 * linear(full.slice(2, 4)) +
+    0.0722 * linear(full.slice(4, 6));
+  return luminance > 0.42 ? "#2b1c35" : "#ffffff";
+}
+
+function KindIcon({ kind }: { kind: BreakGuideKind }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+      {kind === "eyeRest" ? (
+        <>
+          <path d="M1.7 8s2.5-4.1 6.3-4.1S14.3 8 14.3 8s-2.5 4.1-6.3 4.1S1.7 8 1.7 8Z" />
+          <circle cx="8" cy="8" r="1.9" />
+        </>
+      ) : (
+        <>
+          <path d="M2.4 6.4h7.4a2.2 2.2 0 1 0-2.2-2.2" />
+          <path d="M2.4 9.6h9.2a2.3 2.3 0 1 1-2.3 2.3" />
+          <path d="M4.6 12.6h3.6" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5.5 12.4l4.1 4.1 8.9-9.1" />
+    </svg>
+  );
 }
 
 export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
@@ -214,11 +265,14 @@ export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
           : systemDark;
   const colors = useMemo(() => resolveThemeColors(activeTheme), [activeTheme]);
   const orbScale = reduceMotion ? 1 : frame.orbScale;
-  const ringPct = Math.round(clamp01Display(frame.progress) * 100);
+  const progress = clamp01Display(frame.progress);
+  const paused = !preview && timer.state === "paused";
   const breakRemaining =
-    !preview && (timer.state === "shortBreak" || timer.state === "longBreak" || timer.state === "paused")
+    !preview && (timer.state === "shortBreak" || timer.state === "longBreak" || paused)
       ? formatMMSS(timer.remainingSeconds)
       : "";
+  const kindLabel = kind === "eyeRest" ? t("breakGuide.kind.eyeRest") : t("breakGuide.kind.breathing");
+  const phaseLabel = t(phaseLabelKey(frame.phase));
 
   const handleDismiss = useCallback(() => {
     void DismissBreakGuide().catch(() => {});
@@ -230,7 +284,7 @@ export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
   return (
     <div
       ref={rootRef}
-      className={`break-guide-shell${reduceMotion ? " is-reduced" : ""}`}
+      className={`break-guide-shell${reduceMotion ? " is-reduced" : ""}${paused ? " is-paused" : ""}`}
       data-appearance={effectiveDark ? "dark" : "light"}
       data-mode={mode}
       style={
@@ -238,68 +292,115 @@ export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
           "--pet-primary": colors.primary,
           "--pet-accent": colors.accent,
           "--pet-bubble-border": colors.bubbleBorder,
+          "--btn-ink": buttonInk(colors.primary),
         } as React.CSSProperties
       }
     >
       {mode === "mask" && <div className="break-guide-veil" aria-hidden="true" />}
-      <div className="break-guide-card" data-guide-input-region="true">
+      <div className="break-guide-card" data-guide-input-region="true" role="dialog" aria-label={kindLabel}>
         <header className="break-guide-head">
-          <div className="break-guide-badges">
-            <span className="break-guide-badge">
-              {kind === "eyeRest" ? t("breakGuide.kind.eyeRest") : t("breakGuide.kind.breathing")}
+          <div className="break-guide-title">
+            <span className="break-guide-title-icon">
+              <KindIcon kind={kind} />
             </span>
-            <span className="break-guide-badge is-mode">
-              {mode === "mask" ? t("breakGuide.badge.mask") : t("breakGuide.badge.card")}
-            </span>
-            {preview && <span className="break-guide-badge is-preview">{t("breakGuide.badge.preview")}</span>}
+            <span>{kindLabel}</span>
           </div>
-          {breakRemaining && (
-            <span className="break-guide-remaining tabular-nums" title={t("breakGuide.breakRemaining")}>
-              {breakRemaining}
-            </span>
-          )}
-        </header>
-
-        <div className={`break-guide-visual is-${kind}`}>
-          {kind === "eyeRest" ? (
-            <div className="break-guide-ring-wrap" style={{ ["--orb-scale" as string]: String(orbScale) }}>
-              <svg className="break-guide-ring" viewBox="0 0 120 120" aria-hidden="true">
-                <circle className="break-guide-ring-track" cx="60" cy="60" r="46" />
-                <circle
-                  className="break-guide-ring-value"
-                  cx="60"
-                  cy="60"
-                  r="46"
-                  style={{ strokeDashoffset: `${289.027 * (1 - clamp01Display(frame.progress))}` }}
-                />
-                <g className="break-guide-horizon" fill="none" stroke="currentColor" strokeLinecap="round">
-                  <path d="M28 68 C44 52, 76 52, 92 68" strokeWidth="2.4" />
-                  <circle cx="60" cy="54" r="8" strokeWidth="2.2" />
-                  <path d="M48 54 Q60 62 72 54" strokeWidth="1.8" />
-                </g>
-              </svg>
-            </div>
-          ) : (
-            <div className="break-guide-orb" style={{ ["--orb-scale" as string]: String(orbScale) }}>
-              <span className="break-guide-orb-core" />
-              <span className="break-guide-orb-glow" />
-            </div>
-          )}
-          <div className="break-guide-phase">
-            <span className="break-guide-phase-label">{t(phaseLabelKey(frame.phase))}</span>
-            <span className="break-guide-phase-count tabular-nums">
-              {frame.completed ? "0" : String(frame.phaseRemainingSeconds)}
-            </span>
-            {kind === "breathing" && (
-              <span className="break-guide-cycle tabular-nums">
-                {t("breakGuide.cycle", { current: frame.cycleIndex, total: frame.totalCycles })}
+          <div className="break-guide-head-meta">
+            {preview && (
+              <span className="break-guide-preview-pill">
+                <span className="break-guide-preview-dot" aria-hidden="true" />
+                {t("breakGuide.badge.preview")}
+              </span>
+            )}
+            {breakRemaining && (
+              <span
+                className="break-guide-remaining tabular-nums"
+                title={t("breakGuide.breakRemaining")}
+                aria-label={`${t("breakGuide.breakRemaining")} ${breakRemaining}`}
+              >
+                {paused && <span className="break-guide-paused">{t("phase.paused")}</span>}
+                <span className="break-guide-remaining-label">{t("breakGuide.breakRemaining")}</span>
+                <span className="break-guide-remaining-time">{breakRemaining}</span>
               </span>
             )}
           </div>
-          <p className="break-guide-copy">{t(phaseCopyKey(kind, frame.phase))}</p>
-          {kind === "eyeRest" && !frame.completed && (
-            <span className="break-guide-progress-hint tabular-nums">{ringPct}%</span>
+        </header>
+
+        <div className={`break-guide-visual is-${kind}${frame.completed ? " is-done" : ""}`}>
+          <div className="break-guide-stage">
+            <svg className="break-guide-ring" viewBox="0 0 120 120" aria-hidden="true">
+              <defs>
+                <linearGradient id="break-guide-ring-grad" x1="112" y1="60" x2="8" y2="60" gradientUnits="userSpaceOnUse">
+                  <stop className="break-guide-ring-grad-start" offset="0%" />
+                  <stop className="break-guide-ring-grad-end" offset="100%" />
+                </linearGradient>
+              </defs>
+              <circle className="break-guide-ring-track" cx="60" cy="60" r={RING_RADIUS} />
+              <circle
+                className="break-guide-ring-value"
+                cx="60"
+                cy="60"
+                r={RING_RADIUS}
+                style={{
+                  strokeDasharray: RING_CIRCUMFERENCE,
+                  strokeDashoffset: RING_CIRCUMFERENCE * (1 - progress),
+                }}
+              />
+            </svg>
+            {frame.completed ? (
+              <div className="break-guide-complete">
+                <CheckIcon />
+              </div>
+            ) : kind === "eyeRest" ? (
+              <div className="break-guide-eye" style={{ ["--orb-scale" as string]: String(orbScale) }}>
+                <svg className="break-guide-eye-icon" viewBox="0 0 120 120" aria-hidden="true">
+                  <path className="break-guide-eye-lid" d="M16 64 Q60 26 104 64" />
+                  <path className="break-guide-eye-lid" d="M16 64 Q60 94 104 64" />
+                  <circle className="break-guide-eye-iris" cx="60" cy="62" r="12" />
+                  <circle className="break-guide-eye-glint" cx="55.5" cy="57.5" r="3.2" />
+                </svg>
+              </div>
+            ) : (
+              <div className="break-guide-orb" style={{ ["--orb-scale" as string]: String(orbScale) }}>
+                <span className="break-guide-orb-halo" aria-hidden="true" />
+                <span className="break-guide-orb-core" aria-hidden="true" />
+              </div>
+            )}
+          </div>
+
+          <div
+            className={`break-guide-readout${frame.completed ? " is-done" : ""}`}
+            aria-live={frame.completed ? "polite" : "off"}
+          >
+            <span className="break-guide-phase-label">{phaseLabel}</span>
+            {!frame.completed && (
+              <span className="break-guide-phase-count tabular-nums">{frame.phaseRemainingSeconds}</span>
+            )}
+          </div>
+
+          {kind === "breathing" && (
+            <div
+              className="break-guide-cycles"
+              role="img"
+              aria-label={t("breakGuide.cycle", { current: frame.cycleIndex, total: frame.totalCycles })}
+            >
+              {Array.from({ length: frame.totalCycles }).map((_, i) => {
+                const done = frame.completed || i < frame.cycleIndex - 1;
+                const active = !frame.completed && i === frame.cycleIndex - 1;
+                return (
+                  <span
+                    key={i}
+                    aria-hidden="true"
+                    className={`break-guide-cycle-dot${done ? " is-done" : ""}${active ? " is-active" : ""}`}
+                  />
+                );
+              })}
+            </div>
           )}
+
+          <p key={`${kind}-${frame.phase}`} className="break-guide-copy">
+            {t(phaseCopyKey(kind, frame.phase))}
+          </p>
         </div>
 
         <div className="break-guide-actions">
@@ -313,10 +414,10 @@ export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
             </button>
           ) : (
             <>
-              <button type="button" className="break-guide-btn is-primary" onClick={handleDismiss}>
+              <button type="button" className="break-guide-btn is-ghost" onClick={handleDismiss}>
                 {t("breakGuide.skip")}
               </button>
-              <button type="button" className="break-guide-btn" onClick={handleSnooze}>
+              <button type="button" className="break-guide-btn is-primary" onClick={handleSnooze}>
                 {t("breakGuide.snooze")}
               </button>
             </>

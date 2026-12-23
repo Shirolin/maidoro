@@ -151,10 +151,10 @@ type BreakGuideSettings struct {
 	Kind string `json:"kind"` // "breathing" | "eyeRest"
 }
 
-// DefaultBreakGuideSettings returns gentle defaults (lightweight card guide enabled by default).
+// DefaultBreakGuideSettings returns the opt-in defaults (guide off until enabled in Settings).
 func DefaultBreakGuideSettings() BreakGuideSettings {
 	return BreakGuideSettings{
-		Mode: BreakGuideModeCard,
+		Mode: BreakGuideModeOff,
 		Kind: BreakGuideKindBreathing,
 	}
 }
