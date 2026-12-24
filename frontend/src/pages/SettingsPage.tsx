@@ -2373,20 +2373,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       }
                     />
                   </div>
-                  {!editingProfile.id && (
-                    <button
-                      type="button"
-                      className="btn btn-xs"
-                      onClick={() =>
-                        setEditingProfile(
-                          profileFromSettings(settings, editingProfile.id, editingProfile.name),
-                        )
-                      }
-                    >
-                      {t("settings.profiles.fillCurrent")}
-                    </button>
-                  )}
-
                   <div className="mode-bar">
                     <div className="mode-segment" role="group" aria-label={t("settings.profiles.timerMode")}>
                       <button
@@ -2408,12 +2394,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         {t("settings.rhythm.modeStopwatch")}
                       </button>
                     </div>
+                    {!editingProfile.id && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() =>
+                          setEditingProfile(
+                            profileFromSettings(settings, editingProfile.id, editingProfile.name),
+                          )
+                        }
+                      >
+                        {t("settings.profiles.fillCurrent")}
+                      </button>
+                    )}
                   </div>
 
                   <div className="duration-grid">
                     <NumberStepper
                       label={t("settings.rhythm.focusLabel")}
-                      unit={t("common.minutesShort")}
+                      unit={
+                        editingProfile.timerMode === "stopwatch"
+                          ? t("settings.rhythm.focusUnitStopwatch")
+                          : t("settings.rhythm.focusUnitCountdown")
+                      }
                       value={editingProfile.focusMinutes}
                       min={1}
                       max={180}
@@ -2421,7 +2424,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     />
                     <NumberStepper
                       label={t("settings.rhythm.shortBreakLabel")}
-                      unit={t("common.minutesShort")}
+                      unit={t("settings.rhythm.shortBreakUnit")}
                       value={editingProfile.shortBreakMinutes}
                       min={1}
                       max={60}
@@ -2431,7 +2434,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     />
                     <NumberStepper
                       label={t("settings.rhythm.longBreakLabel")}
-                      unit={t("common.minutesShort")}
+                      unit={t("settings.rhythm.longBreakUnit")}
                       value={editingProfile.longBreakMinutes}
                       min={1}
                       max={90}
@@ -3712,7 +3715,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
               {(autoHide.hidePet || autoHide.muteSound) && (
                 <>
-                  <div className="setting-list">
+                  <div className="setting-list is-divided">
                     <div className="setting-row">
                       <div className="setting-info">
                         <span className="setting-name">{t("settings.autoHide.detectName")}</span>
@@ -4281,13 +4284,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     ["resumeAfterBreak", "settings.media.resumeAfterBreak"],
                   ] as const
                 ).map(([key, label]) => (
-                  <div className="setting-row" key={key}>
+                  <div className={`setting-row${!mediaSync.enabled ? " is-disabled" : ""}`} key={key}>
                     <div className="setting-info">
                       <span className="setting-name">{t(label)}</span>
                     </div>
                     <Switch
                       label={t(label)}
                       checked={mediaSync[key]}
+                      disabled={!mediaSync.enabled}
                       onChange={(v) => patchSettings({ mediaSync: { ...mediaSync, [key]: v } })}
                     />
                   </div>
@@ -4373,11 +4377,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     </div>
                   </div>
                 ))}
-                <div className="setting-row">
+                <div className="setting-row webhook-add-row">
                   <div className="setting-info">
                     <span className="setting-name">{t("settings.webhook.add")}</span>
                   </div>
-                  <div className="inline-controls">
+                  <div className="webhook-add-grid">
                     <input
                       type="text"
                       className="tag-add-input"
@@ -4453,7 +4457,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     }
                   />
                 </div>
-                <div className="setting-row">
+                <div className={`setting-row${!automation.localApi.enabled ? " is-disabled" : ""}`}>
                   <div className="setting-info">
                     <span className="setting-name">{t("settings.localApi.portName")}</span>
                     <span className="setting-desc">
@@ -4462,9 +4466,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   </div>
                   <input
                     type="number"
-                    className="tag-add-input"
+                    className="tag-add-input local-api-port-input tabular-nums"
                     min={1024}
                     max={65535}
+                    disabled={!automation.localApi.enabled}
                     value={localPortDraft}
                     onChange={(e) => setLocalPortDraft(e.target.value)}
                     onBlur={() => {
@@ -4477,7 +4482,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     }}
                   />
                 </div>
-                <div className="setting-row">
+                <div className={`setting-row${!automation.localApi.enabled ? " is-disabled" : ""}`}>
                   <div className="setting-info">
                     <span className="setting-name">{t("settings.localApi.tokenName")}</span>
                     <span className="setting-desc">{localApiStatus?.token ? "••••••••" : "—"}</span>
@@ -4486,6 +4491,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <button
                       type="button"
                       className="btn"
+                      disabled={!automation.localApi.enabled || !localApiStatus?.token}
                       onClick={() => {
                         const token = localApiStatus?.token;
                         if (!token) return;
@@ -4497,6 +4503,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <button
                       type="button"
                       className="btn"
+                      disabled={!automation.localApi.enabled}
                       onClick={() => {
                         void RegenerateLocalAPIToken().then(() => GetLocalAPIStatus().then(setLocalApiStatus));
                       }}
@@ -5771,7 +5778,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <label className="manual-field">
                       <span className="manual-field-label">{t("stats.records.manualMode")}</span>
                       <select
-                        className="manual-input"
+                        className="manual-input manual-select"
                         value={manualMode}
                         onChange={(e) =>
                           setManualMode(e.target.value === "stopwatch" ? "stopwatch" : "countdown")
@@ -5784,7 +5791,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <label className="manual-field">
                       <span className="manual-field-label">{t("stats.records.manualTag")}</span>
                       <select
-                        className="manual-input"
+                        className="manual-input manual-select"
                         value={manualTag}
                         onChange={(e) => setManualTag(e.target.value)}
                       >

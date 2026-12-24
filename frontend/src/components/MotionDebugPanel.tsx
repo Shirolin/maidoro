@@ -1108,6 +1108,13 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                     max={clipDuration > 0 ? clipDuration : 1}
                     step={FRAME_STEP_SEC}
                     value={Math.min(clipTime, clipDuration > 0 ? clipDuration : 1)}
+                    style={{
+                      "--slider-pct": `${
+                        clipDuration > 0
+                          ? Math.round((Math.min(clipTime, clipDuration) / clipDuration) * 100)
+                          : 0
+                      }%`,
+                    } as React.CSSProperties}
                     onChange={(e) => handleScrubClip(Number(e.target.value))}
                   />
 
@@ -1154,6 +1161,9 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                 max={200}
                 step={5}
                 value={blendMs}
+                style={{
+                  "--slider-pct": `${Math.round((blendMs / 200) * 100)}%`,
+                } as React.CSSProperties}
                 onChange={(e) => setBlendMs(Number(e.target.value))}
               />
               <span className="motion-tuning-val tabular-nums">{blendMs} ms</span>
@@ -1237,7 +1247,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               {t("motion.petAbortBtn")}
             </button>
           )}
-          <button type="button" className="btn btn-ghost" onClick={() => void handleCopyReportJson()}>
+          <button type="button" className="btn" onClick={() => void handleCopyReportJson()}>
             {t("motion.copyJsonBtn")}
           </button>
         </div>

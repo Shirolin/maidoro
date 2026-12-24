@@ -982,11 +982,21 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 11px 13px;
+  gap: 8px;
+  padding: 10px 12px;
   border-radius: 12px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-color);
   transition: border-color 150ms ease;
+}
+
+.duration-item > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.duration-unit {
+  line-height: 1.35;
 }
 
 .duration-item:focus-within {
@@ -1052,6 +1062,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .stepper-btn {
@@ -1135,6 +1146,30 @@
   font-size: 11.5px;
   line-height: 1.42;
   color: var(--text-muted);
+}
+
+.setting-list.is-divided {
+  border-top: 1px solid var(--border-color);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+.webhook-add-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.webhook-add-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.local-api-port-input {
+  width: 112px;
+  flex: 0 0 112px;
 }
 
 .note-sync-control {
@@ -2667,6 +2702,23 @@ button.tag-stat-row.is-clickable.is-selected {
   border-color: var(--brand-pink);
 }
 
+.manual-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background-color: var(--bg-surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%238a92ad' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.manual-select:hover {
+  border-color: var(--border-strong);
+}
+
 .manual-note-row {
   display: flex;
   align-items: center;
@@ -3166,12 +3218,12 @@ button.tag-stat-row.is-clickable.is-selected {
 
 .motion-stage-layout {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: 14px;
   align-items: start;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 680px) {
   .motion-stage-layout {
     grid-template-columns: 1fr;
   }
@@ -3357,11 +3409,16 @@ button.tag-stat-row.is-clickable.is-selected {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   font-size: 11.5px;
   font-weight: 700;
   color: var(--text-secondary);
   margin-bottom: 6px;
+}
+
+.motion-subhead > span:first-child {
+  white-space: nowrap;
 }
 
 .motion-state-grid {
@@ -3374,9 +3431,10 @@ button.tag-stat-row.is-clickable.is-selected {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  height: 34px;
-  padding: 0 10px;
+  gap: 5px;
+  min-height: 34px;
+  height: auto;
+  padding: 5px 8px;
   border-radius: 9px;
   border: 1px solid var(--border-color);
   background: var(--bg-subtle);
@@ -3385,6 +3443,7 @@ button.tag-stat-row.is-clickable.is-selected {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  min-width: 0;
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
@@ -3405,14 +3464,21 @@ button.tag-stat-row.is-clickable.is-selected {
   gap: 4px;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.motion-state-btn-text > span:first-child {
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .motion-state-code {
   font-size: 10px;
   color: var(--text-muted);
   font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .motion-tr-badges {
@@ -3451,18 +3517,26 @@ button.tag-stat-row.is-clickable.is-selected {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px;
+  gap: 4px;
+  min-height: 36px;
+  height: auto;
+  padding: 6px 8px;
   border-radius: 9px;
   border: 1px solid var(--border-color);
   background: var(--bg-surface);
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
   cursor: pointer;
+  min-width: 0;
   transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.motion-scenario-btn .motion-state-code {
+  flex-shrink: 0;
 }
 
 .motion-scenario-btn:hover:not(:disabled) {
@@ -3589,12 +3663,65 @@ button.tag-stat-row.is-clickable.is-selected {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex-wrap: nowrap;
+}
+
+.motion-transport-btns .btn {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.motion-transport-row .mode-seg-btn {
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+
+.motion-scrubber,
+.motion-tuning-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+  background: linear-gradient(
+    to right,
+    var(--brand-pink) 0%,
+    var(--brand-pink) var(--slider-pct, 0%),
+    color-mix(in srgb, var(--text-muted) 22%, var(--bg-surface)) var(--slider-pct, 0%),
+    color-mix(in srgb, var(--text-muted) 22%, var(--bg-surface)) 100%
+  );
 }
 
 .motion-scrubber {
   width: 100%;
-  accent-color: var(--brand-pink);
+}
+
+.motion-scrubber::-webkit-slider-thumb,
+.motion-tuning-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--brand-pink);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(242, 123, 155, 0.4);
   cursor: pointer;
+  transition: transform 120ms ease;
+}
+
+.motion-scrubber::-webkit-slider-thumb:hover,
+.motion-tuning-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+.motion-scrubber:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .motion-time-row {
@@ -3630,8 +3757,6 @@ button.tag-stat-row.is-clickable.is-selected {
 .motion-tuning-slider {
   flex: 1;
   min-width: 140px;
-  accent-color: var(--brand-pink);
-  cursor: pointer;
 }
 
 .motion-tuning-val {
@@ -3656,8 +3781,15 @@ button.tag-stat-row.is-clickable.is-selected {
 .motion-diag-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 12px;
+}
+
+.motion-diag-actions .btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .motion-banner {
@@ -4140,11 +4272,17 @@ button.tag-stat-row.is-clickable.is-selected {
 
 .profile-editor {
   margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-color);
+  padding: 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-subtle) 65%, var(--bg-surface));
+  border: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.profile-editor .duration-item {
+  background: var(--bg-surface);
 }
 
 .profile-name-input {
@@ -4204,7 +4342,11 @@ button.tag-stat-row.is-clickable.is-selected {
 .select-control:focus-visible,
 .tag-add-input:focus-visible,
 .manual-input:focus-visible,
-.win-ctrl-btn:focus-visible {
+.win-ctrl-btn:focus-visible,
+.motion-chip-toggle:focus-visible,
+.motion-state-btn:focus-visible,
+.motion-scenario-btn:focus-visible,
+.motion-clip-item:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--brand-pink) 55%, transparent);
   outline-offset: 2px;
 }
