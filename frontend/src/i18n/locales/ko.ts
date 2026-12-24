@@ -143,9 +143,9 @@ export const ko: Messages = {
   "settings.winClose": "창 닫기",
   "settings.sidebarAria": "설정 카테고리",
   "settings.navFocus": "집중 리듬",
-  "settings.navAudio": "사운드 및 집중 가드",
-  "settings.navAppearance": "외관 및 펫",
-  "settings.navAdvanced": "단축키 및 고급",
+  "settings.navAudio": "사운드·가드",
+  "settings.navAppearance": "외관·캐릭터",
+  "settings.navAdvanced": "단축키·고급",
   "settings.stepperDecrease": "{label} 감소",
   "settings.stepperIncrease": "{label} 증가",
 

@@ -2220,6 +2220,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <button
                 key={item.id}
                 type="button"
+                title={item.label}
                 className={`sidebar-nav-btn${section === item.id ? " is-active" : ""}`}
                 onClick={() => {
                   setSection(item.id);

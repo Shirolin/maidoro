@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo } from "react";
+import React, { createContext, useContext, useEffect, useMemo } from "react";
 import type { Phase, TimerMode } from "../types";
 import { en } from "./locales/en";
 import { ja } from "./locales/ja";
@@ -136,6 +136,12 @@ export const I18nProvider: React.FC<{ locale: Locale; children: React.ReactNode 
   locale,
   children,
 }) => {
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = locale;
+    }
+  }, [locale]);
+
   const value = useMemo<I18nContextValue>(
     () => ({
       locale,

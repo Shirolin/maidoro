@@ -106,6 +106,10 @@ function formatSecondsCompact(sec: number): string {
   return `${sec.toFixed(2)}s`;
 }
 
+function normalizeStateToken(raw: string): string {
+  return raw.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
 function computeScenarioTotalMs(scenarioId: MotionScenarioId): number {
   const def = MOTION_SCENARIOS[scenarioId];
   return def.steps.reduce((sum, step) => sum + step.delayMs, 0);
@@ -157,7 +161,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
   themeVersion,
   onToast,
 }) => {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const inlinePreviewLabel = t("motion.inlinePreview");
   const formatGradeLabel = useCallback(
     (grade: AuditGrade): string => {
@@ -960,16 +964,21 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                       const hasEnter = Boolean(tr.enter);
                       const hasExit = Boolean(tr.exit);
                       const isActive = targetState === st.id;
+                      const label = t(st.labelKey);
+                      const hideCode =
+                        locale === "en" &&
+                        normalizeStateToken(label) === normalizeStateToken(st.id);
                       return (
                         <button
                           key={st.id}
                           type="button"
+                          title={hideCode ? `${label} (${st.id})` : undefined}
                           className={`motion-state-btn${isActive ? " is-active" : ""}`}
                           onClick={() => handleSelectState(st.id)}
                         >
                           <span className="motion-state-btn-text">
-                            <span>{t(st.labelKey)}</span>
-                            <span className="motion-state-code">{st.id}</span>
+                            <span>{label}</span>
+                            {!hideCode && <span className="motion-state-code">{st.id}</span>}
                           </span>
                           {(hasEnter || hasExit) && (
                             <span className="motion-tr-badges" aria-label={t("motion.hasTransitionsAria")}>

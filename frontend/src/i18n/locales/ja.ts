@@ -143,9 +143,9 @@ export const ja: Messages = {
   "settings.winClose": "ウィンドウを閉じる",
   "settings.sidebarAria": "設定カテゴリ",
   "settings.navFocus": "集中リズム",
-  "settings.navAudio": "音声と集中ガード",
-  "settings.navAppearance": "外観とペット",
-  "settings.navAdvanced": "ショートカットと詳細",
+  "settings.navAudio": "音声・ガード",
+  "settings.navAppearance": "外観・キャラ",
+  "settings.navAdvanced": "詳細設定",
   "settings.stepperDecrease": "{label}を減らす",
   "settings.stepperIncrease": "{label}を増やす",
 

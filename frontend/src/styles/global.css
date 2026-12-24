@@ -60,6 +60,17 @@
     sans-serif;
 }
 
+:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+:lang(ja),
+:lang(zh) {
+  line-break: strict;
+  overflow-wrap: break-word;
+}
+
 *,
 *::before,
 *::after {

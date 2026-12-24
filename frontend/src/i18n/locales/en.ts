@@ -142,10 +142,10 @@ export const en: Messages = {
   "settings.winMaximize": "Maximize / Restore",
   "settings.winClose": "Close window",
   "settings.sidebarAria": "Settings categories",
-  "settings.navFocus": "Focus Rhythm",
+  "settings.navFocus": "Focus",
   "settings.navAudio": "Audio & Guard",
-  "settings.navAppearance": "Appearance & Pet",
-  "settings.navAdvanced": "Hotkeys & Advanced",
+  "settings.navAppearance": "Appearance",
+  "settings.navAdvanced": "Advanced",
   "settings.stepperDecrease": "Decrease {label}",
   "settings.stepperIncrease": "Increase {label}",
 
