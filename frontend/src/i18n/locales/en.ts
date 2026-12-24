@@ -113,7 +113,7 @@ export const en: Messages = {
   "note.title": "Focus Note",
   "note.placeholder": "Jot down what you want to finish this round…",
   "note.clearTitle": "Clear note",
-  "note.hint": "Archived on completion · Press Enter to save & close",
+  "note.hint": "Auto-archived · Enter to save",
 
   "tasks.title": "Today",
   "tasks.progress": "{done}/{total}",

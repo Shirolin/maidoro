@@ -113,7 +113,7 @@ export const ja: Messages = {
   "note.title": "このラウンドの集中メモ",
   "note.placeholder": "このラウンドで取り組みたいことを一言…",
   "note.clearTitle": "メモをクリア",
-  "note.hint": "完了時に自動で記録 · Enter で保存して閉じる",
+  "note.hint": "完了時に自動記録 · Enterで保存",
 
   "tasks.title": "今日のタスク",
   "tasks.progress": "{done}/{total}",

@@ -409,7 +409,7 @@ export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
               {t("breakGuide.done")}
             </button>
           ) : preview ? (
-            <button type="button" className="break-guide-btn is-primary" onClick={handleDismiss}>
+            <button type="button" className="break-guide-btn is-soft-primary" onClick={handleDismiss}>
               {t("breakGuide.closePreview")}
             </button>
           ) : (

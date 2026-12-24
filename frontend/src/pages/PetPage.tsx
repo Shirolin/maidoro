@@ -22,7 +22,7 @@ import {
 import { OctopusMark } from "../components/OctopusMark";
 import { PetMediaCrossfade, type MediaDebugOptions } from "../components/PetMediaCrossfade";
 import { PetVfxLayer, type VfxBurstEvent, type VfxBurstKind } from "../components/PetVfxLayer";
-import type { AppStatePayload, InputRect, PetVisualState, ThemeVariant } from "../types";
+import type { AppearanceMode, AppStatePayload, InputRect, PetVisualState, ThemeVariant } from "../types";
 import { useI18n } from "../i18n";
 import { clamp, formatMMSS } from "../utils/format";
 import { DEFAULT_AMBIENT_SETTINGS, ambientMixer } from "../utils/ambient";
@@ -1518,13 +1518,37 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     "--pet-opacity": String(effectiveOpacity),
   } as React.CSSProperties;
 
+  const [systemDark, setSystemDark] = useState<boolean>(
+    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  useEffect(() => {
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    setSystemDark(mql.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+  const appearance: AppearanceMode = settings.appearance ?? "system";
+  const effectiveDark =
+    appearance === "dark"
+      ? true
+      : appearance === "light"
+        ? false
+        : isMyGoRuntime() && typeof state.effectiveDark === "boolean"
+          ? state.effectiveDark
+          : systemDark;
+
   const spriteDim = Math.round(BASE_SPRITE_SIZE * scale);
   const spriteFilterStyle = stateFilter
     ? `${stateFilter} drop-shadow(0 4px 10px rgba(38, 48, 86, 0.14))`
     : undefined;
 
   return (
-    <div className="pet-viewport" ref={viewportRef}>
+    <div
+      className="pet-viewport"
+      ref={viewportRef}
+      data-appearance={effectiveDark ? "dark" : "light"}
+    >
       <div
         className={`pet-root${windowState.clickThrough ? " is-click-through" : ""}`}
         style={rootStyle}
@@ -1977,7 +2001,12 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                           handleOpenTaskFlyout();
                         }}
                       >
-                        <span className="pet-task-pill-icon" aria-hidden="true">🍅</span>
+                        <span className="pet-task-pill-icon" aria-hidden="true">
+                          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M8 4.4c-3.1 0-5.4 2-5.4 4.9 0 2.7 2.2 4.5 5.4 4.5s5.4-1.8 5.4-4.5c0-2.9-2.3-4.9-5.4-4.9Z" fill="currentColor" fillOpacity="0.18" />
+                            <path d="M8 4.4V2.4M6.1 3.3c.7.4 1.3.7 1.9 1.1.6-.4 1.2-.7 1.9-1.1" />
+                          </svg>
+                        </span>
                         <span className="pet-task-pill-title">{activeTask.title}</span>
                         <span className="pet-task-pill-count tabular-nums">
                           {activeTask.completedPomodoros}/{activeTask.estimatedPomodoros}

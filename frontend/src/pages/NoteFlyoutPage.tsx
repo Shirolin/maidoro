@@ -122,41 +122,46 @@ export const NoteFlyoutPage: React.FC<NoteFlyoutPageProps> = ({ state }) => {
           <span className="note-flyout-count tabular-nums">{draft.length}/120</span>
         </div>
         <div className="note-flyout-row">
-          <input
-            ref={inputRef}
-            type="text"
-            className="note-flyout-input"
-            maxLength={120}
-            placeholder={t("note.placeholder")}
-            value={draft}
-            onChange={(e) => handleChange(e.target.value)}
-            onBlur={() => commit()}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                commit();
-                void CloseNoteFlyout().catch(() => {});
-              }
-            }}
-          />
-          {draft.trim() && (
-            <button
-              type="button"
-              className="note-flyout-btn"
-              title={t("note.clearTitle")}
-              onClick={() => {
-                if (debounceRef.current !== null) {
-                  window.clearTimeout(debounceRef.current);
-                  debounceRef.current = null;
+          <div className="note-flyout-input-wrap">
+            <input
+              ref={inputRef}
+              type="text"
+              className={`note-flyout-input${draft.trim() ? " has-clear" : ""}`}
+              maxLength={120}
+              placeholder={t("note.placeholder")}
+              value={draft}
+              onChange={(e) => handleChange(e.target.value)}
+              onBlur={() => commit()}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  commit();
+                  void CloseNoteFlyout().catch(() => {});
                 }
-                setDraft("");
-                void UpdateSettings({ activeNote: "" }).catch(() => {});
-                focusInput();
               }}
-            >
-              {t("common.clear")}
-            </button>
-          )}
+            />
+            {draft.trim() && (
+              <button
+                type="button"
+                className="note-flyout-clear-btn"
+                title={t("note.clearTitle")}
+                aria-label={t("common.clear")}
+                onClick={() => {
+                  if (debounceRef.current !== null) {
+                    window.clearTimeout(debounceRef.current);
+                    debounceRef.current = null;
+                  }
+                  setDraft("");
+                  void UpdateSettings({ activeNote: "" }).catch(() => {});
+                  focusInput();
+                }}
+              >
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                  <path d="M3 3l6 6M9 3L3 9" />
+                </svg>
+              </button>
+            )}
+          </div>
           <button type="submit" className="note-flyout-btn is-primary">
             {t("common.done")}
           </button>

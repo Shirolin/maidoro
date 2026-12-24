@@ -113,7 +113,7 @@ export const ko: Messages = {
   "note.title": "이번 라운드 집중 메모",
   "note.placeholder": "이번 라운드에 끝낼 일을 한 줄로 적어 보세요…",
   "note.clearTitle": "메모 지우기",
-  "note.hint": "완료 시 자동 기록 · Enter로 저장 및 닫기",
+  "note.hint": "완료 시 자동 기록 · Enter로 저장",
 
   "tasks.title": "오늘의 할 일",
   "tasks.progress": "{done}/{total}",
