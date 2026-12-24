@@ -90,6 +90,20 @@ func IsFullscreenSnapshot(snap ForegroundSnapshot) bool {
 		snap.WindowRect.Bottom >= snap.MonitorRect.Bottom
 }
 
+// ShouldSkipIdlePause reports whether idle should not be treated as leaving:
+// fullscreen, presentation, D3D games, or a meeting/recording whitelist process.
+func ShouldSkipIdlePause(snap ForegroundSnapshot, whitelist []string) bool {
+	if IsFullscreenSnapshot(snap) {
+		return true
+	}
+	switch snap.NotificationState {
+	case QUNSBusy, QUNSRunningD3DFullScreen, QUNSPresentationMode:
+		return true
+	}
+	ok, _ := MatchAutoHideProcess(snap.Window.ProcessName, whitelist)
+	return ok
+}
+
 // EvaluateAutoHide decides whether the pet should hide and/or mute for this snapshot.
 func EvaluateAutoHide(snap ForegroundSnapshot, cfg store.AutoHideSettings) AutoHideDecision {
 	if !cfg.HidePet && !cfg.MuteSound {

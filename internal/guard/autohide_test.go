@@ -62,6 +62,31 @@ func TestIsFullscreenSnapshotNotificationStates(t *testing.T) {
 	}
 }
 
+func TestSessionLockedFalseOnUnlockedDesktop(t *testing.T) {
+	if SessionLocked() {
+		t.Fatal("expected current unlocked desktop not to report locked")
+	}
+}
+
+func TestShouldSkipIdlePause(t *testing.T) {
+	whitelist := []string{"wemeetapp.exe"}
+	if !ShouldSkipIdlePause(ForegroundSnapshot{NotificationState: QUNSPresentationMode}, whitelist) {
+		t.Fatal("presentation should skip idle pause")
+	}
+	if !ShouldSkipIdlePause(ForegroundSnapshot{
+		Window:            WindowInfo{ProcessName: "wemeetapp.exe"},
+		NotificationState: QUNSAcceptsNotifications,
+	}, whitelist) {
+		t.Fatal("meeting process should skip idle pause")
+	}
+	if ShouldSkipIdlePause(ForegroundSnapshot{
+		Window:            WindowInfo{ProcessName: "code.exe"},
+		NotificationState: QUNSAcceptsNotifications,
+	}, whitelist) {
+		t.Fatal("ordinary editor should not skip idle pause")
+	}
+}
+
 func TestIsFullscreenSnapshotBounds(t *testing.T) {
 	monitor := Rect{Left: 0, Top: 0, Right: 1920, Bottom: 1080}
 	cover := ForegroundSnapshot{

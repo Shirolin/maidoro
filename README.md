@@ -51,7 +51,7 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 - **Extend Current Round & Flow Overtime (#1)**: `+5 min` in the last minute or while waiting at zero; extended time is merged into the same focus record. The "Flow overtime" switch in Focus Rhythm (default off) plays a soft cue at zero and switches to a `+MM:SS` count-up that settles into a break when you finish.
 - **Lightweight Today's Task Queue (#2)**: A dedicated focusable `#/tasks` flyout with single-level tasks (title, estimated pomodoros, tag, reorder/delete/clear completed). The selected task increments on each completed round and feeds its title/tag into the record; stored in `tasks.json`, compatible with legacy backups.
 - **Smart Auto-Hide / Silent (#3)**: Automatically hides the pet and mutes alert sounds for fullscreen apps or whitelisted meeting/recording processes, restoring on exit. Ships with 7 common meeting/recording processes and three default-on switches; auto-hide and manual hide stay independent, in-memory only, zero CGO.
-- **Gentle Break Guidance (#4)**: Off / lightweight card / soft mask (default card) with 4-7-8 breathing (two rounds, 38s) and 20-20-20 eye-rest (20s). Never steals focus or locks the screen; always skippable or postponable by 2 minutes.
+- **Gentle Break Guidance (#4)**: Off / lightweight card / soft mask (default off) with 4-7-8 breathing (two rounds, 38s) and 20-20-20 eye-rest (20s). Never steals focus or locks the screen; always skippable or postponable by 2 minutes.
 - **Local Achievement Badge Wall (#5)**: Six badges (First Encounter, Morning Companion, Night Watch, Flow Stealth, Seven-Day Promise, Tempered Steel) derived live from local records. Existing users get silent unlocks with no popup spam; theme packs can add bond-level / festival easter eggs via `variants` (`minBondLevel` / `festival`) and `hiddenDialogues`.
 - **Focus Rhythm Analytics (#6)**: A "Focus Rhythm" stats card with 24-hour, 6-block, weekday distributions and a golden focus window summary, filterable by 30 days / 90 days / all and by tag, with no new dependencies.
 - **Sound Experience Upgrade (#7)**: Pure Web Audio focus ticking (own volume, focus-only), a local custom looping ambient track (MP3/WAV/OGG/FLAC, ≤ 50 MiB, fading with focus and degrading gracefully if missing or undecodable), and an optional fade-in alert chime.
@@ -61,6 +61,7 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 
 #### ⏱️ Authoritative Go Pomodoro & Flow Stopwatch Engine
 - Driven by monotonic clocks + wall-clock deadlines (`internal/timer`) with accurate sleep-resume catch-up (never cascades missed rounds).
+- **Pause on lock / idle**: Pauses the current round when the screen locks, the PC sleeps, or idle time reaches the configured threshold (default on, 5 minutes). Idle pause rewinds to the last input; fullscreen, presentation, and meetings are not treated as away. Resume is manual.
 - Supports **Classic Countdown** (`25/5`, `50/10`, `90/20` quick presets) and **Flow Stopwatch** (counts up from `00:00` and chains directly into a break on finish).
 - Skipping ≥ 60s logs incomplete focus time without incrementing round count; reset writes nothing.
 

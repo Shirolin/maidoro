@@ -31,8 +31,11 @@ func TestStoreAtomicWriteAndDefaults(t *testing.T) {
 	if cfg.OvertimeEnabled {
 		t.Fatalf("expected default OvertimeEnabled=false, got %+v", cfg)
 	}
-	if cfg.BreakGuide.Mode != BreakGuideModeCard || cfg.BreakGuide.Kind != BreakGuideKindBreathing {
-		t.Fatalf("expected default BreakGuide card/breathing, got %+v", cfg.BreakGuide)
+	if cfg.BreakGuide.Mode != BreakGuideModeOff || cfg.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("expected default BreakGuide off/breathing, got %+v", cfg.BreakGuide)
+	}
+	if !cfg.AutoPause.PauseOnLock || !cfg.AutoPause.PauseOnIdle || cfg.AutoPause.IdlePauseMinutes != 5 {
+		t.Fatalf("expected default AutoPause lock+idle/5min, got %+v", cfg.AutoPause)
 	}
 
 	// Save custom settings including cleared hotkey, then overwrite to test atomic replace.
@@ -250,11 +253,14 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	if cfg.OvertimeEnabled {
 		t.Fatalf("expected default OvertimeEnabled=false on legacy load, got %+v", cfg)
 	}
-	if cfg.BreakGuide.Mode != BreakGuideModeCard || cfg.BreakGuide.Kind != BreakGuideKindBreathing {
-		t.Fatalf("expected default breakGuide card/breathing on legacy load, got %+v", cfg.BreakGuide)
+	if cfg.BreakGuide.Mode != BreakGuideModeOff || cfg.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("expected default breakGuide off/breathing on legacy load, got %+v", cfg.BreakGuide)
 	}
 	if !cfg.AutoHide.HidePet || !cfg.AutoHide.MuteSound || !cfg.AutoHide.DetectFullscreen || len(cfg.AutoHide.WhitelistProcesses) == 0 {
 		t.Fatalf("expected default autoHide preserved on legacy load, got %+v", cfg.AutoHide)
+	}
+	if !cfg.AutoPause.PauseOnLock || !cfg.AutoPause.PauseOnIdle || cfg.AutoPause.IdlePauseMinutes != 5 {
+		t.Fatalf("expected default autoPause preserved on legacy load, got %+v", cfg.AutoPause)
 	}
 
 	// Normalization: trim, dedupe, clamp length, invalid timerMode fallback, ambient & focusGuard clamp.
@@ -275,6 +281,7 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 		TitleKeywords:   []string{" 哔哩哔哩 ", "哔哩哔哩", "YouTube"},
 	}
 	cfg.DailyGoalMinutes = 5 // clamps to 15
+	cfg.AutoPause.IdlePauseMinutes = 99
 	cfg.WellnessReminders = false
 	cfg.WheelScaleMode = "invalid-mode" // falls back to ctrl
 	cfg.PetOpacity = 0.2                // clamps to 0.6
@@ -301,6 +308,9 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	}
 	if loaded.DailyGoalMinutes != 15 || loaded.WellnessReminders || loaded.WheelScaleMode != WheelScaleCtrl || loaded.PetOpacity != 0.6 {
 		t.Fatalf("unexpected normalized dailyGoal/wellness/wheelScaleMode/petOpacity: %+v", loaded)
+	}
+	if loaded.AutoPause.IdlePauseMinutes != 30 {
+		t.Fatalf("expected idlePauseMinutes clamped to 30, got %+v", loaded.AutoPause)
 	}
 	loaded.PetOpacity = 1.5 // clamps to 1.0
 	if err := st.SaveSettings(loaded); err != nil {
@@ -1143,8 +1153,8 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSettings: %v", err)
 	}
-	if cfg.BreakGuide.Mode != BreakGuideModeCard || cfg.BreakGuide.Kind != BreakGuideKindBreathing {
-		t.Fatalf("expected default breakGuide card/breathing, got %+v", cfg.BreakGuide)
+	if cfg.BreakGuide.Mode != BreakGuideModeOff || cfg.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("expected default breakGuide off/breathing, got %+v", cfg.BreakGuide)
 	}
 
 	cfg.BreakGuide = BreakGuideSettings{Mode: BreakGuideModeMask, Kind: BreakGuideKindEyeRest}
@@ -1167,8 +1177,8 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSettings after invalid: %v", err)
 	}
-	if normalized.BreakGuide.Mode != BreakGuideModeCard || normalized.BreakGuide.Kind != BreakGuideKindBreathing {
-		t.Fatalf("expected invalid mode/kind normalized to default card/breathing, got %+v", normalized.BreakGuide)
+	if normalized.BreakGuide.Mode != BreakGuideModeOff || normalized.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("expected invalid mode/kind normalized to default off/breathing, got %+v", normalized.BreakGuide)
 	}
 
 	legacyJSON := `{"focusMinutes":25,"shortBreakMinutes":5,"longBreakMinutes":15,"roundsBeforeLongBreak":4,"soundEnabled":true,"soundVolume":0.7,"activeTheme":"pink-maid"}`
@@ -1184,8 +1194,8 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSettings missing breakGuide: %v", err)
 	}
-	if legacyCfg.BreakGuide.Mode != BreakGuideModeCard || legacyCfg.BreakGuide.Kind != BreakGuideKindBreathing {
-		t.Fatalf("legacy JSON missing breakGuide should default to card/breathing, got %+v", legacyCfg.BreakGuide)
+	if legacyCfg.BreakGuide.Mode != BreakGuideModeOff || legacyCfg.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("legacy JSON missing breakGuide should default to off/breathing, got %+v", legacyCfg.BreakGuide)
 	}
 
 	exportCfg, err := st.LoadSettings()
@@ -1248,8 +1258,8 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restore legacy without breakGuide: %v", err)
 	}
-	if legacyRes.Settings.BreakGuide.Mode != BreakGuideModeCard || legacyRes.Settings.BreakGuide.Kind != BreakGuideKindBreathing {
-		t.Fatalf("legacy backup must keep default breakGuide card/breathing, got %+v", legacyRes.Settings.BreakGuide)
+	if legacyRes.Settings.BreakGuide.Mode != BreakGuideModeOff || legacyRes.Settings.BreakGuide.Kind != BreakGuideKindBreathing {
+		t.Fatalf("legacy backup must keep default breakGuide off/breathing, got %+v", legacyRes.Settings.BreakGuide)
 	}
 }
 

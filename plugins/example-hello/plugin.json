@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "example-hello",
+  "name": "Example Hello",
+  "version": "0.2.0",
+  "description": "Official sample sidecar using the unified HTTP + SSE API and declarative settings.",
+  "command": "example-hello.exe",
+  "args": [],
+  "events": ["focus.started", "focus.completed", "break.started"],
+  "permissions": ["timer:read", "notify", "kv"],
+  "settingsSchema": [
+    {
+      "key": "greeting",
+      "label": "Focus Greeting",
+      "type": "string",
+      "description": "Notification body sent when focus starts.",
+      "placeholder": "Focus started!",
+      "default": "example-hello received a focus event"
+    },
+    {
+      "key": "notifyOnFocus",
+      "label": "Notify on Focus Start",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}

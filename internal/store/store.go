@@ -145,16 +145,39 @@ func DefaultAutoHideSettings() AutoHideSettings {
 	}
 }
 
+// AutoPauseSettings holds lock-screen and idle auto-pause preferences.
+type AutoPauseSettings struct {
+	PauseOnLock      bool `json:"pauseOnLock"`
+	PauseOnIdle      bool `json:"pauseOnIdle"`
+	IdlePauseMinutes int  `json:"idlePauseMinutes"`
+}
+
+const (
+	defaultIdlePauseMinutes = 5
+	minIdlePauseMinutes     = 1
+	maxIdlePauseMinutes     = 30
+)
+
+// DefaultAutoPauseSettings pauses a running round when the screen locks or the
+// user has been idle, so away time is not counted as focus.
+func DefaultAutoPauseSettings() AutoPauseSettings {
+	return AutoPauseSettings{
+		PauseOnLock:      true,
+		PauseOnIdle:      true,
+		IdlePauseMinutes: defaultIdlePauseMinutes,
+	}
+}
+
 // BreakGuideSettings holds gentle rest-guide preferences shown during breaks.
 type BreakGuideSettings struct {
 	Mode string `json:"mode"` // "off" | "card" | "mask"
 	Kind string `json:"kind"` // "breathing" | "eyeRest"
 }
 
-// DefaultBreakGuideSettings returns gentle defaults (lightweight card guide enabled by default).
+// DefaultBreakGuideSettings returns the opt-in defaults (guide off until enabled in Settings).
 func DefaultBreakGuideSettings() BreakGuideSettings {
 	return BreakGuideSettings{
-		Mode: BreakGuideModeCard,
+		Mode: BreakGuideModeOff,
 		Kind: BreakGuideKindBreathing,
 	}
 }
@@ -238,6 +261,7 @@ type Settings struct {
 	WellnessReminders     bool               `json:"wellnessReminders"`
 	OvertimeEnabled       bool               `json:"overtimeEnabled"`
 	BreakGuide            BreakGuideSettings `json:"breakGuide"`
+	AutoPause             AutoPauseSettings  `json:"autoPause"`
 	WheelScaleMode        string             `json:"wheelScaleMode,omitempty"`
 	PetOpacity            float64            `json:"petOpacity,omitempty"`
 	Language              string             `json:"language,omitempty"`
@@ -246,6 +270,9 @@ type Settings struct {
 	Profiles              []FocusProfile     `json:"profiles"`
 	ActiveProfileID       string             `json:"activeProfileId,omitempty"`
 	NoteSync              NoteSyncSettings   `json:"noteSync"`
+	Automation            AutomationSettings `json:"automation"`
+	MediaSync             MediaSyncSettings  `json:"mediaSync"`
+	Plugins               PluginSettings     `json:"plugins"`
 }
 
 // DefaultSettings returns the default application settings.
@@ -270,6 +297,7 @@ func DefaultSettings() Settings {
 		DailyGoalMinutes:      100,
 		WellnessReminders:     true,
 		BreakGuide:            DefaultBreakGuideSettings(),
+		AutoPause:             DefaultAutoPauseSettings(),
 		WheelScaleMode:        WheelScaleCtrl,
 		PetOpacity:            1.0,
 		Language:              i18n.System,
@@ -277,6 +305,9 @@ func DefaultSettings() Settings {
 		SoundFadeInSec:        defaultSoundFadeInSec,
 		Profiles:              DefaultFocusProfiles(),
 		NoteSync:              DefaultNoteSyncSettings(),
+		Automation:            DefaultAutomationSettings(),
+		MediaSync:             DefaultMediaSyncSettings(),
+		Plugins:               DefaultPluginSettings(),
 	}
 }
 
@@ -652,8 +683,12 @@ func normalizeSettings(s Settings) Settings {
 	if s.BreakGuide.Kind != BreakGuideKindEyeRest {
 		s.BreakGuide.Kind = BreakGuideKindBreathing
 	}
+	s.AutoPause.IdlePauseMinutes = clampOrDefaultInt(s.AutoPause.IdlePauseMinutes, defaultIdlePauseMinutes, minIdlePauseMinutes, maxIdlePauseMinutes)
 
 	s.NoteSync = normalizeNoteSyncSettings(s.NoteSync)
+	s.Automation = normalizeAutomationSettings(s.Automation)
+	s.MediaSync = normalizeMediaSyncSettings(s.MediaSync)
+	s.Plugins = normalizePluginSettings(s.Plugins)
 
 	s.Profiles = normalizeFocusProfiles(s.Profiles)
 	s.ActiveProfileID = strings.TrimSpace(s.ActiveProfileID)
@@ -798,6 +833,8 @@ func cloneSettings(cfg Settings) Settings {
 	cfg.FocusGuard.TitleKeywords = slices.Clone(cfg.FocusGuard.TitleKeywords)
 	cfg.AutoHide.WhitelistProcesses = slices.Clone(cfg.AutoHide.WhitelistProcesses)
 	cfg.Profiles = cloneFocusProfiles(cfg.Profiles)
+	cfg.Automation = cloneAutomationSettings(cfg.Automation)
+	cfg.Plugins = clonePluginSettings(cfg.Plugins)
 	return cfg
 }
 
@@ -1207,7 +1244,7 @@ func (s *Store) ExportBackupToFile(targetPath string) (int, error) {
 		Format:       BackupFormat,
 		Version:      BackupVersion,
 		ExportedAt:   time.Now(),
-		Settings:     cloneSettings(cfg),
+		Settings:     RedactBackupSettings(cfg),
 		WindowState:  ws,
 		Records:      slices.Clone(recs),
 		Tasks:        &tasksCopy,

@@ -8,8 +8,8 @@ export const BREATHING_CYCLES = 2;
 export const BREATHING_TOTAL_MS = BREATHING_CYCLE_MS * BREATHING_CYCLES;
 export const EYE_REST_TOTAL_MS = 20_000;
 
-export const ORB_SCALE_MIN = 0.78;
-export const ORB_SCALE_MAX = 1.18;
+export const ORB_SCALE_MIN = 0.76;
+export const ORB_SCALE_MAX = 1.08;
 
 export type BreakGuidePhase = "inhale" | "hold" | "exhale" | "lookAway" | "done";
 

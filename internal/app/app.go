@@ -16,8 +16,12 @@ import (
 
 	"github.com/egoist/mygo"
 	"maidoro/internal/assets"
+	"maidoro/internal/automation"
+	"maidoro/internal/events"
 	"maidoro/internal/guard"
 	"maidoro/internal/i18n"
+	"maidoro/internal/media"
+	"maidoro/internal/plugin"
 	"maidoro/internal/store"
 	"maidoro/internal/theme"
 	"maidoro/internal/timer"
@@ -62,6 +66,7 @@ type SettingsPatch struct {
 	WellnessReminders     *bool                     `json:"wellnessReminders,omitempty"`
 	OvertimeEnabled       *bool                     `json:"overtimeEnabled,omitempty"`
 	BreakGuide            *store.BreakGuideSettings `json:"breakGuide,omitempty"`
+	AutoPause             *store.AutoPauseSettings  `json:"autoPause,omitempty"`
 	WheelScaleMode        *string                   `json:"wheelScaleMode,omitempty"`
 	PetOpacity            *float64                  `json:"petOpacity,omitempty"`
 	Language              *string                   `json:"language,omitempty"`
@@ -70,6 +75,8 @@ type SettingsPatch struct {
 	Profiles              *[]store.FocusProfile     `json:"profiles,omitempty"`
 	ActiveProfileID       *string                   `json:"activeProfileId,omitempty"`
 	NoteSync              *store.NoteSyncSettings   `json:"noteSync,omitempty"`
+	Automation            *store.AutomationSettings `json:"automation,omitempty"`
+	MediaSync             *store.MediaSyncSettings  `json:"mediaSync,omitempty"`
 }
 
 // InputRect represents an interactive bounding box in window DIPs.
@@ -162,6 +169,11 @@ type Controller struct {
 	guardEval      *guard.Evaluator
 	windowProvider guard.WindowProvider
 	userThemesDir  string
+	bus            *events.Bus
+	webhook        *automation.Dispatcher
+	localAPI       *automation.Server
+	media          *media.Coordinator
+	plugins        *plugin.Manager
 
 	mu                   sync.Mutex
 	settings             store.Settings
@@ -199,6 +211,11 @@ type Controller struct {
 	releaseKeepRunning func()
 	offThemeUpdated    func()
 	offTrayAppearance  func()
+	offLockScreen      func()
+	offUnlockScreen    func()
+	idleTimeFn         func() time.Duration
+	lockStateFn        func() bool
+	sessionLocked      atomic.Bool
 
 	savePosMu    sync.Mutex
 	savePosTimer *time.Timer
@@ -266,6 +283,7 @@ func NewController() (*Controller, error) {
 		windowState:          ws,
 		lastBondLevel:        initialBond.Level,
 		lastGoalAchievedDate: initialGoalDate,
+		bus:                  events.NewBus(),
 	}
 
 	c.engine = timer.New(timer.Options{
@@ -292,12 +310,14 @@ func (c *Controller) Start() {
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
 	c.releaseKeepRunning = mygo.Power.KeepRunning("Maidoro Pomodoro Timer")
-	mygo.Power.OnSuspend(func() {
-		// Nothing to stop; wallDeadline handles elapsed sleep time on resume.
-	})
+	mygo.Power.OnSuspend(c.handleSuspend)
 	mygo.Power.OnResume(func() {
 		c.engine.HandleResume(time.Now())
 	})
+	c.idleTimeFn = mygo.Power.IdleTime
+	c.lockStateFn = guard.SessionLocked
+	c.offLockScreen = mygo.Power.OnLockScreen(c.handleLockScreen)
+	c.offUnlockScreen = mygo.Power.OnUnlockScreen(c.handleUnlockScreen)
 
 	c.createPetWindow()
 	c.createTray()
@@ -319,6 +339,8 @@ func (c *Controller) Start() {
 		}
 	}
 
+	c.startIntegrations()
+
 	go c.engine.Run(c.ctx, 250*time.Millisecond)
 	go c.runFocusGuardLoop(c.ctx)
 	go func() {
@@ -336,6 +358,11 @@ func (c *Controller) Shutdown() {
 	if c.cancel != nil {
 		c.cancel()
 	}
+	c.stopIntegrations()
+	if c.bus != nil {
+		c.bus.Close()
+		c.bus = nil
+	}
 	c.flushWindowStateSave()
 	mygo.GlobalShortcut.UnregisterAll()
 	if c.releaseKeepRunning != nil {
@@ -349,6 +376,14 @@ func (c *Controller) Shutdown() {
 	if c.offTrayAppearance != nil {
 		c.offTrayAppearance()
 		c.offTrayAppearance = nil
+	}
+	if c.offLockScreen != nil {
+		c.offLockScreen()
+		c.offLockScreen = nil
+	}
+	if c.offUnlockScreen != nil {
+		c.offUnlockScreen()
+		c.offUnlockScreen = nil
 	}
 	c.stopBreakGuideSnoozeTimer()
 	c.mu.Lock()
@@ -476,13 +511,13 @@ func (c *Controller) createTray() {
 	c.trayToggleItem = &mygo.MenuItem{
 		Label: i18n.T(locale, "tray.startFocus"),
 		Click: func(*mygo.MenuItem, *mygo.Window) {
-			c.engine.Toggle()
+			c.TimerToggle()
 		},
 	}
 	c.traySkipItem = &mygo.MenuItem{
 		Label: i18n.T(locale, "tray.skipPhase"),
 		Click: func(*mygo.MenuItem, *mygo.Window) {
-			c.engine.Skip()
+			c.TimerSkip()
 		},
 	}
 	c.trayVisibleItem = &mygo.MenuItem{
@@ -699,7 +734,7 @@ func (c *Controller) registerHotkeys() {
 
 	locale := i18n.Resolve(cfg.Language)
 	reg(cfg.HotkeyToggle, "maidoro-toggle", i18n.T(locale, "hotkey.toggle"), func() {
-		c.engine.Toggle()
+		c.TimerToggle()
 	})
 	reg(cfg.HotkeyVisibility, "maidoro-visibility", i18n.T(locale, "hotkey.visibility"), func() {
 		c.togglePetVisibility()
@@ -766,6 +801,13 @@ func (c *Controller) onRecord(rec store.Record) {
 		if err := c.syncDailyNote(now); err != nil {
 			log.Printf("maidoro: sync daily note failed: %v", err)
 		}
+		cp := rec
+		c.publish(events.Event{
+			Type:     events.FocusCompleted,
+			Record:   &cp,
+			Snapshot: snapshotPtr(c.TimerSnapshot()),
+			Task:     c.activeTaskPtr(),
+		})
 	}
 }
 
@@ -834,6 +876,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	case timer.EventFocusStart:
 		c.guardEval.ClearSnooze()
 		c.dismissBreakGuideIfNotPreview()
+		c.publishTimer(events.FocusStarted, ev.Snapshot)
 		dialogue = makeDialogue("focusStart")
 		sound = makeSound("start")
 	case timer.EventFocusHalf:
@@ -841,6 +884,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	case timer.EventFocusEnd:
 		dialogue = makeDialogue("focusEnd")
 	case timer.EventBreakStart:
+		c.publishTimer(events.BreakStarted, ev.Snapshot)
 		c.guardEval.ClearSnooze()
 		if wellnessEnabled {
 			dialogue = makeDialogue("wellness")
@@ -858,6 +902,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		}
 	case timer.EventBreakEnd:
 		c.dismissBreakGuideIfNotPreview()
+		c.publishTimer(events.BreakEnded, ev.Snapshot)
 		dialogue = makeDialogue("breakEnd")
 		sound = makeSound("complete")
 		if !autoHide {
@@ -891,6 +936,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		}
 	case timer.EventPaused:
 		c.guardEval.ResetTracking()
+		c.publishTimer(events.TimerPaused, ev.Snapshot)
 		dialogue = makeDialogue("paused")
 	case timer.EventOvertimeStart:
 		dialogue = &DialogueEvent{
@@ -927,6 +973,8 @@ func (c *Controller) runFocusGuardLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			c.maybePauseForIdle()
+			c.maybePauseForLock()
 			c.sampleWindowAwareness(now)
 		}
 	}
@@ -1597,21 +1645,19 @@ func (a *AppRPC) GetBootstrap() AppStatePayload {
 }
 
 func (a *AppRPC) TimerStart() {
-	a.c.engine.Start()
+	a.c.TimerStart()
 }
 
 func (a *AppRPC) TimerPause() {
-	a.c.engine.Pause()
+	a.c.TimerPause()
 }
 
 func (a *AppRPC) TimerToggle() {
-	a.c.engine.Toggle()
+	a.c.TimerToggle()
 }
 
 func (a *AppRPC) TimerSkip() {
-	a.c.guardEval.ClearSnooze()
-	a.c.dismissBreakGuideIfNotPreview()
-	a.c.engine.Skip()
+	a.c.TimerSkip()
 }
 
 func (a *AppRPC) TimerFinish() {
@@ -1627,9 +1673,7 @@ func (a *AppRPC) TimerExtend(minutes int) {
 }
 
 func (a *AppRPC) TimerReset() {
-	a.c.guardEval.ClearSnooze()
-	a.c.dismissBreakGuideIfNotPreview()
-	a.c.engine.Reset()
+	a.c.TimerReset()
 }
 
 func (a *AppRPC) SnoozeFocusGuard() {
@@ -1748,11 +1792,7 @@ func (a *AppRPC) DeleteRecord(id string) error {
 }
 
 func (a *AppRPC) GetWeeklyReport(weekOffset int) store.WeeklyReport {
-	report, err := a.c.store.WeeklyReport(time.Now(), weekOffset)
-	if err != nil {
-		log.Printf("maidoro: load weekly report failed: %v", err)
-	}
-	return report
+	return a.c.WeeklyReport(weekOffset)
 }
 
 func (a *AppRPC) GetFocusRhythm(rangeKey, tag string) store.FocusRhythm {
@@ -1855,6 +1895,9 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if patch.BreakGuide != nil {
 		cfg.BreakGuide = *patch.BreakGuide
 	}
+	if patch.AutoPause != nil {
+		cfg.AutoPause = *patch.AutoPause
+	}
 	if patch.WheelScaleMode != nil {
 		cfg.WheelScaleMode = *patch.WheelScaleMode
 	}
@@ -1878,6 +1921,12 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	}
 	if patch.NoteSync != nil {
 		cfg.NoteSync = *patch.NoteSync
+	}
+	if patch.Automation != nil {
+		cfg.Automation = *patch.Automation
+	}
+	if patch.MediaSync != nil {
+		cfg.MediaSync = *patch.MediaSync
 	}
 	a.c.mu.Unlock()
 
@@ -1940,6 +1989,12 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if patch.BreakGuide != nil {
 		a.c.applyBreakGuideSettings(prev.BreakGuide, cfg.BreakGuide)
 	}
+	if patch.Automation != nil {
+		a.c.applyAutomationSettings(cfg.Automation)
+	}
+	if patch.MediaSync != nil && a.c.media != nil {
+		a.c.media.SetSettings(cfg.MediaSync)
+	}
 
 	if cfg.ActiveTheme != prev.ActiveTheme ||
 		cfg.TimerMode != prev.TimerMode ||
@@ -1948,6 +2003,7 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 		a.c.refreshTray(a.c.engine.Snapshot())
 	}
 
+	a.c.publish(events.Event{Type: events.SettingsChanged, Snapshot: snapshotPtr(a.c.TimerSnapshot())})
 	a.c.broadcast(nil, nil)
 	return loginErr
 }
@@ -2245,40 +2301,16 @@ func (a *AppRPC) CloseTaskFlyout() {
 }
 
 func (a *AppRPC) AddTask(input store.TaskInput) error {
-	if _, _, err := a.c.store.AddTask(input, time.Now()); err != nil {
-		return err
-	}
-	a.c.broadcast(nil, nil)
-	return nil
+	_, err := a.c.AddTask(input)
+	return err
 }
 
 func (a *AppRPC) UpdateTask(id string, patch store.TaskPatch) error {
-	if _, _, err := a.c.store.UpdateTask(id, patch); err != nil {
-		return err
-	}
-	a.c.broadcast(nil, nil)
-	return nil
+	return a.c.UpdateTask(id, patch)
 }
 
 func (a *AppRPC) ToggleTaskDone(id string) error {
-	task, found, becameDone, _, err := a.c.store.ToggleTaskDone(id, time.Now())
-	if err != nil {
-		return err
-	}
-	if found && becameDone {
-		a.c.mu.Lock()
-		locale := i18n.Resolve(a.c.settings.Language)
-		a.c.mu.Unlock()
-		a.c.broadcast(&DialogueEvent{
-			ID:        a.c.nextID("dlg"),
-			Trigger:   "taskComplete",
-			Text:      i18n.T(locale, "dialogue.taskComplete", task.Title),
-			Timestamp: time.Now().UnixMilli(),
-		}, nil)
-		return nil
-	}
-	a.c.broadcast(nil, nil)
-	return nil
+	return a.c.ToggleTaskDone(id)
 }
 
 func (a *AppRPC) DeleteTask(id string) error {
@@ -2306,11 +2338,7 @@ func (a *AppRPC) ClearCompletedTasks() error {
 }
 
 func (a *AppRPC) SelectActiveTask(id string) error {
-	if _, err := a.c.store.SelectActiveTask(id); err != nil {
-		return err
-	}
-	a.c.broadcast(nil, nil)
-	return nil
+	return a.c.SelectActiveTask(id)
 }
 
 func (a *AppRPC) SettingsMinimize() {
@@ -2647,6 +2675,9 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	a.c.guardEval.ClearSnooze()
 	a.c.reevaluateAutoHide()
 	a.c.applyBreakGuideSettings(prevCfg.BreakGuide, cfg.BreakGuide)
+	a.c.applyAutomationSettings(cfg.Automation)
+	a.c.applyMediaSettings(cfg.MediaSync)
+	a.c.syncPluginsEnabled(cfg.Plugins.EnabledIDs)
 	if cfg.HotkeyToggle != prevCfg.HotkeyToggle ||
 		cfg.HotkeyVisibility != prevCfg.HotkeyVisibility ||
 		cfg.HotkeyClickThrough != prevCfg.HotkeyClickThrough ||
@@ -2783,7 +2814,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	items := []*mygo.MenuItem{
 		{
 			Label: toggleLabel,
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Toggle() },
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.TimerToggle() },
 		},
 	}
 	if canExtendFocus {
@@ -2801,11 +2832,11 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	items = append(items,
 		&mygo.MenuItem{
 			Label: i18n.T(locale, "tray.skipPhase"),
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Skip() },
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.TimerSkip() },
 		},
 		&mygo.MenuItem{
 			Label: i18n.T(locale, "tray.resetPhase"),
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Reset() },
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.TimerReset() },
 		},
 		mygo.Separator(),
 	)

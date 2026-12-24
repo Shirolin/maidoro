@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -60,6 +61,9 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		ctrl.Start()
+		if os.Getenv("MAIDORO_E2E_OPEN_SETTINGS") == "1" {
+			ctrl.RPC().OpenSettings()
+		}
 	})
 
 	if err := mygo.App.Run(); err != nil {
