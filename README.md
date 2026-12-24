@@ -45,7 +45,7 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 
 ---
 
-## Key Features (as of v0.8.0)
+## Key Features (as of v0.9.0)
 
 #### ✨ Focus Experience Upgrades (Issues #1–#10)
 - **Extend Current Round & Flow Overtime (#1)**: `+5 min` in the last minute or while waiting at zero; extended time is merged into the same focus record. The "Flow overtime" switch in Focus Rhythm (default off) plays a soft cue at zero and switches to a `+MM:SS` count-up that settles into a break when you finish.
