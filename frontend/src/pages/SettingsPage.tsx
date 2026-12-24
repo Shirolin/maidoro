@@ -2103,40 +2103,59 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
           </button>
         </nav>
 
-        <div className="window-controls" aria-label={t("settings.winControlsAria")}>
-          <button
-            type="button"
-            className="win-ctrl-btn"
-            title={t("settings.winMinimize")}
-            aria-label={t("settings.winMinimize")}
-            onClick={() => void SettingsMinimize().catch(() => {})}
-          >
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
-              <path d="M2.2 6h7.6" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="win-ctrl-btn"
-            title={t("settings.winMaximize")}
-            aria-label={t("settings.winMaximize")}
-            onClick={() => void SettingsToggleMaximize().catch(() => {})}
-          >
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true">
-              <rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.6" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="win-ctrl-btn is-close"
-            title={t("settings.winClose")}
-            aria-label={t("settings.winClose")}
-            onClick={() => void SettingsClose().catch(() => {})}
-          >
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" aria-hidden="true">
-              <path d="M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8" />
-            </svg>
-          </button>
+        <div className="settings-header-right">
+          {saveStatus !== "idle" && !toast && (
+            <div
+              className={`header-save-pill is-${saveStatus}`}
+              role="status"
+              aria-live="polite"
+            >
+              <span className="header-save-dot" aria-hidden="true" />
+              <span className="header-save-text">
+                {saveStatus === "saving"
+                  ? t("common.saving")
+                  : saveStatus === "saved"
+                    ? t("common.saved")
+                    : t("common.saveFailed")}
+              </span>
+            </div>
+          )}
+
+          <div className="window-controls" aria-label={t("settings.winControlsAria")}>
+            <button
+              type="button"
+              className="win-ctrl-btn"
+              title={t("settings.winMinimize")}
+              aria-label={t("settings.winMinimize")}
+              onClick={() => void SettingsMinimize().catch(() => {})}
+            >
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+                <path d="M2.2 6h7.6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="win-ctrl-btn"
+              title={t("settings.winMaximize")}
+              aria-label={t("settings.winMaximize")}
+              onClick={() => void SettingsToggleMaximize().catch(() => {})}
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true">
+                <rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="win-ctrl-btn is-close"
+              title={t("settings.winClose")}
+              aria-label={t("settings.winClose")}
+              onClick={() => void SettingsClose().catch(() => {})}
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" aria-hidden="true">
+                <path d="M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8" />
+              </svg>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -2295,7 +2314,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         <div className="profile-row-actions">
                           <button
                             type="button"
-                            className="btn btn-xs btn-primary"
+                            className="btn btn-xs btn-soft-primary"
                             disabled={profileBusy}
                             onClick={() => void handleApplyProfile(profile, customized)}
                           >
@@ -2305,7 +2324,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           </button>
                           <button
                             type="button"
-                            className="btn btn-xs"
+                            className="btn btn-xs btn-ghost"
                             disabled={profileBusy}
                             onClick={() => {
                               setConfirmDeleteProfileId(null);
@@ -2322,7 +2341,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           </button>
                           <button
                             type="button"
-                            className={`btn btn-xs${confirmDeleteProfileId === profile.id ? " is-danger" : ""}`}
+                            className={`btn btn-xs ${confirmDeleteProfileId === profile.id ? "is-danger" : "btn-ghost is-danger-hover"}`}
                             disabled={profileBusy}
                             onClick={() => void handleDeleteProfile(profile)}
                           >
@@ -3912,7 +3931,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <span className="setting-desc">{t("settings.appearance.languageDesc")}</span>
                   </div>
                   <select
-                    className="manual-input"
+                    className="select-control"
                     aria-label={t("settings.appearance.languageAria")}
                     value={settings.language || "system"}
                     onChange={(e) =>
@@ -4098,12 +4117,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
                           <div className="theme-card-body">
                             <div className="theme-card-top">
-                              <span
-                                className="theme-card-dot"
-                                style={{ background: accent }}
-                                aria-hidden="true"
-                              />
-                              <span className="theme-card-name">{th.name}</span>
+                              <span className="theme-card-name" title={th.name}>{th.name}</span>
+                            </div>
+                            <span className="theme-card-desc">
+                              {th.description || t("settings.appearance.themeFallbackDesc")}
+                            </span>
+                            <div className="theme-card-footer">
+                              <span className="theme-card-author">by {th.author || "Maidoro"}</span>
                               {isActive ? (
                                 <span className="theme-card-badge is-active">{t("settings.appearance.badgeActive")}</span>
                               ) : (
@@ -4112,10 +4132,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 </span>
                               )}
                             </div>
-                            <span className="theme-card-desc">
-                              {th.description || t("settings.appearance.themeFallbackDesc")}
-                            </span>
-                            <span className="theme-card-author">by {th.author || "Maidoro"}</span>
                           </div>
                         </button>
                       );
@@ -4178,7 +4194,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <span className="setting-name">{t("settings.noteSync.dirName")}</span>
                     <span className="setting-desc">{t("settings.noteSync.dirDesc")}</span>
                   </div>
-                  <div className="inline-controls is-nowrap">
+                  <div className="inline-controls is-nowrap note-sync-control">
                     <input
                       type="text"
                       className="tag-add-input"
@@ -4208,7 +4224,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   </div>
                   <input
                     type="text"
-                    className="tag-add-input"
+                    className="tag-add-input note-sync-control"
                     maxLength={80}
                     value={noteTemplateDraft}
                     onChange={(e) => setNoteTemplateDraft(e.target.value)}
@@ -4934,7 +4950,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             {achievements.length > 0 && (
             <section className="settings-card achievements-card">
               <div className="achievements-head">
-                <h2 className="card-title">{t("stats.achievements.title")}</h2>
+                <h2 className="card-title">
+                  <span className="card-dot" />
+                  {t("stats.achievements.title")}
+                </h2>
                 <span className="achievements-count tabular-nums">
                   {t("stats.achievements.count", {
                     unlocked: unlockedAchievementCount,
@@ -5958,28 +5977,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         </div>
       )}
 
-      {(toast || saveStatus !== "idle") && (
+      {toast && (
         <div
-          className={`snackbar${
-            toast
-              ? toast.isError
-                ? " is-error"
-                : " is-saved"
-              : ` is-${saveStatus}`
-          }`}
+          className={`snackbar${toast.isError ? " is-error" : " is-saved"}`}
           role="status"
           aria-live="polite"
         >
           <span className="snackbar-dot" aria-hidden="true" />
-          <span>
-            {toast
-              ? toast.text
-              : saveStatus === "saving"
-                ? t("common.saving")
-                : saveStatus === "saved"
-                  ? t("common.saved")
-                  : t("common.saveFailed")}
-          </span>
+          <span>{toast.text}</span>
         </div>
       )}
     </div>
