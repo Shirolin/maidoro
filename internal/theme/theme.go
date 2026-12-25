@@ -337,11 +337,29 @@ func (m *Manager) ListReadOnlyForLocale(locale string) []Summary {
 	out := make([]Summary, 0, len(m.themes))
 	for _, th := range m.themes {
 		preview := ""
-		if st, ok := th.manifest.States["idle"]; ok {
-			if st.Static != "" {
-				preview = st.Static
-			} else {
-				preview = st.Image
+		if st, ok := th.manifest.States["mini"]; ok {
+			for _, cand := range []string{st.Image, st.Static} {
+				if cand != "" && fsFileExists(th.fsys, cand) {
+					preview = cand
+					break
+				}
+			}
+		}
+		if preview == "" {
+			if st, ok := th.manifest.States["idle"]; ok {
+				for _, cand := range []string{st.Static, st.Image} {
+					if cand != "" && fsFileExists(th.fsys, cand) {
+						preview = cand
+						break
+					}
+				}
+				if preview == "" {
+					if st.Static != "" {
+						preview = st.Static
+					} else {
+						preview = st.Image
+					}
+				}
 			}
 		}
 		out = append(out, Summary{

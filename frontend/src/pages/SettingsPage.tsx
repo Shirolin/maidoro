@@ -4097,9 +4097,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 <video
                                   className="theme-card-img"
                                   src={previewUrl}
+                                  autoPlay={!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches}
+                                  loop
                                   muted
                                   playsInline
-                                  preload="metadata"
+                                  preload="auto"
                                 />
                               ) : (
                                 <img

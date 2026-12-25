@@ -8,7 +8,7 @@
     "ko": "Pink Casual (일상복)"
   },
   "author": "希落凛",
-  "version": "0.3.3",
+  "version": "0.4.6",
   "description": "轻盈舒适的日常便服主题：藏青卫衣搭米色针织衫，风格更轻松自在",
   "descriptionI18n": {
     "en": "Breezy everyday outfit theme: navy hoodie over a cream knit sweater with a relaxed, laid-back vibe.",
@@ -54,7 +54,13 @@
       "breathe": 0.015,
       "badge": "sparkle",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/focus-enter.webm",
+        "exit": "assets/focus-exit.webm",
+        "enterMs": 1625,
+        "exitMs": 1208
+      }
     },
     "focus-end": {
       "image": "assets/focus-end.webm",
@@ -65,7 +71,13 @@
       "breathe": 0.025,
       "badge": "sweat",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/focus-end-enter.webm",
+        "exit": "assets/focus-end-exit.webm",
+        "enterMs": 4000,
+        "exitMs": 250
+      }
     },
     "break": {
       "image": "assets/break.webm",
@@ -76,7 +88,13 @@
       "breathe": 0.03,
       "badge": "tea",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/break-enter.webm",
+        "exit": "assets/break-exit.webm",
+        "enterMs": 1208,
+        "exitMs": 1125
+      }
     },
     "long-break": {
       "image": "assets/long-break.webm",
@@ -87,7 +105,13 @@
       "breathe": 0.03,
       "badge": "zzz",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/long-break-enter.webm",
+        "exit": "assets/long-break-exit.webm",
+        "enterMs": 1042,
+        "exitMs": 1042
+      }
     },
     "paused": {
       "image": "assets/paused.webm",
@@ -98,7 +122,13 @@
       "breathe": 0.01,
       "badge": "pause",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/paused-enter.webm",
+        "exit": "assets/paused-exit.webm",
+        "enterMs": 1292,
+        "exitMs": 750
+      }
     },
     "celebrate": {
       "image": "assets/celebrate.webm",
@@ -109,7 +139,13 @@
       "breathe": 0.02,
       "badge": "sparkle",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/celebrate-enter.webm",
+        "exit": "assets/celebrate-exit.webm",
+        "enterMs": 4000,
+        "exitMs": 250
+      }
     },
     "drag": {
       "image": "assets/drag.webm",
@@ -120,7 +156,13 @@
       "breathe": 0,
       "badge": "none",
       "filter": "",
-      "motionMode": "native"
+      "motionMode": "native",
+      "transitions": {
+        "enter": "assets/drag-enter.webm",
+        "exit": "assets/drag-exit.webm",
+        "enterMs": 1292,
+        "exitMs": 1250
+      }
     },
     "poke": {
       "image": "assets/poke.webm",
@@ -132,7 +174,13 @@
       "badge": "exclaim",
       "filter": "",
       "motionMode": "native",
-      "loop": false
+      "loop": false,
+      "transitions": {
+        "enter": "assets/poke-enter.webm",
+        "exit": "assets/poke-exit.webm",
+        "enterMs": 4000,
+        "exitMs": 250
+      }
     },
     "mini": {
       "image": "assets/mini.webm",

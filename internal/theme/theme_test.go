@@ -551,11 +551,42 @@ func TestBuiltinTransitionsAndCasualIsolation(t *testing.T) {
 		t.Fatalf("mutating returned manifest transitions leaked into manager")
 	}
 
-	// Verify pink-casual has nil Transitions on all states (no inheritance from pink-maid).
+	// Verify pink-casual v0.4.6 has its own transitions (distinct from pink-maid).
 	pc := mgr.Get("pink-casual")
-	for _, state := range CanonicalStates {
+	expectedCasual := map[string]TransitionsConfig{
+		"focus":      {Enter: "assets/focus-enter.webm", Exit: "assets/focus-exit.webm", EnterMs: 1625, ExitMs: 1208},
+		"focus-end":  {Enter: "assets/focus-end-enter.webm", Exit: "assets/focus-end-exit.webm", EnterMs: 4000, ExitMs: 250},
+		"break":      {Enter: "assets/break-enter.webm", Exit: "assets/break-exit.webm", EnterMs: 1208, ExitMs: 1125},
+		"long-break": {Enter: "assets/long-break-enter.webm", Exit: "assets/long-break-exit.webm", EnterMs: 1042, ExitMs: 1042},
+		"paused":     {Enter: "assets/paused-enter.webm", Exit: "assets/paused-exit.webm", EnterMs: 1292, ExitMs: 750},
+		"celebrate":  {Enter: "assets/celebrate-enter.webm", Exit: "assets/celebrate-exit.webm", EnterMs: 4000, ExitMs: 250},
+		"drag":       {Enter: "assets/drag-enter.webm", Exit: "assets/drag-exit.webm", EnterMs: 1292, ExitMs: 1250},
+		"poke":       {Enter: "assets/poke-enter.webm", Exit: "assets/poke-exit.webm", EnterMs: 4000, ExitMs: 250},
+	}
+	for state, want := range expectedCasual {
+		got := pc.States[state].Transitions
+		if got == nil || *got != want {
+			t.Fatalf("pink-casual state %q: got transitions %+v, want %+v", state, got, want)
+		}
+		for _, clip := range []string{got.Enter, got.Exit} {
+			urlPath := "/theme/pink-casual/" + clip + "?v=2"
+			rec := httptest.NewRecorder()
+			stripHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, urlPath, nil))
+			if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "video/webm" || rec.Body.Len() < 1000 {
+				t.Fatalf("GET %s failed: code=%d ct=%q len=%d", urlPath, rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
+			}
+		}
+	}
+	for _, state := range []string{"idle", "mini"} {
 		if pc.States[state].Transitions != nil {
-			t.Fatalf("pink-casual state %q: expected nil transitions (no leakage), got %+v", state, pc.States[state].Transitions)
+			t.Fatalf("pink-casual state %q: expected nil transitions, got %+v", state, pc.States[state].Transitions)
+		}
+	}
+
+	// Verify built-in summaries prefer animated mini avatar preview.
+	for _, s := range mgr.List() {
+		if (s.ID == "pink-maid" || s.ID == "pink-casual") && s.Preview != "assets/mini.webm" {
+			t.Fatalf("theme %q: expected mini.webm preview, got %q", s.ID, s.Preview)
 		}
 	}
 }

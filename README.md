@@ -69,7 +69,7 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 - **5-state `enter`/`exit` hub transitions** in built-in **`pink-maid` v0.3.17** (`focus`, `focus-end`, `break`, `long-break`, `celebrate`) routed smoothly through the `idle` hub with no target queueing on rapid clicks.
 - **Staggered no-dip dissolve + standby-slot pre-warming**: Eliminates Porter-Duff midpoint transparency flashes (`minCoreAlpha >= 0.999` verified on real composited frames) and reduces transition splice latency.
 - **Instant hard interrupts**: `drag`, `poke`, and `paused` cut immediately with zero transition delay; returning from `drag`/`poke` resumes the active loop without replaying `enter`.
-- **Automatic fallback**: Themes without transition clips—such as built-in **`pink-casual` v0.3.3**—fall back smoothly to a `180ms` crossfade + `240ms` squash animation with zero console or blank-frame errors.
+- **Automatic fallback**: Custom themes without transition clips fall back smoothly to a `180ms` crossfade + `240ms` squash animation with zero console or blank-frame errors.
 - **Foot-anchored ground shadow**: `.pet-shadow` binds directly to `canvas.anchor` (default `50% 92%`) so the elliptical shadow hugs the character's shoes across scales.
 
 #### 🔬 Built-in Motion & Animation Inspector
@@ -104,7 +104,7 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 - **Theme load priority** (higher overrides lower with matching ID):
   1. `%APPDATA%\Maidoro\themes\<theme-id>\` (user theme packs, hot-reloaded on file changes)
   2. `<maidoro.exe directory>\themes\<theme-id>\`
-  3. Embedded built-in themes in `internal/assets/builtin_themes/` (`pink-maid` v0.3.17, `pink-casual` v0.3.3)
+  3. Embedded built-in themes in `internal/assets/builtin_themes/` (`pink-maid` v0.3.17, `pink-casual` v0.4.6)
 
 ---
 
