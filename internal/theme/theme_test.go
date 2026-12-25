@@ -845,6 +845,49 @@ func TestVariantBondFestivalAndHiddenDialogues(t *testing.T) {
 	}
 }
 
+func TestAssetCacheHeadersAnd304(t *testing.T) {
+	mgr := NewManager(Options{
+		BuiltinThemesFS: assets.BuiltinThemesFS,
+	})
+	h := mgr.Handler()
+
+	// Versioned asset URL gets immutable cache header + ETag.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/pink-maid/assets/mini.webm?v=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Fatalf("expected immutable Cache-Control for versioned URL, got %q", cc)
+	}
+	etag1 := rec.Header().Get("ETag")
+	if etag1 == "" {
+		t.Fatalf("expected non-empty ETag")
+	}
+
+	// Unversioned URL uses no-cache and honors If-None-Match -> 304 Not Modified.
+	rec2 := httptest.NewRecorder()
+	req304 := httptest.NewRequest(http.MethodGet, "/pink-maid/assets/mini.webm", nil)
+	req304.Header.Set("If-None-Match", etag1)
+	h.ServeHTTP(rec2, req304)
+	if rec2.Code != http.StatusNotModified || rec2.Body.Len() != 0 {
+		t.Fatalf("expected 304 with empty body, got code=%d len=%d", rec2.Code, rec2.Body.Len())
+	}
+	if cc := rec2.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Fatalf("expected no-cache for unversioned URL, got %q", cc)
+	}
+
+	// Reload bumps manager version so stale ETag is invalidated.
+	mgr.Reload()
+	rec3 := httptest.NewRecorder()
+	reqAfterReload := httptest.NewRequest(http.MethodGet, "/pink-maid/assets/mini.webm", nil)
+	reqAfterReload.Header.Set("If-None-Match", etag1)
+	h.ServeHTTP(rec3, reqAfterReload)
+	if rec3.Code != http.StatusOK || rec3.Header().Get("ETag") == etag1 {
+		t.Fatalf("expected 200 with new ETag after Reload, got code=%d etag=%q", rec3.Code, rec3.Header().Get("ETag"))
+	}
+}
+
 func createTestZip(t *testing.T, zipPath string, files map[string]string) {
 	t.Helper()
 	f, err := os.Create(zipPath)

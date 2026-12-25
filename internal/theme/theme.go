@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"math/rand/v2"
 	"mime"
@@ -924,7 +925,7 @@ func (m *Manager) serveBuiltinSound(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 	w.Header().Set("Content-Type", "audio/wav")
-	w.Header().Set("Cache-Control", "no-cache")
+	setAssetCacheHeaders(w, r, `"`+"builtin-"+name+"-"+strconv.Itoa(len(data))+`"`)
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }
 
@@ -932,6 +933,7 @@ func (m *Manager) serveAsset(w http.ResponseWriter, r *http.Request, themeID, re
 	m.mu.RLock()
 	th := m.themes[themeID]
 	def := m.defaultTh
+	ver := m.version
 	m.mu.RUnlock()
 
 	assetRel := path.Join("assets", rel)
@@ -941,8 +943,9 @@ func (m *Manager) serveAsset(w http.ResponseWriter, r *http.Request, themeID, re
 		if src == nil || src.fsys == nil {
 			continue
 		}
-		if servedPath, data, ok := readAssetWithWebpFallback(src.fsys, assetRel); ok {
-			serveBytes(w, r, servedPath, data)
+		if servedPath, f, info, ok := openAssetWithWebpFallback(src.fsys, assetRel); ok {
+			defer f.Close()
+			serveFSFile(w, r, servedPath, f, info, ver, src.manifest.ID)
 			return
 		}
 	}
@@ -959,8 +962,9 @@ func (m *Manager) serveAsset(w http.ResponseWriter, r *http.Request, themeID, re
 				if candidate == "" {
 					continue
 				}
-				if servedPath, data, ok := readAssetWithWebpFallback(def.fsys, candidate); ok {
-					serveBytes(w, r, servedPath, data)
+				if servedPath, f, info, ok := openAssetWithWebpFallback(def.fsys, candidate); ok {
+					defer f.Close()
+					serveFSFile(w, r, servedPath, f, info, ver, def.manifest.ID)
 					return
 				}
 			}
@@ -988,22 +992,40 @@ func resolveFSAsset(fsys fs.FS, assetRel string) (string, bool) {
 	return "", false
 }
 
-func readAssetWithWebpFallback(fsys fs.FS, assetRel string) (string, []byte, bool) {
-	if data, ok := readFSFile(fsys, assetRel); ok {
-		return assetRel, data, true
+func openFSFile(fsys fs.FS, name string) (fs.File, fs.FileInfo, bool) {
+	if fsys == nil || name == "" {
+		return nil, nil, false
+	}
+	name = strings.TrimPrefix(path.Clean("/"+name), "/")
+	f, err := fsys.Open(name)
+	if err != nil {
+		return nil, nil, false
+	}
+	info, err := f.Stat()
+	if err != nil || info.IsDir() {
+		_ = f.Close()
+		return nil, nil, false
+	}
+	return f, info, true
+}
+
+func openAssetWithWebpFallback(fsys fs.FS, assetRel string) (string, fs.File, fs.FileInfo, bool) {
+	if f, info, ok := openFSFile(fsys, assetRel); ok {
+		return assetRel, f, info, true
 	}
 	if pngRel, ok := webpPngFallbackPath(assetRel); ok {
-		if data, ok := readFSFile(fsys, pngRel); ok {
-			return pngRel, data, true
+		if f, info, ok := openFSFile(fsys, pngRel); ok {
+			return pngRel, f, info, true
 		}
 	}
-	return "", nil, false
+	return "", nil, nil, false
 }
 
 func (m *Manager) serveSound(w http.ResponseWriter, r *http.Request, themeID, name string) {
 	m.mu.RLock()
 	th := m.themes[themeID]
 	def := m.defaultTh
+	ver := m.version
 	m.mu.RUnlock()
 
 	candidates := soundCandidates(name)
@@ -1012,8 +1034,9 @@ func (m *Manager) serveSound(w http.ResponseWriter, r *http.Request, themeID, na
 			continue
 		}
 		for _, c := range candidates {
-			if data, ok := readFSFile(src.fsys, c); ok {
-				serveBytes(w, r, c, data)
+			if f, info, ok := openFSFile(src.fsys, c); ok {
+				defer f.Close()
+				serveFSFile(w, r, c, f, info, ver, src.manifest.ID)
 				return
 			}
 		}
@@ -1035,11 +1058,86 @@ func soundCandidates(name string) []string {
 	}
 }
 
-func serveBytes(w http.ResponseWriter, r *http.Request, name string, data []byte) {
-	ct := contentTypeForName(name)
-	w.Header().Set("Content-Type", ct)
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, path.Base(name), time.Time{}, bytes.NewReader(data))
+func formatAssetETag(version int64, themeID, name string, size, modNano int64) string {
+	var buf [128]byte
+	b := buf[:0]
+	b = append(b, '"')
+	b = strconv.AppendInt(b, version, 10)
+	b = append(b, '-')
+	b = append(b, themeID...)
+	b = append(b, '-')
+	b = append(b, name...)
+	b = append(b, '-')
+	b = strconv.AppendInt(b, size, 10)
+	if modNano != 0 {
+		b = append(b, '-')
+		b = strconv.AppendInt(b, modNano, 10)
+	}
+	b = append(b, '"')
+	return string(b)
+}
+
+func setAssetCacheHeaders(w http.ResponseWriter, r *http.Request, etag string) {
+	if etag != "" {
+		w.Header().Set("ETag", etag)
+	}
+	if r.URL != nil && r.URL.Query().Get("v") != "" {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+}
+
+var copyBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, 32*1024)
+		return &buf
+	},
+}
+
+// pooledCopyWriter adds io.ReaderFrom backed by copyBufPool so http.ServeContent's
+// io.CopyN reuses 32 KiB buffers even on custom ResponseWriters (e.g. WebView2 protocol handlers).
+type pooledCopyWriter struct {
+	http.ResponseWriter
+}
+
+func (p pooledCopyWriter) ReadFrom(r io.Reader) (int64, error) {
+	bp := copyBufPool.Get().(*[]byte)
+	n, err := io.CopyBuffer(p.ResponseWriter, r, *bp)
+	copyBufPool.Put(bp)
+	return n, err
+}
+
+func (p pooledCopyWriter) Unwrap() http.ResponseWriter {
+	return p.ResponseWriter
+}
+
+func serveFSFile(w http.ResponseWriter, r *http.Request, name string, f fs.File, info fs.FileInfo, version int64, themeID string) {
+	w.Header().Set("Content-Type", contentTypeForName(name))
+	var modTime time.Time
+	var size, modNano int64
+	if info != nil {
+		size = info.Size()
+		modTime = info.ModTime()
+		if !modTime.IsZero() {
+			modNano = modTime.UnixNano()
+		}
+	}
+	setAssetCacheHeaders(w, r, formatAssetETag(version, themeID, name, size, modNano))
+	dst := w
+	if _, hasRF := w.(io.ReaderFrom); !hasRF {
+		dst = pooledCopyWriter{ResponseWriter: w}
+	}
+	if rs, ok := f.(io.ReadSeeker); ok {
+		http.ServeContent(dst, r, path.Base(name), modTime, rs)
+		return
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeContent(dst, r, path.Base(name), modTime, bytes.NewReader(data))
 }
 
 func contentTypeForName(name string) string {
