@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/egoist/mygo"
 	"maidoro/internal/automation"
 	"maidoro/internal/i18n"
 	"maidoro/internal/media"
@@ -103,18 +102,6 @@ func (c *Controller) stopIntegrations() {
 	}
 	if c.webhook != nil {
 		c.webhook.Stop()
-	}
-}
-
-func (c *Controller) applyMediaSettings(cfg store.MediaSyncSettings) {
-	if c.media != nil {
-		c.media.SetSettings(cfg)
-	}
-}
-
-func (c *Controller) syncPluginsEnabled(ids []string) {
-	if c.plugins != nil {
-		c.plugins.SyncEnabledIDs(ids)
 	}
 }
 
@@ -226,7 +213,7 @@ func (a *AppRPC) SetPluginEnabled(id string, enabled bool) error {
 		next = append(next, id)
 	}
 	cfg.Plugins.EnabledIDs = next
-	saved, err := a.persistSettingsCopy(cfg)
+	saved, err := a.c.persistSettings(cfg)
 	if err != nil {
 		return err
 	}
@@ -274,11 +261,7 @@ func (a *AppRPC) ReadPluginLog(id string, tailLines int) (string, error) {
 
 // OpenPluginsDir opens the user plugin directory.
 func (a *AppRPC) OpenPluginsDir() error {
-	dir := filepath.Join(a.c.store.Dir(), "plugins")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	return mygo.Shell.OpenPath(dir)
+	return openDir(filepath.Join(a.c.store.Dir(), "plugins"))
 }
 
 // RegenerateLocalAPIToken rotates the loopback API token and restarts the server if needed.

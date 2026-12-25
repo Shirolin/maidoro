@@ -25,21 +25,29 @@ type DirPickResult struct {
 	Message  string `json:"message,omitempty"`
 }
 
-func (c *Controller) syncDailyNote(now time.Time) error {
+func (c *Controller) writeDailyNote(now time.Time, requireEnabled bool) (path, locale string, err error) {
 	c.mu.Lock()
 	noteCfg := c.settings.NoteSync
 	goalMinutes := c.settings.DailyGoalMinutes
-	locale := i18n.Resolve(c.settings.Language)
+	locale = i18n.Resolve(c.settings.Language)
 	c.mu.Unlock()
 
-	if !noteCfg.Enabled || strings.TrimSpace(noteCfg.Dir) == "" {
-		return nil
+	if requireEnabled && !noteCfg.Enabled {
+		return "", locale, nil
+	}
+	if strings.TrimSpace(noteCfg.Dir) == "" {
+		return "", locale, nil
 	}
 	markdown, err := c.store.DailyMarkdown(now, goalMinutes, locale)
 	if err != nil {
-		return err
+		return "", locale, err
 	}
-	_, err = store.WriteDailyNoteFile(noteCfg.Dir, noteCfg.FilenameTemplate, now, markdown)
+	path, err = store.WriteDailyNoteFile(noteCfg.Dir, noteCfg.FilenameTemplate, now, markdown)
+	return path, locale, err
+}
+
+func (c *Controller) syncDailyNote(now time.Time) error {
+	_, _, err := c.writeDailyNote(now, true)
 	return err
 }
 
@@ -60,23 +68,12 @@ func (a *AppRPC) GetDailyMarkdown() string {
 
 // SyncDailyNote writes today's report into the configured local notes folder.
 func (a *AppRPC) SyncDailyNote() NoteSyncResult {
-	a.c.mu.Lock()
-	noteCfg := a.c.settings.NoteSync
-	goalMinutes := a.c.settings.DailyGoalMinutes
-	locale := i18n.Resolve(a.c.settings.Language)
-	a.c.mu.Unlock()
-
-	if strings.TrimSpace(noteCfg.Dir) == "" {
+	path, locale, err := a.c.writeDailyNote(time.Now(), false)
+	if err != nil {
+		return NoteSyncResult{OK: false, Message: i18n.T(locale, "noteSync.err.write", err)}
+	}
+	if path == "" {
 		return NoteSyncResult{OK: false, Message: i18n.T(locale, "noteSync.err.noDir")}
-	}
-	now := time.Now()
-	markdown, err := a.c.store.DailyMarkdown(now, goalMinutes, locale)
-	if err != nil {
-		return NoteSyncResult{OK: false, Message: i18n.T(locale, "noteSync.err.write", err)}
-	}
-	path, err := store.WriteDailyNoteFile(noteCfg.Dir, noteCfg.FilenameTemplate, now, markdown)
-	if err != nil {
-		return NoteSyncResult{OK: false, Message: i18n.T(locale, "noteSync.err.write", err)}
 	}
 	return NoteSyncResult{OK: true, Path: path, Message: i18n.T(locale, "noteSync.success", path)}
 }

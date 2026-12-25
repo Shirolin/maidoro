@@ -16,7 +16,7 @@ func BuildDailyMarkdown(records []Record, now time.Time, goalMinutes int, locale
 	bond := SummarizeBond(records, now)
 	loc := now.Location()
 	y, mo, d := now.In(loc).Date()
-	dateLabel := fmt.Sprintf("%04d-%02d-%02d", y, int(mo), d)
+	dateLabel := formatCivilDate(y, mo, d)
 
 	goalStatus := fmt.Sprintf("%d%%", dailyGoalPercent(day.FocusSeconds, goalMinutes))
 	if goalMinutes > 0 && day.FocusSeconds >= goalMinutes*60 {
@@ -100,14 +100,7 @@ func dailyGoalPercent(focusSeconds, goalMinutes int) int {
 	if goalMinutes <= 0 {
 		return 0
 	}
-	pct := int(math.Round(float64(focusSeconds) / float64(goalMinutes*60) * 100))
-	if pct < 0 {
-		return 0
-	}
-	if pct > 100 {
-		return 100
-	}
-	return pct
+	return min(max(int(math.Round(float64(focusSeconds)/float64(goalMinutes*60)*100)), 0), 100)
 }
 
 func formatMarkdownDuration(locale string, totalSeconds int) string {

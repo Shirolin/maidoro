@@ -98,15 +98,7 @@ type Options struct {
 	OnRecord func(store.Record)
 }
 
-// Engine is the authoritative Pomodoro timer state machine.
-type Engine struct {
-	mu sync.Mutex
-
-	clock    Clock
-	settings store.Settings
-	onEvent  func(Event)
-	onRecord func(store.Record)
-
+type roundState struct {
 	state                State
 	activePhase          Phase
 	nextPhase            Phase
@@ -123,43 +115,36 @@ type Engine struct {
 	wallRunStart  time.Time     // wall-clock anchor for current running stopwatch segment
 	pausedElapsed time.Duration // accumulated elapsed time before current stopwatch segment
 
-	halfFired          bool
-	nearEndFired       bool
-	lastEmittedSeconds int
-	recordSeq          int
+	halfFired    bool
+	nearEndFired bool
 
 	overtime          bool
 	overtimeStartedAt time.Time
 	wallOvertimeStart time.Time
 	overtimePaused    time.Duration
+}
 
-	lastSettle *settleUndo
+// Engine is the authoritative Pomodoro timer state machine.
+type Engine struct {
+	mu sync.Mutex
+
+	clock    Clock
+	settings store.Settings
+	onEvent  func(Event)
+	onRecord func(store.Record)
+
+	roundState
+	lastEmittedSeconds int
+	recordSeq          int
+	lastSettle         *settleUndo
 }
 
 // settleUndo keeps the pre-completion engine state so an idle rewind can
 // restore a round that finished while the user was already away.
 type settleUndo struct {
-	endedAt              time.Time
-	record               store.Record
-	state                State
-	activePhase          Phase
-	nextPhase            Phase
-	activeMode           Mode
-	completedFocusRounds int
-	startedAt            time.Time
-	plannedDuration      time.Duration
-	deadline             time.Time
-	wallDeadline         time.Time
-	pausedRemaining      time.Duration
-	runStartedAt         time.Time
-	wallRunStart         time.Time
-	pausedElapsed        time.Duration
-	halfFired            bool
-	nearEndFired         bool
-	overtime             bool
-	overtimeStartedAt    time.Time
-	wallOvertimeStart    time.Time
-	overtimePaused       time.Duration
+	endedAt time.Time
+	record  store.Record
+	saved   roundState
 }
 
 // New creates a new Pomodoro Engine in idle state ready for focus.
@@ -172,17 +157,18 @@ func New(opts Options) *Engine {
 	if cfg.FocusMinutes <= 0 {
 		cfg = store.DefaultSettings()
 	}
-	e := &Engine{
-		clock:              clk,
-		settings:           cfg,
-		onEvent:            opts.OnEvent,
-		onRecord:           opts.OnRecord,
-		state:              StateIdle,
-		activePhase:        PhaseFocus,
-		nextPhase:          PhaseFocus,
+	return &Engine{
+		clock:    clk,
+		settings: cfg,
+		onEvent:  opts.OnEvent,
+		onRecord: opts.OnRecord,
+		roundState: roundState{
+			state:       StateIdle,
+			activePhase: PhaseFocus,
+			nextPhase:   PhaseFocus,
+		},
 		lastEmittedSeconds: -1,
 	}
-	return e
 }
 
 // Snapshot returns the current timer snapshot.
@@ -217,22 +203,16 @@ func (e *Engine) Start() {
 		if e.activeMode == ModeStopwatch {
 			e.runStartedAt = now
 			e.wallRunStart = now.Round(0)
-			snap := e.snapshotLocked(now)
-			e.lastEmittedSeconds = snap.ElapsedSeconds
-			events = append(events, Event{Type: EventTick, Phase: e.activePhase, Snapshot: snap})
 		} else if e.overtime {
 			e.overtimeStartedAt = now
 			e.wallOvertimeStart = now.Round(0)
-			snap := e.snapshotLocked(now)
-			e.lastEmittedSeconds = snap.OvertimeSeconds
-			events = append(events, Event{Type: EventTick, Phase: e.activePhase, Snapshot: snap})
 		} else {
 			e.deadline = now.Add(e.pausedRemaining)
 			e.wallDeadline = now.Round(0).Add(e.pausedRemaining)
-			snap := e.snapshotLocked(now)
-			e.lastEmittedSeconds = snap.RemainingSeconds
-			events = append(events, Event{Type: EventTick, Phase: e.activePhase, Snapshot: snap})
 		}
+		snap := e.snapshotLocked(now)
+		e.lastEmittedSeconds = emittedSecondsLocked(snap)
+		events = append(events, Event{Type: EventTick, Phase: e.activePhase, Snapshot: snap})
 	default:
 		// Already running.
 	}
@@ -249,34 +229,17 @@ func (e *Engine) Pause() {
 		return
 	}
 	now := e.clock.Now()
-	if e.activeMode == ModeStopwatch {
+	switch {
+	case e.activeMode == ModeStopwatch:
 		e.pausedElapsed = e.elapsedLocked(now)
-		e.state = StatePaused
-		snap := e.snapshotLocked(now)
-		e.lastEmittedSeconds = snap.ElapsedSeconds
-		ev := Event{Type: EventPaused, Phase: e.activePhase, Snapshot: snap}
-		e.mu.Unlock()
-		e.dispatch([]Event{ev}, nil)
-		return
-	}
-	if e.overtime {
+	case e.overtime:
 		e.overtimePaused = e.overtimeElapsedLocked(now)
-		e.state = StatePaused
-		snap := e.snapshotLocked(now)
-		e.lastEmittedSeconds = snap.OvertimeSeconds
-		ev := Event{Type: EventPaused, Phase: e.activePhase, Snapshot: snap}
-		e.mu.Unlock()
-		e.dispatch([]Event{ev}, nil)
-		return
+	default:
+		e.pausedRemaining = max(e.deadline.Sub(now), 0)
 	}
-	rem := e.deadline.Sub(now)
-	if rem < 0 {
-		rem = 0
-	}
-	e.pausedRemaining = rem
 	e.state = StatePaused
 	snap := e.snapshotLocked(now)
-	e.lastEmittedSeconds = snap.RemainingSeconds
+	e.lastEmittedSeconds = emittedSecondsLocked(snap)
 	ev := Event{Type: EventPaused, Phase: e.activePhase, Snapshot: snap}
 	e.mu.Unlock()
 
@@ -297,14 +260,11 @@ func (e *Engine) PauseRewind(away time.Duration) *store.Record {
 	if e.lastSettle != nil && away > 0 {
 		undo := *e.lastSettle
 		awayStart := now.Round(0).Add(-away)
-		sinceEnd := now.Round(0).Sub(undo.endedAt)
-		if sinceEnd < 0 {
-			sinceEnd = 0
-		}
+		sinceEnd := max(now.Round(0).Sub(undo.endedAt), 0)
 		rewind := away - sinceEnd
 		if !undo.endedAt.Before(awayStart) && rewind > 0 {
 			undone := undo.record
-			e.restoreSettleLocked(undo)
+			e.roundState = undo.saved
 			e.pauseRewindLocked(now, rewind)
 			e.lastSettle = nil
 			snap := e.snapshotLocked(now)
@@ -344,6 +304,19 @@ func (e *Engine) Toggle() {
 	}
 }
 
+func (e *Engine) resetRoundToIdleLocked(nextPhase Phase) {
+	e.nextPhase = nextPhase
+	e.activePhase = nextPhase
+	e.state = StateIdle
+	e.activeMode = ""
+	e.plannedDuration = 0
+	e.pausedRemaining = 0
+	e.pausedElapsed = 0
+	e.halfFired = false
+	e.nearEndFired = false
+	e.clearOvertimeLocked()
+}
+
 // Reset returns the current phase to idle without recording a session.
 func (e *Engine) Reset() {
 	e.mu.Lock()
@@ -352,18 +325,10 @@ func (e *Engine) Reset() {
 		e.mu.Unlock()
 		return
 	}
-	e.nextPhase = e.activePhase
-	e.state = StateIdle
 	e.lastSettle = nil
-	e.activeMode = ""
-	e.plannedDuration = 0
-	e.pausedRemaining = 0
-	e.pausedElapsed = 0
-	e.halfFired = false
-	e.nearEndFired = false
-	e.clearOvertimeLocked()
+	e.resetRoundToIdleLocked(e.activePhase)
 	snap := e.snapshotLocked(now)
-	e.lastEmittedSeconds = snap.RemainingSeconds
+	e.lastEmittedSeconds = emittedSecondsLocked(snap)
 	ev := Event{Type: EventTick, Phase: snap.Phase, Snapshot: snap}
 	e.mu.Unlock()
 
@@ -454,19 +419,10 @@ func (e *Engine) Finish() {
 	actualSec := int(elapsed.Seconds())
 
 	if actualSec < 60 && !e.overtime {
-		e.nextPhase = PhaseFocus
-		e.activePhase = PhaseFocus
-		e.state = StateIdle
 		e.lastSettle = nil
-		e.activeMode = ""
-		e.plannedDuration = 0
-		e.pausedRemaining = 0
-		e.pausedElapsed = 0
-		e.halfFired = false
-		e.nearEndFired = false
-		e.clearOvertimeLocked()
+		e.resetRoundToIdleLocked(PhaseFocus)
 		snap := e.snapshotLocked(now)
-		e.lastEmittedSeconds = snap.ElapsedSeconds
+		e.lastEmittedSeconds = emittedSecondsLocked(snap)
 		ev := Event{Type: EventTick, Phase: snap.Phase, Snapshot: snap}
 		e.mu.Unlock()
 		e.dispatch([]Event{ev}, nil)
@@ -486,52 +442,32 @@ func (e *Engine) Skip() {
 	now := e.clock.Now()
 	var records []store.Record
 
+	curPhase := e.nextPhase
 	if isRunningState(e.state) || e.state == StatePaused {
-		elapsed := e.elapsedLocked(now)
-		actualSec := int(elapsed.Seconds())
+		curPhase = e.activePhase
+		actualSec := int(e.elapsedLocked(now).Seconds())
 		plannedSec := int(e.plannedDuration.Seconds())
-		if e.activeMode != ModeStopwatch && !e.overtime && actualSec > plannedSec {
-			actualSec = plannedSec
+		if e.activeMode != ModeStopwatch && !e.overtime {
+			actualSec = min(actualSec, plannedSec)
 		}
 		if actualSec >= 60 {
-			rec := e.newRecordLocked(e.activePhase, e.startedAt, now.Round(0), plannedSec, actualSec, false)
-			records = append(records, rec)
-		}
-		// Advance to next phase without incrementing completedFocusRounds.
-		switch e.activePhase {
-		case PhaseFocus:
-			e.nextPhase = PhaseShortBreak
-		case PhaseLongBreak:
-			e.completedFocusRounds = 0
-			e.nextPhase = PhaseFocus
-		default:
-			e.nextPhase = PhaseFocus
-		}
-	} else {
-		// Idle: switch pending phase.
-		switch e.nextPhase {
-		case PhaseFocus:
-			e.nextPhase = PhaseShortBreak
-		case PhaseLongBreak:
-			e.completedFocusRounds = 0
-			e.nextPhase = PhaseFocus
-		default:
-			e.nextPhase = PhaseFocus
+			records = append(records, e.newRecordLocked(e.activePhase, e.startedAt, now.Round(0), plannedSec, actualSec, false))
 		}
 	}
 
-	e.activePhase = e.nextPhase
-	e.state = StateIdle
+	// Advance to next phase without incrementing completedFocusRounds.
+	nextPhase := PhaseFocus
+	switch curPhase {
+	case PhaseFocus:
+		nextPhase = PhaseShortBreak
+	case PhaseLongBreak:
+		e.completedFocusRounds = 0
+	}
+
 	e.lastSettle = nil
-	e.activeMode = ""
-	e.plannedDuration = 0
-	e.pausedRemaining = 0
-	e.pausedElapsed = 0
-	e.halfFired = false
-	e.nearEndFired = false
-	e.clearOvertimeLocked()
+	e.resetRoundToIdleLocked(nextPhase)
 	snap := e.snapshotLocked(now)
-	e.lastEmittedSeconds = snap.RemainingSeconds
+	e.lastEmittedSeconds = emittedSecondsLocked(snap)
 
 	ev := Event{Type: EventTick, Phase: snap.Phase, Snapshot: snap}
 	if len(records) > 0 {
@@ -551,22 +487,11 @@ func (e *Engine) Tick() {
 		return
 	}
 	now := e.clock.Now()
-	if e.activeMode == ModeStopwatch {
+	if e.activeMode == ModeStopwatch || e.overtime {
 		snap := e.snapshotLocked(now)
 		var events []Event
-		if snap.ElapsedSeconds != e.lastEmittedSeconds {
-			e.lastEmittedSeconds = snap.ElapsedSeconds
-			events = append(events, Event{Type: EventTick, Phase: e.activePhase, Snapshot: snap})
-		}
-		e.mu.Unlock()
-		e.dispatch(events, nil)
-		return
-	}
-	if e.overtime {
-		snap := e.snapshotLocked(now)
-		var events []Event
-		if snap.OvertimeSeconds != e.lastEmittedSeconds {
-			e.lastEmittedSeconds = snap.OvertimeSeconds
+		if sec := emittedSecondsLocked(snap); sec != e.lastEmittedSeconds {
+			e.lastEmittedSeconds = sec
 			events = append(events, Event{Type: EventTick, Phase: e.activePhase, Snapshot: snap})
 		}
 		e.mu.Unlock()
@@ -701,11 +626,7 @@ func (e *Engine) startPhaseLocked(phase Phase, now time.Time) []Event {
 	}
 
 	snap := e.snapshotLocked(now)
-	if mode == ModeStopwatch {
-		e.lastEmittedSeconds = snap.ElapsedSeconds
-	} else {
-		e.lastEmittedSeconds = snap.RemainingSeconds
-	}
+	e.lastEmittedSeconds = emittedSecondsLocked(snap)
 
 	evType := EventFocusStart
 	if phase != PhaseFocus {
@@ -756,61 +677,29 @@ func (e *Engine) settleCompletionLocked(now time.Time, endedAt time.Time, allowA
 	}
 	rec := e.newRecordLocked(finishedPhase, e.startedAt, endedAt, plannedSec, actualSec, true)
 	e.lastSettle = &settleUndo{
-		endedAt:              endedAt,
-		record:               rec,
-		state:                e.state,
-		activePhase:          e.activePhase,
-		nextPhase:            e.nextPhase,
-		activeMode:           e.activeMode,
-		completedFocusRounds: e.completedFocusRounds,
-		startedAt:            e.startedAt,
-		plannedDuration:      e.plannedDuration,
-		deadline:             e.deadline,
-		wallDeadline:         e.wallDeadline,
-		pausedRemaining:      e.pausedRemaining,
-		runStartedAt:         e.runStartedAt,
-		wallRunStart:         e.wallRunStart,
-		pausedElapsed:        e.pausedElapsed,
-		halfFired:            e.halfFired,
-		nearEndFired:         e.nearEndFired,
-		overtime:             e.overtime,
-		overtimeStartedAt:    e.overtimeStartedAt,
-		wallOvertimeStart:    e.wallOvertimeStart,
-		overtimePaused:       e.overtimePaused,
+		endedAt: endedAt,
+		record:  rec,
+		saved:   e.roundState,
 	}
 
 	// Compute next phase and cycle progress.
+	nextPhase := PhaseFocus
 	switch finishedPhase {
 	case PhaseFocus:
 		e.completedFocusRounds++
 		if e.completedFocusRounds >= e.roundsBeforeLongBreakLocked() {
-			e.nextPhase = PhaseLongBreak
+			nextPhase = PhaseLongBreak
 		} else {
-			e.nextPhase = PhaseShortBreak
+			nextPhase = PhaseShortBreak
 		}
 	case PhaseLongBreak:
 		e.completedFocusRounds = 0
-		e.nextPhase = PhaseFocus
-	default:
-		e.nextPhase = PhaseFocus
 	}
 
-	e.activePhase = e.nextPhase
-	e.state = StateIdle
-	e.activeMode = ""
-	e.plannedDuration = 0
-	e.pausedRemaining = 0
-	e.pausedElapsed = 0
-	e.halfFired = false
-	e.nearEndFired = false
-	e.clearOvertimeLocked()
+	e.resetRoundToIdleLocked(nextPhase)
 
 	snap := e.snapshotLocked(now)
-	if snap.Mode == ModeStopwatch {
-		e.lastEmittedSeconds = snap.ElapsedSeconds
-	} else {
-		e.lastEmittedSeconds = snap.RemainingSeconds
-	}
+	e.lastEmittedSeconds = emittedSecondsLocked(snap)
 
 	evType := EventComplete
 	if finishedPhase != PhaseFocus {
@@ -947,53 +836,19 @@ func (e *Engine) snapshotLocked(now time.Time) Snapshot {
 	var overtimeSec int
 	var progress float64
 
+	active := isRunningState(e.state) || e.state == StatePaused
 	switch {
-	case (isRunningState(e.state) || e.state == StatePaused) && e.overtime:
+	case active && e.overtime:
 		phase = e.activePhase
 		mode = e.activeMode
 		if mode == "" {
 			mode = ModeCountdown
 		}
 		totalSec = int(e.plannedDuration.Seconds())
-		remSec = 0
 		overtimeSec = int(e.overtimeElapsedLocked(now).Seconds())
 		elapsedSec = totalSec + overtimeSec
 		progress = 1
-	case isRunningState(e.state):
-		phase = e.activePhase
-		mode = e.activeMode
-		if mode == "" {
-			mode = ModeCountdown
-		}
-		if mode == ModeStopwatch {
-			elapsed := e.elapsedLocked(now)
-			elapsedSec = int(elapsed.Seconds())
-			cycle := e.durationForPhaseLocked(PhaseFocus).Seconds()
-			if cycle <= 0 {
-				cycle = 1500
-			}
-			if elapsed.Seconds() > 0 {
-				progress = math.Mod(elapsed.Seconds(), cycle) / cycle
-			}
-		} else {
-			totalSec = int(e.plannedDuration.Seconds())
-			rem := e.deadline.Sub(now)
-			if rem < 0 {
-				rem = 0
-			}
-			if rem > e.plannedDuration {
-				rem = e.plannedDuration
-			}
-			remSec = int(math.Ceil(rem.Seconds()))
-			if remSec > totalSec {
-				remSec = totalSec
-			}
-			elapsedSec = totalSec - remSec
-			if totalSec > 0 {
-				progress = float64(e.plannedDuration-rem) / float64(e.plannedDuration)
-			}
-		}
-	case e.state == StatePaused:
+	case active:
 		phase = e.activePhase
 		mode = e.activeMode
 		if mode == "" {
@@ -1012,13 +867,11 @@ func (e *Engine) snapshotLocked(now time.Time) Snapshot {
 		} else {
 			totalSec = int(e.plannedDuration.Seconds())
 			rem := e.pausedRemaining
-			if rem < 0 {
-				rem = 0
+			if isRunningState(e.state) {
+				rem = e.deadline.Sub(now)
 			}
-			remSec = int(math.Ceil(rem.Seconds()))
-			if remSec > totalSec {
-				remSec = totalSec
-			}
+			rem = min(max(rem, 0), e.plannedDuration)
+			remSec = min(int(math.Ceil(rem.Seconds())), totalSec)
 			elapsedSec = totalSec - remSec
 			if totalSec > 0 {
 				progress = float64(e.plannedDuration-rem) / float64(e.plannedDuration)
@@ -1027,25 +880,13 @@ func (e *Engine) snapshotLocked(now time.Time) Snapshot {
 	default:
 		phase = e.nextPhase
 		mode = e.modeForPhaseLocked(e.nextPhase)
-		if mode == ModeStopwatch {
-			totalSec = 0
-			remSec = 0
-			elapsedSec = 0
-			progress = 0
-		} else {
+		if mode != ModeStopwatch {
 			totalSec = int(e.durationForPhaseLocked(e.nextPhase).Seconds())
 			remSec = totalSec
-			elapsedSec = 0
-			progress = 0
 		}
 	}
 
-	if progress < 0 {
-		progress = 0
-	}
-	if progress > 1 {
-		progress = 1
-	}
+	progress = min(max(progress, 0), 1)
 
 	nearEnd := mode != ModeStopwatch &&
 		(e.state == StateFocus || (e.state == StatePaused && phase == PhaseFocus)) &&
@@ -1160,38 +1001,11 @@ func isRunningState(s State) bool {
 	return s == StateFocus || s == StateShortBreak || s == StateLongBreak
 }
 
-func (e *Engine) restoreSettleLocked(undo settleUndo) {
-	e.state = undo.state
-	e.activePhase = undo.activePhase
-	e.nextPhase = undo.nextPhase
-	e.activeMode = undo.activeMode
-	e.completedFocusRounds = undo.completedFocusRounds
-	e.startedAt = undo.startedAt
-	e.plannedDuration = undo.plannedDuration
-	e.deadline = undo.deadline
-	e.wallDeadline = undo.wallDeadline
-	e.pausedRemaining = undo.pausedRemaining
-	e.runStartedAt = undo.runStartedAt
-	e.wallRunStart = undo.wallRunStart
-	e.pausedElapsed = undo.pausedElapsed
-	e.halfFired = undo.halfFired
-	e.nearEndFired = undo.nearEndFired
-	e.overtime = undo.overtime
-	e.overtimeStartedAt = undo.overtimeStartedAt
-	e.wallOvertimeStart = undo.wallOvertimeStart
-	e.overtimePaused = undo.overtimePaused
-}
-
 func (e *Engine) pauseRewindLocked(now time.Time, away time.Duration) {
-	if away < 0 {
-		away = 0
-	}
+	away = max(away, 0)
 	if e.activeMode == ModeStopwatch {
 		elapsed := e.elapsedLocked(now)
-		if away > elapsed {
-			away = elapsed
-		}
-		e.pausedElapsed = elapsed - away
+		e.pausedElapsed = elapsed - min(away, elapsed)
 		e.state = StatePaused
 		return
 	}
@@ -1202,28 +1016,14 @@ func (e *Engine) pauseRewindLocked(now time.Time, away time.Duration) {
 			e.state = StatePaused
 			return
 		}
-		remain := away - ot
-		if remain > e.plannedDuration {
-			remain = e.plannedDuration
-		}
 		e.clearOvertimeLocked()
-		e.pausedRemaining = remain
+		e.pausedRemaining = min(away-ot, e.plannedDuration)
 		e.state = StatePaused
 		return
 	}
 	elapsed := e.elapsedLocked(now)
-	if away > elapsed {
-		away = elapsed
-	}
-	elapsed -= away
-	rem := e.plannedDuration - elapsed
-	if rem < 0 {
-		rem = 0
-	}
-	if rem > e.plannedDuration {
-		rem = e.plannedDuration
-	}
-	e.pausedRemaining = rem
+	elapsed -= min(away, elapsed)
+	e.pausedRemaining = min(max(e.plannedDuration-elapsed, 0), e.plannedDuration)
 	e.state = StatePaused
 }
 

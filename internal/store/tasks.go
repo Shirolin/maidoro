@@ -1,12 +1,9 @@
 package store
 
 import (
-	"bytes"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -45,28 +42,23 @@ type TaskPatch struct {
 
 // NormalizeTaskTitle flattens whitespace like NormalizeNote and clamps to maxTaskTitleLength runes.
 func NormalizeTaskTitle(raw string) string {
-	s := strings.Join(strings.Fields(raw), " ")
-	if s == "" {
-		return ""
-	}
-	if runes := []rune(s); len(runes) > maxTaskTitleLength {
-		s = strings.TrimSpace(string(runes[:maxTaskTitleLength]))
-	}
-	return s
+	return clampRunes(strings.Join(strings.Fields(raw), " "), maxTaskTitleLength)
 }
 
 func clampEstimatedPomodoros(n int) int {
 	if n <= 0 {
 		return 1
 	}
-	if n > 20 {
-		return 20
-	}
-	return n
+	return min(n, 20)
 }
 
-func newTaskID(now time.Time, n int) string {
-	return fmt.Sprintf("task-%d-%d", now.UnixNano(), n)
+func findTaskIndex(tasks []Task, id string, activeOnly bool) int {
+	if id == "" {
+		return -1
+	}
+	return slices.IndexFunc(tasks, func(t Task) bool {
+		return t.ID == id && (!activeOnly || !t.Done)
+	})
 }
 
 func cloneTask(t Task) Task {
@@ -132,64 +124,27 @@ func normalizeTaskQueue(q TaskQueue) TaskQueue {
 	}
 	q.Tasks = out
 
-	activeOK := false
-	if q.ActiveTaskID != "" {
-		for i := range q.Tasks {
-			if q.Tasks[i].ID == q.ActiveTaskID && !q.Tasks[i].Done {
-				activeOK = true
-				break
-			}
-		}
-	}
-	if !activeOK {
+	if findTaskIndex(q.Tasks, q.ActiveTaskID, true) < 0 {
 		q.ActiveTaskID = ""
 	}
 	return q
 }
 
-func emptyTaskQueue() TaskQueue {
-	return TaskQueue{Tasks: []Task{}}
-}
+func emptyTaskQueue() TaskQueue { return TaskQueue{Tasks: []Task{}} }
 
 func (s *Store) LoadTasks() (TaskQueue, error) {
-	s.mu.RLock()
-	if s.tasksLoaded {
-		q := cloneTaskQueue(s.tasks)
-		s.mu.RUnlock()
-		return q, nil
-	}
-	s.mu.RUnlock()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	q, err := s.loadTasksLocked()
-	if err != nil {
-		return q, err
-	}
-	return cloneTaskQueue(q), nil
+	return loadCached(s, &s.tasksLoaded, &s.tasks, cloneTaskQueue, s.loadTasksLocked)
 }
 
 func (s *Store) loadTasksLocked() (TaskQueue, error) {
 	if s.tasksLoaded {
 		return s.tasks, nil
 	}
-	q := emptyTaskQueue()
-	data, err := os.ReadFile(filepath.Join(s.dir, tasksFileName))
+	q, err := readJSONFile(filepath.Join(s.dir, tasksFileName), "tasks", emptyTaskQueue(), true, normalizeTaskQueue)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			s.tasks, s.tasksLoaded = q, true
-			return q, nil
-		}
-		return q, fmt.Errorf("store: read tasks: %w", err)
+		return q, err
 	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		s.tasks, s.tasksLoaded = q, true
-		return q, nil
-	}
-	if err := json.Unmarshal(data, &q); err != nil {
-		return emptyTaskQueue(), fmt.Errorf("store: parse tasks: %w", err)
-	}
-	s.tasks, s.tasksLoaded = normalizeTaskQueue(q), true
+	s.tasks, s.tasksLoaded = q, true
 	return s.tasks, nil
 }
 
@@ -227,7 +182,7 @@ func (s *Store) AddTask(input TaskInput, now time.Time) (Task, TaskQueue, error)
 		return Task{}, cloneTaskQueue(q), fmt.Errorf("store: task queue is full")
 	}
 	task := Task{
-		ID:                 newTaskID(now, len(q.Tasks)+1),
+		ID:                 fmt.Sprintf("task-%d-%d", now.UnixNano(), len(q.Tasks)+1),
 		Title:              title,
 		EstimatedPomodoros: clampEstimatedPomodoros(input.EstimatedPomodoros),
 		Tag:                NormalizeTag(input.Tag),
@@ -250,13 +205,7 @@ func (s *Store) UpdateTask(id string, patch TaskPatch) (bool, TaskQueue, error) 
 	if err != nil {
 		return false, TaskQueue{}, err
 	}
-	idx := -1
-	for i := range q.Tasks {
-		if q.Tasks[i].ID == id {
-			idx = i
-			break
-		}
-	}
+	idx := findTaskIndex(q.Tasks, id, false)
 	if idx < 0 {
 		return false, cloneTaskQueue(q), nil
 	}
@@ -292,13 +241,7 @@ func (s *Store) ToggleTaskDone(id string, now time.Time) (task Task, found bool,
 	if err != nil {
 		return Task{}, false, false, TaskQueue{}, err
 	}
-	idx := -1
-	for i := range loaded.Tasks {
-		if loaded.Tasks[i].ID == id {
-			idx = i
-			break
-		}
-	}
+	idx := findTaskIndex(loaded.Tasks, id, false)
 	if idx < 0 {
 		return Task{}, false, false, cloneTaskQueue(loaded), nil
 	}
@@ -332,13 +275,7 @@ func (s *Store) DeleteTask(id string) (bool, TaskQueue, error) {
 	if err != nil {
 		return false, TaskQueue{}, err
 	}
-	idx := -1
-	for i := range q.Tasks {
-		if q.Tasks[i].ID == id {
-			idx = i
-			break
-		}
-	}
+	idx := findTaskIndex(q.Tasks, id, false)
 	if idx < 0 {
 		return false, cloneTaskQueue(q), nil
 	}
@@ -429,17 +366,8 @@ func (s *Store) SelectActiveTask(id string) (TaskQueue, error) {
 	}
 	if id == "" {
 		q.ActiveTaskID = ""
-	} else {
-		found := false
-		for i := range q.Tasks {
-			if q.Tasks[i].ID == id && !q.Tasks[i].Done {
-				found = true
-				break
-			}
-		}
-		if found {
-			q.ActiveTaskID = id
-		}
+	} else if findTaskIndex(q.Tasks, id, true) >= 0 {
+		q.ActiveTaskID = id
 	}
 	if err := s.saveTasksLocked(q); err != nil {
 		return TaskQueue{}, err
@@ -453,14 +381,9 @@ func (s *Store) ActiveTask() (*Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	if q.ActiveTaskID == "" {
-		return nil, nil
-	}
-	for i := range q.Tasks {
-		if q.Tasks[i].ID == q.ActiveTaskID && !q.Tasks[i].Done {
-			t := cloneTask(q.Tasks[i])
-			return &t, nil
-		}
+	if idx := findTaskIndex(q.Tasks, q.ActiveTaskID, true); idx >= 0 {
+		t := cloneTask(q.Tasks[idx])
+		return &t, nil
 	}
 	return nil, nil
 }
@@ -474,16 +397,7 @@ func (s *Store) IncrementActiveTaskPomodoro() (*Task, TaskQueue, error) {
 	if err != nil {
 		return nil, TaskQueue{}, err
 	}
-	if q.ActiveTaskID == "" {
-		return nil, cloneTaskQueue(q), nil
-	}
-	idx := -1
-	for i := range q.Tasks {
-		if q.Tasks[i].ID == q.ActiveTaskID && !q.Tasks[i].Done {
-			idx = i
-			break
-		}
-	}
+	idx := findTaskIndex(q.Tasks, q.ActiveTaskID, true)
 	if idx < 0 {
 		return nil, cloneTaskQueue(q), nil
 	}
@@ -505,16 +419,7 @@ func (s *Store) DecrementActiveTaskPomodoro() error {
 	if err != nil {
 		return err
 	}
-	if q.ActiveTaskID == "" {
-		return nil
-	}
-	idx := -1
-	for i := range q.Tasks {
-		if q.Tasks[i].ID == q.ActiveTaskID && !q.Tasks[i].Done {
-			idx = i
-			break
-		}
-	}
+	idx := findTaskIndex(q.Tasks, q.ActiveTaskID, true)
 	if idx < 0 || q.Tasks[idx].CompletedPomodoros <= 0 {
 		return nil
 	}
@@ -559,13 +464,8 @@ func (s *Store) restoreTasksLocked(bundle *TaskQueue, mode string) (TaskQueue, e
 		seen[t.ID] = struct{}{}
 		merged.Tasks = append(merged.Tasks, t)
 	}
-	if existing.ActiveTaskID == "" && incoming.ActiveTaskID != "" {
-		for i := range merged.Tasks {
-			if merged.Tasks[i].ID == incoming.ActiveTaskID && !merged.Tasks[i].Done {
-				merged.ActiveTaskID = incoming.ActiveTaskID
-				break
-			}
-		}
+	if existing.ActiveTaskID == "" && findTaskIndex(merged.Tasks, incoming.ActiveTaskID, true) >= 0 {
+		merged.ActiveTaskID = incoming.ActiveTaskID
 	}
 	if err := s.saveTasksLocked(merged); err != nil {
 		return TaskQueue{}, err

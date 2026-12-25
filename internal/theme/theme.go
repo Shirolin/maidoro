@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"math/rand/v2"
 	"mime"
@@ -14,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -311,10 +310,7 @@ func (m *Manager) List() []Summary {
 
 // ListForLocale returns all loaded themes with localized Name/Description/Author for locale.
 func (m *Manager) ListForLocale(locale string) []Summary {
-	cached := m.ListReadOnlyForLocale(locale)
-	out := make([]Summary, len(cached))
-	copy(out, cached)
-	return out
+	return slices.Clone(m.ListReadOnlyForLocale(locale))
 }
 
 // ListReadOnlyForLocale returns a cached, read-only slice of all loaded themes localized for locale.
@@ -555,83 +551,63 @@ func (m *Manager) PickDialogueWithContext(themeID, trigger string, ctx DialogueC
 	def := m.defaultTh
 
 	lookup := func(key string) []string {
-		if th != nil {
+		for _, src := range []*loadedTheme{th, def} {
+			if src == nil {
+				continue
+			}
 			if resolvedLocale != "" {
-				if locDlg, ok := th.dialoguesByLocale[resolvedLocale]; ok {
-					if pool := lookupDialoguePool(locDlg, key); len(pool) > 0 {
-						return pool
-					}
+				if pool := lookupDialoguePool(src.dialoguesByLocale[resolvedLocale], key); len(pool) > 0 {
+					return pool
 				}
 			}
 			// For themes without a matching locale file (e.g. third-party single-language packs),
 			// use their own dialogues.json before falling back to the default theme.
-			if pool := lookupDialoguePool(th.dialogues, key); len(pool) > 0 {
+			if pool := lookupDialoguePool(src.dialogues, key); len(pool) > 0 {
 				return pool
 			}
-		}
-		if def != nil {
-			if resolvedLocale != "" {
-				if locDlg, ok := def.dialoguesByLocale[resolvedLocale]; ok {
-					if pool := lookupDialoguePool(locDlg, key); len(pool) > 0 {
-						return pool
-					}
-				}
-			}
-			return lookupDialoguePool(def.dialogues, key)
 		}
 		return nil
 	}
 
-	appendUnique := func(dst []string, seen map[string]struct{}, src []string) []string {
+	seen := make(map[string]struct{})
+	var pool []string
+	appendUnique := func(src []string) {
 		for _, line := range src {
 			if _, ok := seen[line]; ok {
 				continue
 			}
 			seen[line] = struct{}{}
-			dst = append(dst, line)
+			pool = append(pool, line)
 		}
-		return dst
 	}
-
-	seen := make(map[string]struct{})
-	var pool []string
 
 	if canon == "greeting" {
 		if !ctx.Now.IsZero() {
-			pool = appendUnique(pool, seen, lookup(TimeSlotKey(ctx.Now)))
+			appendUnique(lookup(TimeSlotKey(ctx.Now)))
 		}
 		if ctx.BondLevel >= 2 {
-			lv := ctx.BondLevel
-			if lv > 5 {
-				lv = 5
-			}
-			pool = appendUnique(pool, seen, lookup(fmt.Sprintf("bondLv%d", lv)))
+			appendUnique(lookup(fmt.Sprintf("bondLv%d", min(ctx.BondLevel, 5))))
 		}
 		if len(pool) == 0 {
-			pool = appendUnique(pool, seen, lookup("focusStart"))
+			appendUnique(lookup("focusStart"))
 		}
 	} else {
-		pool = appendUnique(pool, seen, lookup(canon))
+		appendUnique(lookup(canon))
 		if canon == "focusStart" || canon == "complete" || canon == "poke" {
 			if !ctx.Now.IsZero() {
-				pool = appendUnique(pool, seen, lookup(TimeSlotKey(ctx.Now)))
+				appendUnique(lookup(TimeSlotKey(ctx.Now)))
 			}
-			maxLv := ctx.BondLevel
-			if maxLv > 5 {
-				maxLv = 5
-			}
-			for lv := 2; lv <= maxLv; lv++ {
-				pool = appendUnique(pool, seen, lookup(fmt.Sprintf("bondLv%d", lv)))
+			for lv := 2; lv <= min(ctx.BondLevel, 5); lv++ {
+				appendUnique(lookup(fmt.Sprintf("bondLv%d", lv)))
 			}
 		}
 	}
 
 	if th != nil {
 		for _, entry := range th.manifest.HiddenDialogues {
-			if !hiddenDialogueMatches(entry, canon, ctx) {
-				continue
+			if hiddenDialogueMatches(entry, canon, ctx) {
+				appendUnique(pickHiddenDialogueLines(entry, resolvedLocale))
 			}
-			pool = appendUnique(pool, seen, pickHiddenDialogueLines(entry, resolvedLocale))
 		}
 	}
 
@@ -674,13 +650,7 @@ func canonicalDialogueTrigger(trigger string) string {
 }
 
 func clampBondLevel(n int) int {
-	if n < 0 {
-		return 0
-	}
-	if n > 5 {
-		return 5
-	}
-	return n
+	return min(max(n, 0), 5)
 }
 
 func monthMaxDay(month int) int {
@@ -732,12 +702,8 @@ func normalizeFestival(raw string) (string, bool) {
 }
 
 func sanitizeVariantConfig(vc VariantConfig) (VariantConfig, bool) {
-	if vc.DurationMs < 0 {
-		vc.DurationMs = 0
-	}
-	if vc.Weight < 0 {
-		vc.Weight = 0
-	}
+	vc.DurationMs = max(vc.DurationMs, 0)
+	vc.Weight = max(vc.Weight, 0)
 	vc.MinBondLevel = clampBondLevel(vc.MinBondLevel)
 	fest, ok := normalizeFestival(vc.Festival)
 	if !ok {
@@ -818,7 +784,7 @@ func cloneLinesI18n(src map[string][]string) map[string][]string {
 	}
 	dst := make(map[string][]string, len(src))
 	for k, v := range src {
-		dst[k] = append([]string(nil), v...)
+		dst[k] = slices.Clone(v)
 	}
 	return dst
 }
@@ -833,7 +799,7 @@ func cloneHiddenDialogues(src []HiddenDialogue) []HiddenDialogue {
 			Trigger:      h.Trigger,
 			MinBondLevel: h.MinBondLevel,
 			Festival:     h.Festival,
-			Lines:        append([]string(nil), h.Lines...),
+			Lines:        slices.Clone(h.Lines),
 			LinesI18n:    cloneLinesI18n(h.LinesI18n),
 		}
 	}
@@ -952,35 +918,25 @@ func (m *Manager) serveAsset(w http.ResponseWriter, r *http.Request, themeID, re
 
 	assetRel := path.Join("assets", rel)
 
-	// 1. Try requested theme directly (and .webp -> .png fallback for slim embedded packs).
-	if th != nil && th.fsys != nil {
-		if servedPath, data, ok := readAssetWithWebpFallback(th.fsys, assetRel); ok {
+	// 1. Try requested theme, then default theme exact path (with .webp/.webm -> .png fallback).
+	for _, src := range []*loadedTheme{th, def} {
+		if src == nil || src.fsys == nil {
+			continue
+		}
+		if servedPath, data, ok := readAssetWithWebpFallback(src.fsys, assetRel); ok {
 			serveBytes(w, r, servedPath, data)
 			return
 		}
 	}
 
-	// 2. Fallback to default theme exact path (and .webp -> .png fallback).
+	// 2. Fallback by state stem, then default idle image.
 	if def != nil && def.fsys != nil {
-		if servedPath, data, ok := readAssetWithWebpFallback(def.fsys, assetRel); ok {
-			serveBytes(w, r, servedPath, data)
-			return
-		}
-		// 3. Fallback by state stem (e.g. custom theme asked for poke.webp, default has poke.png).
 		stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
-		if sc, ok := def.manifest.States[stem]; ok {
-			for _, candidate := range []string{sc.Image, sc.Static} {
-				if candidate == "" {
-					continue
-				}
-				if servedPath, data, ok := readAssetWithWebpFallback(def.fsys, candidate); ok {
-					serveBytes(w, r, servedPath, data)
-					return
-				}
+		for _, stateKey := range []string{stem, "idle"} {
+			sc, ok := def.manifest.States[stateKey]
+			if !ok {
+				continue
 			}
-		}
-		// 4. Final fallback: default idle image.
-		if sc, ok := def.manifest.States["idle"]; ok {
 			for _, candidate := range []string{sc.Image, sc.Static} {
 				if candidate == "" {
 					continue
@@ -996,13 +952,29 @@ func (m *Manager) serveAsset(w http.ResponseWriter, r *http.Request, themeID, re
 	http.NotFound(w, r)
 }
 
+func webpPngFallbackPath(assetRel string) (string, bool) {
+	lower := strings.ToLower(assetRel)
+	if strings.HasSuffix(lower, ".webp") || strings.HasSuffix(lower, ".webm") {
+		return assetRel[:len(assetRel)-5] + ".png", true
+	}
+	return "", false
+}
+
+func resolveFSAsset(fsys fs.FS, assetRel string) (string, bool) {
+	if fsFileExists(fsys, assetRel) {
+		return assetRel, true
+	}
+	if pngRel, ok := webpPngFallbackPath(assetRel); ok && fsFileExists(fsys, pngRel) {
+		return pngRel, true
+	}
+	return "", false
+}
+
 func readAssetWithWebpFallback(fsys fs.FS, assetRel string) (string, []byte, bool) {
 	if data, ok := readFSFile(fsys, assetRel); ok {
 		return assetRel, data, true
 	}
-	lower := strings.ToLower(assetRel)
-	if strings.HasSuffix(lower, ".webp") || strings.HasSuffix(lower, ".webm") {
-		pngRel := assetRel[:len(assetRel)-5] + ".png"
+	if pngRel, ok := webpPngFallbackPath(assetRel); ok {
 		if data, ok := readFSFile(fsys, pngRel); ok {
 			return pngRel, data, true
 		}
@@ -1017,19 +989,12 @@ func (m *Manager) serveSound(w http.ResponseWriter, r *http.Request, themeID, na
 	m.mu.RUnlock()
 
 	candidates := soundCandidates(name)
-
-	if th != nil && th.fsys != nil {
-		for _, c := range candidates {
-			if data, ok := readFSFile(th.fsys, c); ok {
-				serveBytes(w, r, c, data)
-				return
-			}
+	for _, src := range []*loadedTheme{th, def} {
+		if src == nil || src.fsys == nil {
+			continue
 		}
-	}
-
-	if def != nil && def.fsys != nil {
 		for _, c := range candidates {
-			if data, ok := readFSFile(def.fsys, c); ok {
+			if data, ok := readFSFile(src.fsys, c); ok {
 				serveBytes(w, r, c, data)
 				return
 			}
@@ -1122,9 +1087,6 @@ func (m *Manager) Watch(ctx context.Context, onChange func(version int64)) error
 			for {
 				events, err := watcher.Next(ctx)
 				if err != nil {
-					if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
-						return
-					}
 					return
 				}
 				if len(events) > 0 {
@@ -1316,6 +1278,31 @@ func loadSingleTheme(dirID string, fsys fs.FS, source string, base *loadedTheme)
 	}
 }
 
+func applyPtr[T any](dst, src *T) {
+	if src != nil {
+		*dst = *src
+	}
+}
+
+func applyTrimmed(dst *string, src string) {
+	if s := strings.TrimSpace(src); s != "" {
+		*dst = s
+	}
+}
+
+func applyNonEmpty(dst *string, src string) {
+	if src != "" {
+		*dst = src
+	}
+}
+
+func stripInheritedTransitions(m *Manifest) {
+	for k, st := range m.States {
+		st.Transitions = nil
+		m.States[k] = st
+	}
+}
+
 func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base *loadedTheme) Manifest {
 	res := cloneManifest(base.manifest)
 	if !parsed {
@@ -1323,56 +1310,36 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 		if dirID != base.manifest.ID {
 			res.Name = dirID
 			res.HiddenDialogues = nil
-			for k, st := range res.States {
-				st.Transitions = nil
-				res.States[k] = st
-			}
+			stripInheritedTransitions(&res)
 		}
 		return res
 	}
 
-	if strings.TrimSpace(raw.ID) != "" {
-		res.ID = strings.TrimSpace(raw.ID)
-	} else {
-		res.ID = dirID
-	}
+	res.ID = dirID
+	applyTrimmed(&res.ID, raw.ID)
 	// Do not inherit transition clips or localized metadata from the base theme when loading a different theme.
 	if res.ID != base.manifest.ID {
+		res.Name = res.ID
 		res.NameI18n = nil
 		res.AuthorI18n = nil
 		res.DescriptionI18n = nil
 		res.HiddenDialogues = nil
-		for k, st := range res.States {
-			st.Transitions = nil
-			res.States[k] = st
-		}
+		stripInheritedTransitions(&res)
 	}
-	if strings.TrimSpace(raw.Name) != "" {
-		res.Name = strings.TrimSpace(raw.Name)
-	} else if res.ID != base.manifest.ID {
-		res.Name = res.ID
-	}
+	applyTrimmed(&res.Name, raw.Name)
 	if len(raw.NameI18n) > 0 {
 		res.NameI18n = cloneStringMap(raw.NameI18n)
 	}
-	if strings.TrimSpace(raw.Author) != "" {
-		res.Author = strings.TrimSpace(raw.Author)
-	}
+	applyTrimmed(&res.Author, raw.Author)
 	if len(raw.AuthorI18n) > 0 {
 		res.AuthorI18n = cloneStringMap(raw.AuthorI18n)
 	}
-	if strings.TrimSpace(raw.Version) != "" {
-		res.Version = strings.TrimSpace(raw.Version)
-	}
-	if strings.TrimSpace(raw.Description) != "" {
-		res.Description = strings.TrimSpace(raw.Description)
-	}
+	applyTrimmed(&res.Version, raw.Version)
+	applyTrimmed(&res.Description, raw.Description)
 	if len(raw.DescriptionI18n) > 0 {
 		res.DescriptionI18n = cloneStringMap(raw.DescriptionI18n)
 	}
-	if raw.VfxEnabled != nil {
-		res.VfxEnabled = *raw.VfxEnabled
-	}
+	applyPtr(&res.VfxEnabled, raw.VfxEnabled)
 	if raw.DefaultScale > 0 {
 		res.DefaultScale = raw.DefaultScale
 	}
@@ -1386,78 +1353,49 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 	if raw.Anchor.X > 0 || raw.Anchor.Y > 0 {
 		res.Anchor = raw.Anchor
 	}
-	if strings.TrimSpace(raw.Fallback) != "" {
-		res.Fallback = strings.TrimSpace(raw.Fallback)
-	}
+	applyTrimmed(&res.Fallback, raw.Fallback)
 	if raw.Icons != nil {
 		cp := *raw.Icons
 		res.Icons = &cp
 	}
 
 	// Merge colors field by field; sync bubble <-> bubbleBg and text <-> bubbleText.
-	if raw.Colors.Primary != "" {
-		res.Colors.Primary = raw.Colors.Primary
-	}
-	if raw.Colors.PrimaryLight != "" {
-		res.Colors.PrimaryLight = raw.Colors.PrimaryLight
-	}
-	if raw.Colors.Secondary != "" {
-		res.Colors.Secondary = raw.Colors.Secondary
-	}
-	if raw.Colors.Accent != "" {
-		res.Colors.Accent = raw.Colors.Accent
-	}
-	bubbleColor := raw.Colors.Bubble
-	if bubbleColor == "" {
-		bubbleColor = raw.Colors.BubbleBg
-	}
-	if bubbleColor != "" {
+	applyNonEmpty(&res.Colors.Primary, raw.Colors.Primary)
+	applyNonEmpty(&res.Colors.PrimaryLight, raw.Colors.PrimaryLight)
+	applyNonEmpty(&res.Colors.Secondary, raw.Colors.Secondary)
+	applyNonEmpty(&res.Colors.Accent, raw.Colors.Accent)
+	applyNonEmpty(&res.Colors.BubbleBorder, raw.Colors.BubbleBorder)
+	if bubbleColor := firstNonEmpty(raw.Colors.Bubble, raw.Colors.BubbleBg); bubbleColor != "" {
 		res.Colors.Bubble = bubbleColor
 		res.Colors.BubbleBg = bubbleColor
 	}
-	if raw.Colors.BubbleBorder != "" {
-		res.Colors.BubbleBorder = raw.Colors.BubbleBorder
-	}
-	textColor := raw.Colors.Text
-	if textColor == "" {
-		textColor = raw.Colors.BubbleText
-	}
-	if textColor != "" {
+	if textColor := firstNonEmpty(raw.Colors.Text, raw.Colors.BubbleText); textColor != "" {
 		res.Colors.Text = textColor
 		res.Colors.BubbleText = textColor
 	}
 
-	// Merge states: validate referenced image/static exists in fsys (allowing .webp -> .png fallback for slim embedded packs).
+	// Merge states: validate referenced image/static exists in fsys (allowing .webp/.webm -> .png fallback).
 	for stateName, sc := range raw.States {
 		merged := res.States[stateName]
 		if sc.Static != "" {
-			staticPath := normalizeAssetPath(sc.Static)
-			if fsFileExists(fsys, staticPath) {
+			if staticPath := normalizeAssetPath(sc.Static); fsFileExists(fsys, staticPath) {
 				merged.Static = staticPath
 			}
 		}
 		if sc.Image != "" {
-			imgPath := normalizeAssetPath(sc.Image)
-			if fsFileExists(fsys, imgPath) {
+			if imgPath, ok := resolveFSAsset(fsys, normalizeAssetPath(sc.Image)); ok {
 				merged.Image = imgPath
-			} else if lower := strings.ToLower(imgPath); strings.HasSuffix(lower, ".webp") || strings.HasSuffix(lower, ".webm") {
-				pngPath := imgPath[:len(imgPath)-5] + ".png"
-				if fsFileExists(fsys, pngPath) {
-					merged.Image = pngPath
-				}
 			} else if merged.Static != "" && fsFileExists(fsys, merged.Static) {
 				merged.Image = merged.Static
 			}
 		}
-		if sc.MotionMode != "" {
-			merged.MotionMode = sc.MotionMode
-		}
+		applyNonEmpty(&merged.MotionMode, sc.MotionMode)
 		if sc.Loop != nil {
 			v := *sc.Loop
 			merged.Loop = &v
 		}
 		if len(sc.VariantIntervalSec) > 0 {
-			merged.VariantIntervalSec = append([]int(nil), sc.VariantIntervalSec...)
+			merged.VariantIntervalSec = slices.Clone(sc.VariantIntervalSec)
 		}
 		if len(sc.Variants) > 0 {
 			var valid []VariantConfig
@@ -1465,71 +1403,40 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 				if vc.Image == "" {
 					continue
 				}
-				vPath := normalizeAssetPath(vc.Image)
-				if !fsFileExists(fsys, vPath) {
-					if lower := strings.ToLower(vPath); strings.HasSuffix(lower, ".webp") || strings.HasSuffix(lower, ".webm") {
-						pngPath := vPath[:len(vPath)-5] + ".png"
-						if fsFileExists(fsys, pngPath) {
-							vPath = pngPath
-						} else {
-							continue
-						}
-					} else {
-						continue
-					}
-				}
-				vc.Image = vPath
-				vc, ok := sanitizeVariantConfig(vc)
+				vPath, ok := resolveFSAsset(fsys, normalizeAssetPath(vc.Image))
 				if !ok {
 					continue
 				}
-				valid = append(valid, vc)
+				vc.Image = vPath
+				if vc, ok = sanitizeVariantConfig(vc); ok {
+					valid = append(valid, vc)
+				}
 			}
 			merged.Variants = valid
 		}
+		merged.Transitions = nil
 		if sc.Transitions != nil {
-			tc := TransitionsConfig{
-				EnterMs: sc.Transitions.EnterMs,
-				ExitMs:  sc.Transitions.ExitMs,
-			}
+			tc := TransitionsConfig{EnterMs: sc.Transitions.EnterMs, ExitMs: sc.Transitions.ExitMs}
 			if sc.Transitions.Enter != "" {
-				enterPath := normalizeAssetPath(sc.Transitions.Enter)
-				if fsFileExists(fsys, enterPath) {
-					tc.Enter = enterPath
+				if p := normalizeAssetPath(sc.Transitions.Enter); fsFileExists(fsys, p) {
+					tc.Enter = p
 				}
 			}
 			if sc.Transitions.Exit != "" {
-				exitPath := normalizeAssetPath(sc.Transitions.Exit)
-				if fsFileExists(fsys, exitPath) {
-					tc.Exit = exitPath
+				if p := normalizeAssetPath(sc.Transitions.Exit); fsFileExists(fsys, p) {
+					tc.Exit = p
 				}
 			}
 			if tc.Enter != "" || tc.Exit != "" {
 				merged.Transitions = &tc
-			} else {
-				merged.Transitions = nil
 			}
-		} else {
-			merged.Transitions = nil
 		}
-		if sc.FloatAmp != nil {
-			merged.FloatAmp = *sc.FloatAmp
-		}
-		if sc.FloatSpeed != nil {
-			merged.FloatSpeed = *sc.FloatSpeed
-		}
-		if sc.TiltDeg != nil {
-			merged.TiltDeg = *sc.TiltDeg
-		}
-		if sc.Breathe != nil {
-			merged.Breathe = *sc.Breathe
-		}
-		if sc.Badge != nil {
-			merged.Badge = *sc.Badge
-		}
-		if sc.Filter != nil {
-			merged.Filter = *sc.Filter
-		}
+		applyPtr(&merged.FloatAmp, sc.FloatAmp)
+		applyPtr(&merged.FloatSpeed, sc.FloatSpeed)
+		applyPtr(&merged.TiltDeg, sc.TiltDeg)
+		applyPtr(&merged.Breathe, sc.Breathe)
+		applyPtr(&merged.Badge, sc.Badge)
+		applyPtr(&merged.Filter, sc.Filter)
 		res.States[stateName] = merged
 	}
 
@@ -1553,6 +1460,13 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 	}
 
 	return res
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 // parseAnchorPercent parses CSS-like anchor strings such as "50% 92%" into (0.5, 0.92).
@@ -1611,10 +1525,10 @@ func mergeDialoguesFromBase(raw, baseDlg, fallbackDlg Dialogues) Dialogues {
 			lines = normalized["breakStart"]
 		}
 		if len(lines) == 0 && baseDlg != nil {
-			lines = append([]string(nil), baseDlg[trig]...)
+			lines = slices.Clone(baseDlg[trig])
 		}
 		if len(lines) == 0 && fallbackDlg != nil {
-			lines = append([]string(nil), fallbackDlg[trig]...)
+			lines = slices.Clone(fallbackDlg[trig])
 		}
 		if len(lines) > 0 {
 			out[trig] = lines
@@ -1697,10 +1611,10 @@ func cloneManifest(m Manifest) Manifest {
 			v.Loop = &lv
 		}
 		if len(v.VariantIntervalSec) > 0 {
-			v.VariantIntervalSec = append([]int(nil), v.VariantIntervalSec...)
+			v.VariantIntervalSec = slices.Clone(v.VariantIntervalSec)
 		}
 		if len(v.Variants) > 0 {
-			v.Variants = append([]VariantConfig(nil), v.Variants...)
+			v.Variants = slices.Clone(v.Variants)
 		}
 		if v.Transitions != nil {
 			tc := *v.Transitions

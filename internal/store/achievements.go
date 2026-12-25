@@ -1,12 +1,11 @@
 package store
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 )
@@ -35,14 +34,6 @@ var CanonicalAchievementIDs = []string{
 	AchievementCenturyFocus,
 }
 
-var knownAchievementIDs = func() map[string]struct{} {
-	m := make(map[string]struct{}, len(CanonicalAchievementIDs))
-	for _, id := range CanonicalAchievementIDs {
-		m[id] = struct{}{}
-	}
-	return m
-}()
-
 // Achievement is a derived badge status computed from local focus records.
 type Achievement struct {
 	ID         string `json:"id"`
@@ -63,19 +54,13 @@ func emptyAchievementState() AchievementState {
 }
 
 func cloneAchievementState(s AchievementState) AchievementState {
-	return AchievementState{Acknowledged: append([]string(nil), s.Acknowledged...)}
+	return AchievementState{Acknowledged: slices.Clone(s.Acknowledged)}
 }
 
 func normalizeAchievementState(s AchievementState) AchievementState {
-	seen := make(map[string]struct{}, len(s.Acknowledged))
-	for _, id := range s.Acknowledged {
-		if _, ok := knownAchievementIDs[id]; ok {
-			seen[id] = struct{}{}
-		}
-	}
-	out := make([]string, 0, len(seen))
+	out := make([]string, 0, len(CanonicalAchievementIDs))
 	for _, id := range CanonicalAchievementIDs {
-		if _, ok := seen[id]; ok {
+		if slices.Contains(s.Acknowledged, id) {
 			out = append(out, id)
 		}
 	}
@@ -84,7 +69,7 @@ func normalizeAchievementState(s AchievementState) AchievementState {
 
 func unionAcknowledged(a, b []string) []string {
 	return normalizeAchievementState(AchievementState{
-		Acknowledged: append(append([]string(nil), a...), b...),
+		Acknowledged: append(slices.Clone(a), b...),
 	}).Acknowledged
 }
 
@@ -96,14 +81,6 @@ func unlockedAchievementIDs(list []Achievement) []string {
 		}
 	}
 	return out
-}
-
-func acknowledgedSet(ids []string) map[string]struct{} {
-	set := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		set[id] = struct{}{}
-	}
-	return set
 }
 
 func chronologicalRecordIndices(records []Record) []int {
@@ -122,33 +99,10 @@ func chronologicalRecordIndices(records []Record) []int {
 	return idx
 }
 
-func localDateString(t time.Time, loc *time.Location) string {
-	y, m, d := t.In(loc).Date()
-	return formatCivilDate(y, m, d)
-}
-
-func isMorningHour(hour int) bool {
-	return hour >= 5 && hour <= 10
-}
-
-func isLateNightHour(hour int) bool {
-	return hour >= 23 || hour < 5
-}
-
-func clampProgress(n, target int) int {
-	if n < 0 {
-		return 0
-	}
-	if n > target {
-		return target
-	}
-	return n
-}
-
 func makeAchievement(id string, progress, target int, unlockedAt string) Achievement {
 	a := Achievement{
 		ID:       id,
-		Progress: clampProgress(progress, target),
+		Progress: min(max(progress, 0), target),
 		Target:   target,
 	}
 	if a.Progress >= target && target > 0 {
@@ -211,7 +165,8 @@ func SummarizeAchievements(records []Record, now time.Time) []Achievement {
 		r := &records[i]
 		t := recordTime(r).In(loc)
 		hour := t.Hour()
-		date := localDateString(t, loc)
+		y, m, d := t.Date()
+		date := formatCivilDate(y, m, d)
 
 		if r.Phase == PhaseFocus && r.Completed {
 			completedFocus++
@@ -221,22 +176,20 @@ func SummarizeAchievements(records []Record, now time.Time) []Achievement {
 			if completedFocus == 100 {
 				centuryAt = date
 			}
-			if isMorningHour(hour) {
+			if hour >= 5 && hour <= 10 {
 				morningCount++
 				if morningCount == 5 {
 					morningUnlockAt = date
 				}
 			}
-			if isLateNightHour(hour) {
+			if hour >= 23 || hour < 5 {
 				nightCount++
 				if nightCount == 1 {
 					nightUnlockAt = date
 				}
 			}
 			if r.Mode == TimerModeStopwatch {
-				if r.ActualSeconds > maxStopwatchSec {
-					maxStopwatchSec = r.ActualSeconds
-				}
+				maxStopwatchSec = max(maxStopwatchSec, r.ActualSeconds)
 				if r.ActualSeconds >= deepFlowMinSeconds && deepFlowAt == "" {
 					deepFlowAt = date
 				}
@@ -244,7 +197,6 @@ func SummarizeAchievements(records []Record, now time.Time) []Achievement {
 		}
 
 		if r.Phase == PhaseFocus && r.ActualSeconds >= 60 {
-			y, m, d := t.Date()
 			n := civilDayNumber(y, int(m), d)
 			if _, ok := activeDays[n]; !ok {
 				activeDays[n] = date
@@ -267,44 +219,18 @@ func SummarizeAchievements(records []Record, now time.Time) []Achievement {
 }
 
 func (s *Store) LoadAchievements() (AchievementState, error) {
-	s.mu.RLock()
-	if s.achievementsLoaded {
-		out := cloneAchievementState(s.achievements)
-		s.mu.RUnlock()
-		return out, nil
-	}
-	s.mu.RUnlock()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st, err := s.loadAchievementsLocked()
-	if err != nil {
-		return emptyAchievementState(), err
-	}
-	return cloneAchievementState(st), nil
+	return loadCached(s, &s.achievementsLoaded, &s.achievements, cloneAchievementState, s.loadAchievementsLocked)
 }
 
 func (s *Store) loadAchievementsLocked() (AchievementState, error) {
 	if s.achievementsLoaded {
 		return s.achievements, nil
 	}
-	st := emptyAchievementState()
-	data, err := os.ReadFile(filepath.Join(s.dir, achievementsFileName))
+	st, err := readJSONFile(filepath.Join(s.dir, achievementsFileName), "achievements", emptyAchievementState(), true, normalizeAchievementState)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			s.achievements, s.achievementsLoaded = st, true
-			return st, nil
-		}
-		return st, fmt.Errorf("store: read achievements: %w", err)
+		return emptyAchievementState(), err
 	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		s.achievements, s.achievementsLoaded = st, true
-		return st, nil
-	}
-	if err := json.Unmarshal(data, &st); err != nil {
-		return emptyAchievementState(), fmt.Errorf("store: parse achievements: %w", err)
-	}
-	s.achievements, s.achievementsLoaded = normalizeAchievementState(st), true
+	s.achievements, s.achievementsLoaded = st, true
 	return s.achievements, nil
 }
 
@@ -317,17 +243,6 @@ func (s *Store) saveAchievementsLocked(st AchievementState) error {
 	return nil
 }
 
-func (s *Store) achievementsFileExists() (bool, error) {
-	_, err := os.Stat(filepath.Join(s.dir, achievementsFileName))
-	if err == nil {
-		return true, nil
-	}
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	return false, err
-}
-
 // SyncAchievementsOnStartup seeds achievements.json for first-run / upgrade:
 // missing file + existing records acknowledges already-earned badges (no popup spam);
 // missing file + empty records persists acknowledged:[] so the first badge can toast.
@@ -335,13 +250,11 @@ func (s *Store) SyncAchievementsOnStartup(now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	exists, err := s.achievementsFileExists()
-	if err != nil {
-		return fmt.Errorf("store: stat achievements: %w", err)
-	}
-	if exists {
+	if _, err := os.Stat(filepath.Join(s.dir, achievementsFileName)); err == nil {
 		_, loadErr := s.loadAchievementsLocked()
 		return loadErr
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("store: stat achievements: %w", err)
 	}
 
 	records, err := s.loadRecordsLocked()
@@ -367,22 +280,15 @@ func (s *Store) CheckAndAcknowledgeAchievements(now time.Time) ([]Achievement, e
 	if err != nil {
 		return nil, err
 	}
-	summarized := SummarizeAchievements(records, now)
-	acked := acknowledgedSet(state.Acknowledged)
-	newly := make([]Achievement, 0, 2)
-	changed := false
-	for _, a := range summarized {
-		if !a.Unlocked {
-			continue
-		}
-		if _, ok := acked[a.ID]; ok {
+	var newly []Achievement
+	for _, a := range SummarizeAchievements(records, now) {
+		if !a.Unlocked || slices.Contains(state.Acknowledged, a.ID) {
 			continue
 		}
 		newly = append(newly, a)
 		state.Acknowledged = append(state.Acknowledged, a.ID)
-		changed = true
 	}
-	if !changed {
+	if len(newly) == 0 {
 		return nil, nil
 	}
 	if err := s.saveAchievementsLocked(state); err != nil {
@@ -405,19 +311,9 @@ func (s *Store) AcknowledgeUnlockedAchievements(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	unlocked := unlockedAchievementIDs(SummarizeAchievements(records, now))
-	merged := unionAcknowledged(state.Acknowledged, unlocked)
-	if len(merged) == len(state.Acknowledged) {
-		same := true
-		for i := range merged {
-			if merged[i] != state.Acknowledged[i] {
-				same = false
-				break
-			}
-		}
-		if same {
-			return nil
-		}
+	merged := unionAcknowledged(state.Acknowledged, unlockedAchievementIDs(SummarizeAchievements(records, now)))
+	if slices.Equal(merged, state.Acknowledged) {
+		return nil
 	}
 	return s.saveAchievementsLocked(AchievementState{Acknowledged: merged})
 }

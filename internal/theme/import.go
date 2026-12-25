@@ -142,16 +142,8 @@ func (m *Manager) ImportThemeZipLocalized(zipPath, locale string) ([]string, err
 				continue
 			}
 
-			var rel string
-			if root.prefix == "" {
-				rel = norm
-			} else {
-				if !strings.HasPrefix(norm, root.prefix) {
-					continue
-				}
-				rel = strings.TrimPrefix(norm, root.prefix)
-			}
-			if rel == "" {
+			rel, ok := strings.CutPrefix(norm, root.prefix)
+			if !ok || rel == "" {
 				continue
 			}
 
@@ -219,13 +211,7 @@ func sanitizeThemeID(id string) string {
 
 func isSubPath(baseDir, targetPath string) bool {
 	rel, err := filepath.Rel(baseDir, targetPath)
-	if err != nil {
-		return false
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return false
-	}
-	return true
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 func readZipEntryBytes(f *zip.File, limit int64) ([]byte, error) {

@@ -180,17 +180,9 @@ func (c *Controller) ToggleTaskDone(id string) error {
 		return err
 	}
 	if found && becameDone {
-		c.mu.Lock()
-		locale := i18n.Resolve(c.settings.Language)
-		c.mu.Unlock()
 		cp := task
 		c.publish(events.Event{Type: events.TaskCompleted, Task: &cp, Snapshot: snapshotPtr(c.TimerSnapshot())})
-		c.broadcast(&DialogueEvent{
-			ID:        c.nextID("dlg"),
-			Trigger:   "taskComplete",
-			Text:      i18n.T(locale, "dialogue.taskComplete", task.Title),
-			Timestamp: time.Now().UnixMilli(),
-		}, nil)
+		c.broadcast(c.newDialogue("taskComplete", i18n.T(c.effectiveLocale(), "dialogue.taskComplete", task.Title), time.Now()), nil)
 		return nil
 	}
 	c.broadcast(nil, nil)

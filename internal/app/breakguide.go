@@ -36,42 +36,26 @@ type BreakGuideState struct {
 func BreakGuideWindowBounds(primary mygo.Rectangle, mode string) mygo.Rectangle {
 	if mode == store.BreakGuideModeMask {
 		h := max(breakGuideMaskMinH, primary.Height/2)
-		if primary.Height > 0 && h > primary.Height {
-			h = primary.Height
+		if primary.Height > 0 {
+			h = min(h, primary.Height)
 		}
-		if h < 1 {
-			h = 1
-		}
-		w := primary.Width
-		if w < 1 {
-			w = 1
-		}
-		return mygo.Rectangle{
-			X:      primary.X,
-			Y:      primary.Y + primary.Height - h,
-			Width:  w,
-			Height: h,
-		}
+		h = max(1, h)
+		w := max(1, primary.Width)
+		return mygo.Rectangle{X: primary.X, Y: primary.Y + primary.Height - h, Width: w, Height: h}
 	}
 
-	w := breakGuideCardWidth
-	h := breakGuideCardHeight
-	if primary.Width > 0 && w > primary.Width {
-		w = primary.Width
+	w, h := breakGuideCardWidth, breakGuideCardHeight
+	if primary.Width > 0 {
+		w = min(w, primary.Width)
 	}
-	if primary.Height > 0 && h > primary.Height {
-		h = primary.Height
+	if primary.Height > 0 {
+		h = min(h, primary.Height)
 	}
-	if w < 1 {
-		w = 1
-	}
-	if h < 1 {
-		h = 1
-	}
+	w, h = max(1, w), max(1, h)
 	x := primary.X + (primary.Width-w)/2
 	y := primary.Y + primary.Height - h - breakGuideCardBottom
-	if primary.Height > 0 && y < primary.Y {
-		y = primary.Y
+	if primary.Height > 0 {
+		y = max(y, primary.Y)
 	}
 	return mygo.Rectangle{X: x, Y: y, Width: w, Height: h}
 }
@@ -96,6 +80,13 @@ func shouldResumeBreakGuide(gen, currentGen uint64, timerState timer.State, mode
 	return timerState == timer.StateShortBreak || timerState == timer.StateLongBreak
 }
 
+func (c *Controller) stopBreakGuideSnoozeTimerLocked() {
+	if c.breakGuideSnoozeTimer != nil {
+		c.breakGuideSnoozeTimer.Stop()
+		c.breakGuideSnoozeTimer = nil
+	}
+}
+
 func (c *Controller) showBreakGuide(mode, kind string, preview bool) {
 	if mode != store.BreakGuideModeCard && mode != store.BreakGuideModeMask {
 		mode = store.BreakGuideModeCard
@@ -105,10 +96,7 @@ func (c *Controller) showBreakGuide(mode, kind string, preview bool) {
 	}
 
 	c.mu.Lock()
-	if c.breakGuideSnoozeTimer != nil {
-		c.breakGuideSnoozeTimer.Stop()
-		c.breakGuideSnoozeTimer = nil
-	}
+	c.stopBreakGuideSnoozeTimerLocked()
 	c.breakGuideGen++
 	c.breakGuide = BreakGuideState{
 		Active:    true,
@@ -175,9 +163,8 @@ func (c *Controller) dismissBreakGuide(clearSnooze bool) {
 		c.mu.Unlock()
 		return
 	}
-	if clearSnooze && c.breakGuideSnoozeTimer != nil {
-		c.breakGuideSnoozeTimer.Stop()
-		c.breakGuideSnoozeTimer = nil
+	if clearSnooze {
+		c.stopBreakGuideSnoozeTimerLocked()
 	}
 	c.breakGuideGen++
 	c.breakGuide.Active = false
@@ -205,10 +192,7 @@ func (c *Controller) snoozeBreakGuide(seconds int) {
 	dur := time.Duration(clampBreakGuideSnoozeSeconds(seconds)) * time.Second
 
 	c.mu.Lock()
-	if c.breakGuideSnoozeTimer != nil {
-		c.breakGuideSnoozeTimer.Stop()
-		c.breakGuideSnoozeTimer = nil
-	}
+	c.stopBreakGuideSnoozeTimerLocked()
 	c.breakGuide.Active = false
 	c.breakGuide.Preview = false
 	c.breakGuide.Snoozed = true
@@ -227,9 +211,7 @@ func (c *Controller) snoozeBreakGuide(seconds int) {
 func (c *Controller) onBreakGuideSnoozeFire(gen uint64) {
 	snap := c.engine.Snapshot()
 	c.mu.Lock()
-	if c.breakGuideSnoozeTimer != nil {
-		c.breakGuideSnoozeTimer = nil
-	}
+	c.breakGuideSnoozeTimer = nil
 	mode := c.settings.BreakGuide.Mode
 	kind := c.settings.BreakGuide.Kind
 	autoHide := c.vis.AutoHideActive()
@@ -251,10 +233,7 @@ func (c *Controller) onBreakGuideSnoozeFire(gen uint64) {
 
 func (c *Controller) stopBreakGuideSnoozeTimer() {
 	c.mu.Lock()
-	if c.breakGuideSnoozeTimer != nil {
-		c.breakGuideSnoozeTimer.Stop()
-		c.breakGuideSnoozeTimer = nil
-	}
+	c.stopBreakGuideSnoozeTimerLocked()
 	c.mu.Unlock()
 }
 

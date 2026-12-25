@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"math/bits"
 	"os"
@@ -90,13 +91,7 @@ var allowedCustomAudioExts = []string{".mp3", ".wav", ".ogg", ".flac"}
 
 // IsAllowedCustomAudioExt reports whether path has an allowed local ambient audio extension.
 func IsAllowedCustomAudioExt(path string) bool {
-	ext := strings.ToLower(filepath.Ext(path))
-	for _, allowed := range allowedCustomAudioExts {
-		if ext == allowed {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(allowedCustomAudioExts, strings.ToLower(filepath.Ext(path)))
 }
 
 // FocusGuardSettings holds gentle distraction-guard preferences (in-memory matching only).
@@ -381,26 +376,12 @@ func DefaultFocusProfiles() []FocusProfile {
 
 // NormalizeTag trims whitespace and clamps a tag to maxTagLength runes.
 func NormalizeTag(raw string) string {
-	t := strings.TrimSpace(raw)
-	if t == "" || len(t) <= maxTagLength {
-		return t
-	}
-	if runes := []rune(t); len(runes) > maxTagLength {
-		t = strings.TrimSpace(string(runes[:maxTagLength]))
-	}
-	return t
+	return clampRunes(raw, maxTagLength)
 }
 
 // NormalizeNote trims whitespace, flattens line breaks/tabs, and clamps a focus note to maxNoteLength runes.
 func NormalizeNote(raw string) string {
-	s := strings.Join(strings.Fields(raw), " ")
-	if s == "" {
-		return ""
-	}
-	if runes := []rune(s); len(runes) > maxNoteLength {
-		s = strings.TrimSpace(string(runes[:maxNoteLength]))
-	}
-	return s
+	return clampRunes(strings.Join(strings.Fields(raw), " "), maxNoteLength)
 }
 
 func normalizeStringList(items []string, lower, foldDup bool, maxLen, maxCount int) []string {
@@ -474,34 +455,18 @@ func normalizeSoundFadeInSec(v float64) float64 {
 	if v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 		return defaultSoundFadeInSec
 	}
-	if v < minSoundFadeInSec {
-		v = minSoundFadeInSec
-	} else if v > maxSoundFadeInSec {
-		v = maxSoundFadeInSec
-	}
-	return math.Round(v*10) / 10
+	return math.Round(min(max(v, minSoundFadeInSec), maxSoundFadeInSec)*10) / 10
 }
 
-func clampRunes(s string, max int) string {
+func clampRunes(s string, maxLen int) string {
 	s = strings.TrimSpace(s)
-	if max <= 0 {
+	if maxLen <= 0 || len(s) <= maxLen {
 		return s
 	}
-	if runes := []rune(s); len(runes) > max {
-		return strings.TrimSpace(string(runes[:max]))
+	if runes := []rune(s); len(runes) > maxLen {
+		return strings.TrimSpace(string(runes[:maxLen]))
 	}
 	return s
-}
-
-func cloneVolumeMap(src map[string]float64) map[string]float64 {
-	if src == nil {
-		return nil
-	}
-	out := make(map[string]float64, len(src))
-	for k, v := range src {
-		out[k] = v
-	}
-	return out
 }
 
 func cloneFocusProfiles(profiles []FocusProfile) []FocusProfile {
@@ -511,7 +476,7 @@ func cloneFocusProfiles(profiles []FocusProfile) []FocusProfile {
 	out := make([]FocusProfile, len(profiles))
 	for i, p := range profiles {
 		out[i] = p
-		out[i].Ambient.Tracks = cloneVolumeMap(p.Ambient.Tracks)
+		out[i].Ambient.Tracks = maps.Clone(p.Ambient.Tracks)
 	}
 	return out
 }
@@ -569,12 +534,7 @@ func normalizeFocusProfiles(profiles []FocusProfile) []FocusProfile {
 }
 
 func profileIndexByID(profiles []FocusProfile, id string) int {
-	for i, p := range profiles {
-		if p.ID == id {
-			return i
-		}
-	}
-	return -1
+	return slices.IndexFunc(profiles, func(p FocusProfile) bool { return p.ID == id })
 }
 
 // ApplyFocusProfile copies a saved profile onto live settings in one step.
@@ -598,20 +558,11 @@ func ApplyFocusProfile(cfg Settings, profileID string) (Settings, FocusProfile, 
 	next.LongBreakMinutes = prof.LongBreakMinutes
 	next.RoundsBeforeLongBreak = prof.RoundsBeforeLongBreak
 	next.ActiveTag = prof.Tag
-	if prof.Tag != "" && len(next.Tags) < maxTagCount {
-		found := false
-		for _, tag := range next.Tags {
-			if tag == prof.Tag {
-				found = true
-				break
-			}
-		}
-		if !found {
-			next.Tags = append(next.Tags, prof.Tag)
-		}
+	if prof.Tag != "" && len(next.Tags) < maxTagCount && !slices.Contains(next.Tags, prof.Tag) {
+		next.Tags = append(next.Tags, prof.Tag)
 	}
 	next.Ambient.Enabled = prof.Ambient.Enabled
-	next.Ambient.Tracks = cloneVolumeMap(prof.Ambient.Tracks)
+	next.Ambient.Tracks = maps.Clone(prof.Ambient.Tracks)
 	next.Ambient.TickingEnabled = prof.Ambient.TickingEnabled
 	if prof.Ambient.Enabled && next.Ambient.Master <= 0.01 {
 		next.Ambient.Master = 0.55
@@ -622,22 +573,10 @@ func ApplyFocusProfile(cfg Settings, profileID string) (Settings, FocusProfile, 
 
 func normalizeSettings(s Settings) Settings {
 	def := DefaultSettings()
-	if s.FocusMinutes <= 0 {
-		s.FocusMinutes = def.FocusMinutes
-	}
-	s.FocusMinutes = min(s.FocusMinutes, 180)
-	if s.ShortBreakMinutes <= 0 {
-		s.ShortBreakMinutes = def.ShortBreakMinutes
-	}
-	s.ShortBreakMinutes = min(s.ShortBreakMinutes, 60)
-	if s.LongBreakMinutes <= 0 {
-		s.LongBreakMinutes = def.LongBreakMinutes
-	}
-	s.LongBreakMinutes = min(s.LongBreakMinutes, 90)
-	if s.RoundsBeforeLongBreak <= 0 {
-		s.RoundsBeforeLongBreak = def.RoundsBeforeLongBreak
-	}
-	s.RoundsBeforeLongBreak = min(s.RoundsBeforeLongBreak, 12)
+	s.FocusMinutes = normalizeDurationMinutes(s.FocusMinutes, def.FocusMinutes, 180)
+	s.ShortBreakMinutes = normalizeDurationMinutes(s.ShortBreakMinutes, def.ShortBreakMinutes, 60)
+	s.LongBreakMinutes = normalizeDurationMinutes(s.LongBreakMinutes, def.LongBreakMinutes, 90)
+	s.RoundsBeforeLongBreak = normalizeDurationMinutes(s.RoundsBeforeLongBreak, def.RoundsBeforeLongBreak, 12)
 	s.SoundVolume = min(max(s.SoundVolume, 0), 1)
 	if s.ActiveTheme == "" {
 		s.ActiveTheme = def.ActiveTheme
@@ -661,11 +600,7 @@ func normalizeSettings(s Settings) Settings {
 	s.Language = i18n.NormalizeSetting(s.Language)
 
 	s.Ambient.Master = clampUnitVolume(s.Ambient.Master, 0)
-	tracks := make(map[string]float64, len(allowedAmbientTracks))
-	for _, key := range allowedAmbientTracks {
-		tracks[key] = clampUnitVolume(s.Ambient.Tracks[key], 0)
-	}
-	s.Ambient.Tracks = tracks
+	s.Ambient.Tracks = normalizeAmbientTracks(s.Ambient.Tracks)
 	s.Ambient.TickingVolume = clampUnitVolume(s.Ambient.TickingVolume, defaultTickingVolume)
 	s.Ambient.CustomTrackVolume = clampUnitVolume(s.Ambient.CustomTrackVolume, defaultCustomTrackVolume)
 	s.Ambient.CustomTrackPath, s.Ambient.CustomTrackName = normalizeCustomTrack(s.Ambient.CustomTrackPath)
@@ -796,9 +731,9 @@ type dayCacheKey struct {
 	extra     int
 }
 
-type cachedSlot[V any] struct {
+type cachedSlot[K comparable, V any] struct {
 	valid bool
-	key   dayCacheKey
+	key   K
 	val   V
 }
 
@@ -820,15 +755,15 @@ type Store struct {
 	achievementsLoaded bool
 	achievements       AchievementState
 
-	statsCache  cachedSlot[StatsSummary]
-	bondCache   cachedSlot[BondSummary]
-	weeklyCache cachedSlot[WeeklyReport]
-	rhythmCache cachedRhythmSlot
+	statsCache  cachedSlot[dayCacheKey, StatsSummary]
+	bondCache   cachedSlot[dayCacheKey, BondSummary]
+	weeklyCache cachedSlot[dayCacheKey, WeeklyReport]
+	rhythmCache cachedSlot[rhythmCacheKey, FocusRhythm]
 }
 
 func cloneSettings(cfg Settings) Settings {
 	cfg.Tags = slices.Clone(cfg.Tags)
-	cfg.Ambient.Tracks = cloneVolumeMap(cfg.Ambient.Tracks)
+	cfg.Ambient.Tracks = maps.Clone(cfg.Ambient.Tracks)
 	cfg.FocusGuard.Processes = slices.Clone(cfg.FocusGuard.Processes)
 	cfg.FocusGuard.TitleKeywords = slices.Clone(cfg.FocusGuard.TitleKeywords)
 	cfg.AutoHide.WhitelistProcesses = slices.Clone(cfg.AutoHide.WhitelistProcesses)
@@ -874,42 +809,65 @@ func NewDefault() (*Store, error) { return New("") }
 // Dir returns the store root directory.
 func (s *Store) Dir() string { return s.dir }
 
-// LoadSettings loads settings.json, returning DefaultSettings if missing.
-func (s *Store) LoadSettings() (Settings, error) {
+func loadCached[T any](s *Store, loaded *bool, slot *T, clone func(T) T, loadLocked func() (T, error)) (T, error) {
 	s.mu.RLock()
-	if s.settingsLoaded {
-		cfg := cloneSettings(s.settings)
+	if *loaded {
+		v := *slot
+		if clone != nil {
+			v = clone(v)
+		}
 		s.mu.RUnlock()
-		return cfg, nil
+		return v, nil
 	}
 	s.mu.RUnlock()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cfg, err := s.loadSettingsLocked()
+	v, err := loadLocked()
 	if err != nil {
-		return cfg, err
+		return v, err
 	}
-	return cloneSettings(cfg), nil
+	if clone != nil {
+		return clone(v), nil
+	}
+	return v, nil
+}
+
+func readJSONFile[T any](path, label string, defVal T, allowEmpty bool, normalize func(T) T) (T, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return defVal, nil
+		}
+		return defVal, fmt.Errorf("store: read %s: %w", label, err)
+	}
+	if allowEmpty && len(bytes.TrimSpace(data)) == 0 {
+		return defVal, nil
+	}
+	val := defVal
+	if err := json.Unmarshal(data, &val); err != nil {
+		return defVal, fmt.Errorf("store: parse %s: %w", label, err)
+	}
+	if normalize != nil {
+		val = normalize(val)
+	}
+	return val, nil
+}
+
+// LoadSettings loads settings.json, returning DefaultSettings if missing.
+func (s *Store) LoadSettings() (Settings, error) {
+	return loadCached(s, &s.settingsLoaded, &s.settings, cloneSettings, s.loadSettingsLocked)
 }
 
 func (s *Store) loadSettingsLocked() (Settings, error) {
 	if s.settingsLoaded {
 		return s.settings, nil
 	}
-	cfg := DefaultSettings()
-	data, err := os.ReadFile(filepath.Join(s.dir, settingsFileName))
+	cfg, err := readJSONFile(filepath.Join(s.dir, settingsFileName), "settings", DefaultSettings(), false, normalizeSettings)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			s.settings, s.settingsLoaded = cfg, true
-			return cfg, nil
-		}
-		return cfg, fmt.Errorf("store: read settings: %w", err)
+		return cfg, err
 	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return DefaultSettings(), fmt.Errorf("store: parse settings: %w", err)
-	}
-	s.settings, s.settingsLoaded = normalizeSettings(cfg), true
+	s.settings, s.settingsLoaded = cfg, true
 	return s.settings, nil
 }
 
@@ -927,36 +885,18 @@ func (s *Store) SaveSettings(cfg Settings) error {
 
 // LoadWindowState loads window_state.json, returning DefaultWindowState if missing.
 func (s *Store) LoadWindowState() (WindowState, error) {
-	s.mu.RLock()
-	if s.windowStateLoaded {
-		ws := s.windowState
-		s.mu.RUnlock()
-		return ws, nil
-	}
-	s.mu.RUnlock()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.loadWindowStateLocked()
+	return loadCached(s, &s.windowStateLoaded, &s.windowState, nil, s.loadWindowStateLocked)
 }
 
 func (s *Store) loadWindowStateLocked() (WindowState, error) {
 	if s.windowStateLoaded {
 		return s.windowState, nil
 	}
-	ws := DefaultWindowState()
-	data, err := os.ReadFile(filepath.Join(s.dir, windowStateFileName))
+	ws, err := readJSONFile(filepath.Join(s.dir, windowStateFileName), "window state", DefaultWindowState(), false, normalizeWindowState)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			s.windowState, s.windowStateLoaded = ws, true
-			return ws, nil
-		}
-		return ws, fmt.Errorf("store: read window state: %w", err)
+		return ws, err
 	}
-	if err := json.Unmarshal(data, &ws); err != nil {
-		return DefaultWindowState(), fmt.Errorf("store: parse window state: %w", err)
-	}
-	s.windowState, s.windowStateLoaded = normalizeWindowState(ws), true
+	s.windowState, s.windowStateLoaded = ws, true
 	return s.windowState, nil
 }
 
@@ -974,47 +914,23 @@ func (s *Store) SaveWindowState(ws WindowState) error {
 
 // LoadRecords loads all records from records.json.
 func (s *Store) LoadRecords() ([]Record, error) {
-	s.mu.RLock()
-	if s.recordsLoaded {
-		out := slices.Clone(s.records)
-		s.mu.RUnlock()
-		return out, nil
-	}
-	s.mu.RUnlock()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	recs, err := s.loadRecordsLocked()
-	if err != nil {
-		return nil, err
-	}
-	return slices.Clone(recs), nil
+	return loadCached(s, &s.recordsLoaded, &s.records, slices.Clone[[]Record], s.loadRecordsLocked)
 }
 
 func (s *Store) loadRecordsLocked() ([]Record, error) {
 	if s.recordsLoaded {
 		return s.records, nil
 	}
-	data, err := os.ReadFile(filepath.Join(s.dir, recordsFileName))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			s.records, s.recordsLoaded = []Record{}, true
-			return s.records, nil
+	recs, err := readJSONFile(filepath.Join(s.dir, recordsFileName), "records", []Record{}, true, func(in []Record) []Record {
+		if in == nil {
+			return []Record{}
 		}
-		return nil, fmt.Errorf("store: read records: %w", err)
+		return in
+	})
+	if err != nil {
+		return nil, err
 	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		s.records, s.recordsLoaded = []Record{}, true
-		return s.records, nil
-	}
-	var records []Record
-	if err := json.Unmarshal(data, &records); err != nil {
-		return nil, fmt.Errorf("store: parse records: %w", err)
-	}
-	if records == nil {
-		records = []Record{}
-	}
-	s.records, s.recordsLoaded = records, true
+	s.records, s.recordsLoaded = recs, true
 	return s.records, nil
 }
 
@@ -1456,19 +1372,15 @@ func (w dateWindow) index(t time.Time) (int, bool) {
 	return idx, idx >= 0 && idx < w.days
 }
 
-func cachedQuery[V any](s *Store, slot *cachedSlot[V], key dayCacheKey, clone func(V) V, compute func([]Record) V) (V, error) {
+func cachedQuery[K comparable, V any](s *Store, slot *cachedSlot[K, V], keyForGen func(uint64) K, clone func(V) V, compute func([]Record) V) (V, error) {
 	s.mu.RLock()
-	if s.recordsLoaded && slot.valid {
-		k := key
-		k.gen = s.recordsGen
-		if slot.key == k {
-			val := slot.val
-			if clone != nil {
-				val = clone(val)
-			}
-			s.mu.RUnlock()
-			return val, nil
+	if s.recordsLoaded && slot.valid && slot.key == keyForGen(s.recordsGen) {
+		val := slot.val
+		if clone != nil {
+			val = clone(val)
 		}
+		s.mu.RUnlock()
+		return val, nil
 	}
 	s.mu.RUnlock()
 
@@ -1480,7 +1392,7 @@ func cachedQuery[V any](s *Store, slot *cachedSlot[V], key dayCacheKey, clone fu
 		var zero V
 		return zero, err
 	}
-	key.gen = s.recordsGen
+	key := keyForGen(s.recordsGen)
 	if slot.valid && slot.key == key {
 		if clone != nil {
 			return clone(slot.val), nil
@@ -1488,11 +1400,18 @@ func cachedQuery[V any](s *Store, slot *cachedSlot[V], key dayCacheKey, clone fu
 		return slot.val, nil
 	}
 	val := compute(records)
-	*slot = cachedSlot[V]{valid: true, key: key, val: val}
+	*slot = cachedSlot[K, V]{valid: true, key: key, val: val}
 	if clone != nil {
 		return clone(val), nil
 	}
 	return val, nil
+}
+
+func dayKeyForGen(base dayCacheKey) func(uint64) dayCacheKey {
+	return func(gen uint64) dayCacheKey {
+		base.gen = gen
+		return base
+	}
 }
 
 // TodaySummary returns aggregated focus stats for the calendar day of now.
@@ -1546,19 +1465,19 @@ func (s *Store) WeeklySummary(now time.Time) ([]DaySummary, error) {
 // Stats returns today's summary, the 7-day breakdown, and up to recentLimit newest records.
 func (s *Store) Stats(now time.Time, recentLimit int) (StatsSummary, error) {
 	key := makeDayCacheKey(now, recentLimit)
-	return cachedQuery(s, &s.statsCache, key, cloneStatsSummary, func(records []Record) StatsSummary {
+	return cachedQuery(s, &s.statsCache, dayKeyForGen(key), cloneStatsSummary, func(records []Record) StatsSummary {
 		res := buildStatsSummary(records, now, recentLimit)
 		bondKey := key
 		bondKey.gen = s.recordsGen
 		bondKey.extra = 0
-		s.bondCache = cachedSlot[BondSummary]{valid: true, key: bondKey, val: res.Bond}
+		s.bondCache = cachedSlot[dayCacheKey, BondSummary]{valid: true, key: bondKey, val: res.Bond}
 		return res
 	})
 }
 
 // BondSummary computes companion bond progression and focus streaks from all persisted records.
 func (s *Store) BondSummary(now time.Time) (BondSummary, error) {
-	val, err := cachedQuery(s, &s.bondCache, makeDayCacheKey(now, 0), nil, func(records []Record) BondSummary {
+	val, err := cachedQuery(s, &s.bondCache, dayKeyForGen(makeDayCacheKey(now, 0)), nil, func(records []Record) BondSummary {
 		return SummarizeBond(records, now)
 	})
 	if err != nil {
@@ -1603,7 +1522,7 @@ type WeeklyReport struct {
 // WeeklyReport computes a calendar-week report (weekOffset: 0 = this week, -1 = last week, ...).
 func (s *Store) WeeklyReport(now time.Time, weekOffset int) (WeeklyReport, error) {
 	weekOffset = min(max(weekOffset, -52), 0)
-	val, err := cachedQuery(s, &s.weeklyCache, makeDayCacheKey(now, weekOffset), cloneWeeklyReport, func(records []Record) WeeklyReport {
+	val, err := cachedQuery(s, &s.weeklyCache, dayKeyForGen(makeDayCacheKey(now, weekOffset)), cloneWeeklyReport, func(records []Record) WeeklyReport {
 		return BuildWeeklyReport(records, now, weekOffset)
 	})
 	if err != nil {

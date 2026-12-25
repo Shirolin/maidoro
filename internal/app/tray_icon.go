@@ -43,13 +43,7 @@ func trayProgressStep(snap timer.Snapshot) int {
 	if snap.Overtime {
 		return trayProgressBuckets
 	}
-	p := snap.Progress
-	if p < 0 {
-		p = 0
-	}
-	if p > 1 {
-		p = 1
-	}
+	p := min(max(snap.Progress, 0), 1)
 	return int(math.Floor(p * float64(trayProgressBuckets)))
 }
 
@@ -81,18 +75,18 @@ func renderTrayProgressIcon(snap timer.Snapshot, taskbarDark bool) ([]byte, erro
 		py := float64(y) + 0.5
 		for x := 0; x < trayIconSize; x++ {
 			px := float64(x) + 0.5
-			pix := color.NRGBA{}
-			pix = overlayNRGBA(pix, disc, coverage(sdfCircle(px, py, cx, cy, trayDiscRadius)))
-			pix = overlayNRGBA(pix, track, coverage(sdfAnnulus(math.Hypot(px-cx, py-cy), trayRingRadius, trayRingHalfWidth)))
+			r := math.Hypot(px-cx, py-cy)
+			pix := overlayNRGBA(color.NRGBA{}, disc, coverage(r-trayDiscRadius))
+			pix = overlayNRGBA(pix, track, coverage(math.Abs(r-trayRingRadius)-trayRingHalfWidth))
 			if step > 0 {
-				pix = overlayNRGBA(pix, accent, coverage(sdfArc(px, py, cx, cy, trayRingRadius, trayRingHalfWidth, start, sweep)))
+				pix = overlayNRGBA(pix, accent, coverage(sdfArc(px, py, cx, cy, r, trayRingRadius, trayRingHalfWidth, start, sweep)))
 			}
 			if paused {
 				dL := sdfCapsule(px, py, cx-trayPauseBarOffset, cy-trayPauseBarHalfH, cx-trayPauseBarOffset, cy+trayPauseBarHalfH, trayPauseBarRadius)
 				dR := sdfCapsule(px, py, cx+trayPauseBarOffset, cy-trayPauseBarHalfH, cx+trayPauseBarOffset, cy+trayPauseBarHalfH, trayPauseBarRadius)
 				pix = overlayNRGBA(pix, accent, coverage(math.Min(dL, dR)))
 			} else {
-				pix = overlayNRGBA(pix, accent, coverage(sdfCircle(px, py, cx, cy, trayDotRadius)))
+				pix = overlayNRGBA(pix, accent, coverage(r-trayDotRadius))
 			}
 			img.SetNRGBA(x, y, pix)
 		}
@@ -179,74 +173,37 @@ func trayAccentColor(snap timer.Snapshot) color.NRGBA {
 	}
 }
 
-func sdfCircle(px, py, cx, cy, r float64) float64 {
-	return math.Hypot(px-cx, py-cy) - r
-}
-
-func sdfAnnulus(r, radius, halfW float64) float64 {
-	return math.Abs(r-radius) - halfW
-}
-
-func sdfArc(px, py, cx, cy, radius, halfW, start, sweep float64) float64 {
-	dx := px - cx
-	dy := py - cy
-	r := math.Hypot(dx, dy)
+func sdfArc(px, py, cx, cy, r, radius, halfW, start, sweep float64) float64 {
 	if sweep >= 2*math.Pi-1e-6 {
-		return sdfAnnulus(r, radius, halfW)
+		return math.Abs(r-radius) - halfW
 	}
 	if sweep <= 0 {
 		return math.Hypot(px-(cx+radius*math.Cos(start)), py-(cy+radius*math.Sin(start))) - halfW
 	}
-	ang := math.Atan2(dy, dx) - start
-	ang = math.Mod(ang, 2*math.Pi)
+	ang := math.Mod(math.Atan2(py-cy, px-cx)-start, 2*math.Pi)
 	if ang < 0 {
 		ang += 2 * math.Pi
 	}
 	if ang <= sweep {
-		return sdfAnnulus(r, radius, halfW)
+		return math.Abs(r-radius) - halfW
 	}
-	sx := cx + radius*math.Cos(start)
-	sy := cy + radius*math.Sin(start)
-	ex := cx + radius*math.Cos(start+sweep)
-	ey := cy + radius*math.Sin(start+sweep)
+	sx, sy := cx+radius*math.Cos(start), cy+radius*math.Sin(start)
+	ex, ey := cx+radius*math.Cos(start+sweep), cy+radius*math.Sin(start+sweep)
 	return math.Min(math.Hypot(px-sx, py-sy)-halfW, math.Hypot(px-ex, py-ey)-halfW)
 }
 
 func sdfCapsule(px, py, ax, ay, bx, by, radius float64) float64 {
-	pax := px - ax
-	pay := py - ay
-	bax := bx - ax
-	bay := by - ay
-	denom := bax*bax + bay*bay
+	pax, pay := px-ax, py-ay
+	bax, bay := bx-ax, by-ay
 	h := 0.0
-	if denom > 0 {
-		h = (pax*bax + pay*bay) / denom
-		if h < 0 {
-			h = 0
-		} else if h > 1 {
-			h = 1
-		}
+	if denom := bax*bax + bay*bay; denom > 0 {
+		h = min(max((pax*bax+pay*bay)/denom, 0), 1)
 	}
 	return math.Hypot(pax-bax*h, pay-bay*h) - radius
 }
 
 func coverage(sdf float64) float64 {
-	return smoothstep(trayIconAA, -trayIconAA, sdf)
-}
-
-func smoothstep(edge0, edge1, x float64) float64 {
-	if edge1 == edge0 {
-		if x < edge0 {
-			return 0
-		}
-		return 1
-	}
-	t := (x - edge0) / (edge1 - edge0)
-	if t < 0 {
-		t = 0
-	} else if t > 1 {
-		t = 1
-	}
+	t := min(max((trayIconAA-sdf)/(2*trayIconAA), 0), 1)
 	return t * t * (3 - 2*t)
 }
 
@@ -254,10 +211,7 @@ func overlayNRGBA(dst, src color.NRGBA, cov float64) color.NRGBA {
 	if cov <= 0 {
 		return dst
 	}
-	if cov > 1 {
-		cov = 1
-	}
-	sa := float64(src.A) / 255 * cov
+	sa := float64(src.A) / 255 * min(cov, 1)
 	if sa <= 0 {
 		return dst
 	}

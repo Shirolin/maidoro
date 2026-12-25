@@ -103,11 +103,7 @@ func cloneAutomationSettings(in AutomationSettings) AutomationSettings {
 
 func normalizeAutomationSettings(in AutomationSettings) AutomationSettings {
 	out := DefaultAutomationSettings()
-	if in.LocalAPI.Port == 0 {
-		out.LocalAPI.Port = defaultLocalAPIPort
-	} else {
-		out.LocalAPI.Port = min(max(in.LocalAPI.Port, minLocalAPIPort), maxLocalAPIPort)
-	}
+	out.LocalAPI.Port = clampOrDefaultInt(in.LocalAPI.Port, defaultLocalAPIPort, minLocalAPIPort, maxLocalAPIPort)
 	out.LocalAPI.Enabled = in.LocalAPI.Enabled
 
 	seen := make(map[string]struct{})
@@ -142,13 +138,8 @@ func normalizeWebhookTarget(in WebhookTarget) (WebhookTarget, bool) {
 	if name == "" {
 		name = id
 	}
-	if utf8.RuneCountInString(name) > maxWebhookNameRunes {
-		name = string([]rune(name)[:maxWebhookNameRunes])
-	}
-	secret := strings.TrimSpace(in.Secret)
-	if utf8.RuneCountInString(secret) > maxWebhookSecretLen {
-		secret = string([]rune(secret)[:maxWebhookSecretLen])
-	}
+	name = clampRunes(name, maxWebhookNameRunes)
+	secret := clampRunes(in.Secret, maxWebhookSecretLen)
 	events := make([]string, 0, len(in.Events))
 	seen := make(map[string]struct{})
 	for _, ev := range in.Events {

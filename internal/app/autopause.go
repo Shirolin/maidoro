@@ -20,17 +20,19 @@ func isTimerRunning(state timer.State) bool {
 	return state == timer.StateFocus || state == timer.StateShortBreak || state == timer.StateLongBreak
 }
 
+func (c *Controller) publishLockChanged(locked bool) {
+	c.publish(events.Event{Type: events.LockChanged, Locked: &locked, Snapshot: snapshotPtr(c.TimerSnapshot())})
+}
+
 func (c *Controller) handleLockScreen() {
 	c.sessionLocked.Store(true)
-	locked := true
-	c.publish(events.Event{Type: events.LockChanged, Locked: &locked, Snapshot: snapshotPtr(c.TimerSnapshot())})
+	c.publishLockChanged(true)
 	c.pauseForLock()
 }
 
 func (c *Controller) handleUnlockScreen() {
 	c.sessionLocked.Store(false)
-	locked := false
-	c.publish(events.Event{Type: events.LockChanged, Locked: &locked, Snapshot: snapshotPtr(c.TimerSnapshot())})
+	c.publishLockChanged(false)
 }
 
 func (c *Controller) handleSuspend() {
@@ -43,7 +45,7 @@ func (c *Controller) handleSuspend() {
 	if cfg.PauseOnIdle {
 		c.maybePauseForIdle()
 	}
-	c.pauseRunningTimer()
+	c.TimerPause()
 }
 
 func (c *Controller) pauseForLock() {
@@ -56,7 +58,7 @@ func (c *Controller) pauseForLock() {
 	if cfg.PauseOnIdle {
 		c.maybePauseForIdle()
 	}
-	c.pauseRunningTimer()
+	c.TimerPause()
 }
 
 func (c *Controller) maybePauseForLock() {
@@ -67,10 +69,8 @@ func (c *Controller) maybePauseForLock() {
 	if !locked {
 		return
 	}
-	wasLocked := c.sessionLocked.Swap(true)
-	if !wasLocked {
-		lockedTrue := true
-		c.publish(events.Event{Type: events.LockChanged, Locked: &lockedTrue, Snapshot: snapshotPtr(c.TimerSnapshot())})
+	if !c.sessionLocked.Swap(true) {
+		c.publishLockChanged(true)
 	}
 	c.pauseForLock()
 }
@@ -85,43 +85,23 @@ func (c *Controller) maybePauseForIdle() {
 	if !cfg.AutoPause.PauseOnIdle {
 		return
 	}
-	if c.idlePresenceBusy(cfg) {
-		return
+	if c.windowProvider != nil {
+		if snap, err := c.windowProvider.ForegroundSnapshot(); err == nil && guard.ShouldSkipIdlePause(snap, cfg.AutoHide.WhitelistProcesses) {
+			return
+		}
 	}
 	idle := c.idleTimeFn()
 	threshold := time.Duration(cfg.AutoPause.IdlePauseMinutes) * time.Minute
-	snap := c.engine.Snapshot()
-	running := isTimerRunning(snap.State)
-	if running {
+	if isTimerRunning(c.engine.Snapshot().State) {
 		if !ShouldPauseForIdle(true, true, idle, threshold) {
 			return
 		}
 	} else if idle < threshold {
 		return
 	}
-	c.pauseIdleTimer(idle)
-}
-
-func (c *Controller) idlePresenceBusy(cfg store.Settings) bool {
-	if c.windowProvider == nil {
-		return false
+	if undone := c.engine.PauseRewind(idle); undone != nil {
+		c.undoIdleCompletion(*undone)
 	}
-	snap, err := c.windowProvider.ForegroundSnapshot()
-	if err != nil {
-		return false
-	}
-	return guard.ShouldSkipIdlePause(snap, cfg.AutoHide.WhitelistProcesses)
-}
-
-func (c *Controller) pauseIdleTimer(idle time.Duration) {
-	if c.engine == nil {
-		return
-	}
-	undone := c.engine.PauseRewind(idle)
-	if undone == nil {
-		return
-	}
-	c.undoIdleCompletion(*undone)
 }
 
 func (c *Controller) undoIdleCompletion(rec store.Record) {
@@ -142,11 +122,4 @@ func (c *Controller) undoIdleCompletion(rec store.Record) {
 	if c.themeMgr != nil {
 		c.broadcast(nil, nil)
 	}
-}
-
-func (c *Controller) pauseRunningTimer() {
-	if c.engine == nil {
-		return
-	}
-	c.engine.Pause()
 }

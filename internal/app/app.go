@@ -206,16 +206,12 @@ type Controller struct {
 	lastTrayTip      string
 	lastTrayMenuSig  string
 
-	ctx                context.Context
-	cancel             context.CancelFunc
-	releaseKeepRunning func()
-	offThemeUpdated    func()
-	offTrayAppearance  func()
-	offLockScreen      func()
-	offUnlockScreen    func()
-	idleTimeFn         func() time.Duration
-	lockStateFn        func() bool
-	sessionLocked      atomic.Bool
+	ctx           context.Context
+	cancel        context.CancelFunc
+	cleanups      []func()
+	idleTimeFn    func() time.Duration
+	lockStateFn   func() bool
+	sessionLocked atomic.Bool
 
 	savePosMu    sync.Mutex
 	savePosTimer *time.Timer
@@ -305,29 +301,38 @@ func (c *Controller) RPC() *AppRPC {
 	return &AppRPC{c: c}
 }
 
+func (c *Controller) addCleanup(fn func()) {
+	if fn == nil {
+		return
+	}
+	c.mu.Lock()
+	c.cleanups = append(c.cleanups, fn)
+	c.mu.Unlock()
+}
+
 // Start runs inside mygo.App.WhenReady on the main thread.
 func (c *Controller) Start() {
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
-	c.releaseKeepRunning = mygo.Power.KeepRunning("Maidoro Pomodoro Timer")
+	c.addCleanup(mygo.Power.KeepRunning("Maidoro Pomodoro Timer"))
 	mygo.Power.OnSuspend(c.handleSuspend)
 	mygo.Power.OnResume(func() {
 		c.engine.HandleResume(time.Now())
 	})
 	c.idleTimeFn = mygo.Power.IdleTime
 	c.lockStateFn = guard.SessionLocked
-	c.offLockScreen = mygo.Power.OnLockScreen(c.handleLockScreen)
-	c.offUnlockScreen = mygo.Power.OnUnlockScreen(c.handleUnlockScreen)
+	c.addCleanup(mygo.Power.OnLockScreen(c.handleLockScreen))
+	c.addCleanup(mygo.Power.OnUnlockScreen(c.handleUnlockScreen))
 
 	c.createPetWindow()
 	c.createTray()
 	c.registerHotkeys()
 
 	c.refreshEffectiveDark()
-	c.offThemeUpdated = mygo.Theme.OnUpdated(func() {
+	c.addCleanup(mygo.Theme.OnUpdated(func() {
 		c.refreshEffectiveDark()
 		c.broadcast(nil, nil)
-	})
+	}))
 
 	// Keep Windows registry Run entry strictly in sync with settings.json.
 	c.mu.Lock()
@@ -365,28 +370,10 @@ func (c *Controller) Shutdown() {
 	}
 	c.flushWindowStateSave()
 	mygo.GlobalShortcut.UnregisterAll()
-	if c.releaseKeepRunning != nil {
-		c.releaseKeepRunning()
-		c.releaseKeepRunning = nil
-	}
-	if c.offThemeUpdated != nil {
-		c.offThemeUpdated()
-		c.offThemeUpdated = nil
-	}
-	if c.offTrayAppearance != nil {
-		c.offTrayAppearance()
-		c.offTrayAppearance = nil
-	}
-	if c.offLockScreen != nil {
-		c.offLockScreen()
-		c.offLockScreen = nil
-	}
-	if c.offUnlockScreen != nil {
-		c.offUnlockScreen()
-		c.offUnlockScreen = nil
-	}
 	c.stopBreakGuideSnoozeTimer()
 	c.mu.Lock()
+	cleanups := c.cleanups
+	c.cleanups = nil
 	tray := c.tray
 	c.tray = nil
 	c.trayToggleItem = nil
@@ -397,6 +384,9 @@ func (c *Controller) Shutdown() {
 	c.traySettingsItem = nil
 	c.trayQuitItem = nil
 	c.mu.Unlock()
+	for _, fn := range cleanups {
+		fn()
+	}
 	if tray != nil {
 		tray.Destroy()
 	}
@@ -457,20 +447,7 @@ func (c *Controller) createPetWindow() {
 			win.Show()
 		}
 		c.refreshTray(c.engine.Snapshot())
-		var greeting *DialogueEvent
-		if text := c.themeMgr.PickDialogueWithContext(activeTheme, "greeting", theme.DialogueContext{
-			Now:       time.Now(),
-			BondLevel: bondLevel,
-			Locale:    locale,
-		}); text != "" {
-			greeting = &DialogueEvent{
-				ID:        c.nextID("dlg"),
-				Trigger:   "greeting",
-				Text:      text,
-				Timestamp: time.Now().UnixMilli(),
-			}
-		}
-		c.broadcast(greeting, nil)
+		c.broadcast(c.pickDialogue(activeTheme, "greeting", locale, bondLevel, time.Now()), nil)
 	})
 
 	win.OnClose(func(e *mygo.CloseEvent) {
@@ -588,35 +565,33 @@ func (c *Controller) createTray() {
 	c.lastTrayIconKey = fmt.Sprintf("static:%s:%d:idle", activeTheme, c.themeMgr.Version())
 	c.mu.Unlock()
 
-	off := tray.OnAppearanceChange(func() {
+	c.addCleanup(tray.OnAppearanceChange(func() {
 		c.refreshTray(c.engine.Snapshot())
-	})
-	c.mu.Lock()
-	c.offTrayAppearance = off
-	c.mu.Unlock()
+	}))
 
 	c.refreshTray(c.engine.Snapshot())
 }
 
-func (c *Controller) refreshTray(snap timer.Snapshot) {
-	locale := c.effectiveLocale()
-	toggleLabel := i18n.T(locale, "tray.startFocus")
+func trayToggleLabel(locale string, snap timer.Snapshot) string {
 	switch snap.State {
 	case timer.StateFocus, timer.StateShortBreak, timer.StateLongBreak:
-		toggleLabel = i18n.T(locale, "tray.pause")
+		return i18n.T(locale, "tray.pause")
 	case timer.StatePaused:
-		toggleLabel = i18n.T(locale, "tray.resume")
+		return i18n.T(locale, "tray.resume")
 	default:
-		if snap.NextPhase == timer.PhaseFocus {
-			if snap.Mode == timer.ModeStopwatch {
-				toggleLabel = i18n.T(locale, "tray.startFlow")
-			} else {
-				toggleLabel = i18n.T(locale, "tray.startFocus")
-			}
-		} else {
-			toggleLabel = i18n.T(locale, "tray.startBreak")
+		if snap.NextPhase != timer.PhaseFocus {
+			return i18n.T(locale, "tray.startBreak")
 		}
+		if snap.Mode == timer.ModeStopwatch {
+			return i18n.T(locale, "tray.startFlow")
+		}
+		return i18n.T(locale, "tray.startFocus")
 	}
+}
+
+func (c *Controller) refreshTray(snap timer.Snapshot) {
+	locale := c.effectiveLocale()
+	toggleLabel := trayToggleLabel(locale, snap)
 
 	c.mu.Lock()
 	tray := c.tray
@@ -847,29 +822,12 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 
 	var dialogue *DialogueEvent
 	var sound *SoundEvent
-
+	now := time.Now()
 	makeDialogue := func(trigger string) *DialogueEvent {
-		text := c.themeMgr.PickDialogueWithContext(activeTheme, trigger, theme.DialogueContext{
-			Now:       time.Now(),
-			BondLevel: bondLevel,
-			Locale:    locale,
-		})
-		if text == "" {
-			return nil
-		}
-		return &DialogueEvent{
-			ID:        c.nextID("dlg"),
-			Trigger:   trigger,
-			Text:      text,
-			Timestamp: time.Now().UnixMilli(),
-		}
+		return c.pickDialogue(activeTheme, trigger, locale, bondLevel, now)
 	}
 	makeSound := func(name string) *SoundEvent {
-		return &SoundEvent{
-			ID:        c.nextID("snd"),
-			Name:      name,
-			Timestamp: time.Now().UnixMilli(),
-		}
+		return c.newSound(name, now)
 	}
 
 	switch ev.Type {
@@ -914,19 +872,9 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		if len(unlockedBadges) > 0 {
 			dialogue = achievementDialogue(c.nextID("dlg"), locale, unlockedBadges)
 		} else if levelUp != nil {
-			dialogue = &DialogueEvent{
-				ID:        c.nextID("dlg"),
-				Trigger:   "complete",
-				Text:      i18n.T(locale, "dialogue.bondLevelUp", levelUp.Level, i18n.BondTitle(locale, levelUp.Level)),
-				Timestamp: time.Now().UnixMilli(),
-			}
+			dialogue = c.newDialogue("complete", i18n.T(locale, "dialogue.bondLevelUp", levelUp.Level, i18n.BondTitle(locale, levelUp.Level)), now)
 		} else if goalReached {
-			dialogue = &DialogueEvent{
-				ID:        c.nextID("dlg"),
-				Trigger:   "complete",
-				Text:      i18n.T(locale, "dialogue.goalReached", dailyGoalMinutes),
-				Timestamp: time.Now().UnixMilli(),
-			}
+			dialogue = c.newDialogue("complete", i18n.T(locale, "dialogue.goalReached", dailyGoalMinutes), now)
 		} else {
 			dialogue = makeDialogue("complete")
 		}
@@ -939,21 +887,15 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		c.publishTimer(events.TimerPaused, ev.Snapshot)
 		dialogue = makeDialogue("paused")
 	case timer.EventOvertimeStart:
-		dialogue = &DialogueEvent{
-			ID:        c.nextID("dlg"),
-			Trigger:   "overtimeStart",
-			Text:      i18n.T(locale, "dialogue.overtimeStart"),
-			Timestamp: time.Now().UnixMilli(),
-		}
+		dialogue = c.newDialogue("overtimeStart", i18n.T(locale, "dialogue.overtimeStart"), now)
 		sound = makeSound("overtime")
 		if !petVisible && !autoHide {
 			c.sendNotification(i18n.T(locale, "notify.overtime.title"), dialogue.Text, soundEnabled || autoMute)
 		}
 	case timer.EventTick:
 		// Fast path: per-second timer tick only changes timer.Snapshot unless the calendar day rolled over.
-		nowDay := int32(time.Now().YearDay())
-		if c.lastBroadcastDay.Load() == nowDay {
-			c.broadcastTick(ev.Snapshot)
+		if c.lastBroadcastDay.Load() == int32(now.YearDay()) {
+			_ = timerTickEvent.Broadcast(ev.Snapshot)
 			return
 		}
 	}
@@ -1033,33 +975,18 @@ func (c *Controller) sampleWindowAwareness(now time.Time) {
 		return
 	}
 
-	text := c.themeMgr.PickDialogueWithContext(activeTheme, "distracted", theme.DialogueContext{
-		Now:       now,
-		BondLevel: bondLevel,
-		Locale:    locale,
-	})
-	if text == "" {
-		text = i18n.T(locale, "dialogue.distracted.fallback")
+	dlg := c.pickDialogue(activeTheme, "distracted", locale, bondLevel, now)
+	if dlg == nil {
+		dlg = c.newDialogue("distracted", i18n.T(locale, "dialogue.distracted.fallback"), now)
 	}
-
 	if !petVisible {
-		c.sendNotification(i18n.T(locale, "notify.guard.title"), text, !cfg.FocusGuard.SoundAlert || autoMuteActive)
+		c.sendNotification(i18n.T(locale, "notify.guard.title"), dlg.Text, !cfg.FocusGuard.SoundAlert || autoMuteActive)
 		return
 	}
 
-	dlg := &DialogueEvent{
-		ID:        c.nextID("dlg"),
-		Trigger:   "distracted",
-		Text:      text,
-		Timestamp: now.UnixMilli(),
-	}
 	var snd *SoundEvent
 	if cfg.FocusGuard.SoundAlert && soundEnabled && !autoMuteActive {
-		snd = &SoundEvent{
-			ID:        c.nextID("snd"),
-			Name:      "break",
-			Timestamp: now.UnixMilli(),
-		}
+		snd = c.newSound("break", now)
 	}
 	c.broadcast(dlg, snd)
 }
@@ -1223,13 +1150,8 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 	}
 }
 
-func (c *Controller) broadcastTick(snap timer.Snapshot) {
-	_ = timerTickEvent.Broadcast(snap)
-}
-
 func (c *Controller) broadcast(dialogue *DialogueEvent, sound *SoundEvent) {
-	payload := c.buildPayload(dialogue, sound)
-	_ = stateUpdateEvent.Broadcast(payload)
+	_ = stateUpdateEvent.Broadcast(c.buildPayload(dialogue, sound))
 }
 
 func (c *Controller) showPetWindow() {
@@ -1394,14 +1316,13 @@ func (c *Controller) openSettings() {
 	c.mu.Unlock()
 }
 
-func (c *Controller) openNoteFlyout(anchor InputRect) {
-	c.closeTaskFlyout()
+func (c *Controller) openFlyout(slot, other **mygo.Window, anchor InputRect, url string, w, h int) {
+	c.closeFlyout(other)
 
 	c.mu.Lock()
 	petWin := c.petWin
-	win := c.noteFlyout
+	win := *slot
 	c.mu.Unlock()
-
 	if petWin == nil || petWin.IsDestroyed() {
 		return
 	}
@@ -1426,15 +1347,14 @@ func (c *Controller) openNoteFlyout(anchor InputRect) {
 		Anchor:       rect,
 		Placement:    mygo.PlacementTop,
 		Gap:          8,
-		Width:        276,
-		Height:       108,
+		Width:        w,
+		Height:       h,
 		Focusable:    true,
 		Shadow:       true,
 		Hidden:       true,
 		CornerRadius: 14,
-		URL:          "/#/note",
+		URL:          url,
 	})
-
 	win.OnReadyToShow(func() {
 		win.Show()
 		win.Focus()
@@ -1448,84 +1368,15 @@ func (c *Controller) openNoteFlyout(anchor InputRect) {
 	})
 
 	c.mu.Lock()
-	c.noteFlyout = win
+	*slot = win
 	c.mu.Unlock()
 }
 
-func (c *Controller) closeNoteFlyout() {
+func (c *Controller) closeFlyout(slot **mygo.Window) {
 	c.mu.Lock()
-	win := c.noteFlyout
+	win := *slot
 	c.mu.Unlock()
-	if win != nil && !win.IsDestroyed() {
-		win.Hide()
-	}
-}
-
-func (c *Controller) openTaskFlyout(anchor InputRect) {
-	c.closeNoteFlyout()
-
-	c.mu.Lock()
-	petWin := c.petWin
-	win := c.taskFlyout
-	c.mu.Unlock()
-
-	if petWin == nil || petWin.IsDestroyed() {
-		return
-	}
-
-	rect := mygo.Rectangle{
-		X:      int(math.Floor(anchor.X)),
-		Y:      int(math.Floor(anchor.Y)),
-		Width:  max(1, int(math.Ceil(anchor.Width))),
-		Height: max(1, int(math.Ceil(anchor.Height))),
-	}
-
-	if win != nil && !win.IsDestroyed() {
-		win.SetAnchor(rect)
-		win.Show()
-		win.Focus()
-		c.broadcast(nil, nil)
-		return
-	}
-
-	win = mygo.NewFlyout(mygo.FlyoutOptions{
-		Parent:       petWin,
-		Anchor:       rect,
-		Placement:    mygo.PlacementTop,
-		Gap:          8,
-		Width:        320,
-		Height:       380,
-		Focusable:    true,
-		Shadow:       true,
-		Hidden:       true,
-		CornerRadius: 14,
-		URL:          "/#/tasks",
-	})
-
-	win.OnReadyToShow(func() {
-		win.Show()
-		win.Focus()
-		c.broadcast(nil, nil)
-	})
-	win.OnClose(func(e *mygo.CloseEvent) {
-		if !e.Quitting {
-			e.PreventDefault()
-			win.Hide()
-		}
-	})
-
-	c.mu.Lock()
-	c.taskFlyout = win
-	c.mu.Unlock()
-}
-
-func (c *Controller) closeTaskFlyout() {
-	c.mu.Lock()
-	win := c.taskFlyout
-	c.mu.Unlock()
-	if win != nil && !win.IsDestroyed() {
-		win.Hide()
-	}
+	hideIfAlive(win)
 }
 
 func (c *Controller) scheduleWindowStateSave() {
@@ -1559,6 +1410,68 @@ func (c *Controller) flushWindowStateSave() {
 func (c *Controller) nextID(prefix string) string {
 	n := c.eventSeq.Add(1)
 	return fmt.Sprintf("%s-%d-%d", prefix, time.Now().UnixMilli(), n)
+}
+
+func (c *Controller) newDialogue(trigger, text string, now time.Time) *DialogueEvent {
+	return &DialogueEvent{ID: c.nextID("dlg"), Trigger: trigger, Text: text, Timestamp: now.UnixMilli()}
+}
+
+func (c *Controller) pickDialogue(activeTheme, trigger, locale string, bondLevel int, now time.Time) *DialogueEvent {
+	text := c.themeMgr.PickDialogueWithContext(activeTheme, trigger, theme.DialogueContext{
+		Now:       now,
+		BondLevel: bondLevel,
+		Locale:    locale,
+	})
+	if text == "" {
+		return nil
+	}
+	return c.newDialogue(trigger, text, now)
+}
+
+func (c *Controller) newSound(name string, now time.Time) *SoundEvent {
+	return &SoundEvent{ID: c.nextID("snd"), Name: name, Timestamp: now.UnixMilli()}
+}
+
+func applyPtr[T any](dst, src *T) {
+	if src != nil {
+		*dst = *src
+	}
+}
+
+func cloneMap[K comparable, V any](src map[K]V) map[K]V {
+	if src == nil {
+		return nil
+	}
+	out := make(map[K]V, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+func setWindowInputRegions(win *mygo.Window, rects []InputRect) {
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+	out := make([]mygo.Rectangle, 0, len(rects))
+	for _, r := range rects {
+		w := int(math.Ceil(r.Width))
+		h := int(math.Ceil(r.Height))
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		out = append(out, mygo.Rectangle{X: int(math.Floor(r.X)), Y: int(math.Floor(r.Y)), Width: w, Height: h})
+	}
+	if len(out) > 0 {
+		win.SetInputRegion(out)
+	}
+}
+
+func openDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return mygo.Shell.OpenPath(dir)
 }
 
 func dialogueTextOr(d *DialogueEvent, fallback string) string {
@@ -1704,27 +1617,7 @@ func (a *AppRPC) SetBreakGuideInputRegions(rects []InputRect) {
 	a.c.mu.Lock()
 	win := a.c.breakGuideWin
 	a.c.mu.Unlock()
-	if win == nil || win.IsDestroyed() {
-		return
-	}
-
-	out := make([]mygo.Rectangle, 0, len(rects))
-	for _, r := range rects {
-		w := int(math.Ceil(r.Width))
-		h := int(math.Ceil(r.Height))
-		if w <= 0 || h <= 0 {
-			continue
-		}
-		out = append(out, mygo.Rectangle{
-			X:      int(math.Floor(r.X)),
-			Y:      int(math.Floor(r.Y)),
-			Width:  w,
-			Height: h,
-		})
-	}
-	if len(out) > 0 {
-		win.SetInputRegion(out)
-	}
+	setWindowInputRegions(win, rects)
 }
 
 func (a *AppRPC) ListOpenWindows() []guard.WindowInfo {
@@ -1803,73 +1696,84 @@ func (a *AppRPC) GetFocusRhythm(rangeKey, tag string) store.FocusRhythm {
 	return rhythm
 }
 
+func (c *Controller) persistSettings(cfg store.Settings) (store.Settings, error) {
+	if err := c.store.SaveSettings(cfg); err != nil {
+		return cfg, err
+	}
+	if normalized, err := c.store.LoadSettings(); err == nil {
+		cfg = normalized
+	}
+	c.mu.Lock()
+	c.settings = cfg
+	c.mu.Unlock()
+	return cfg, nil
+}
+
+func (c *Controller) syncOpenAtLogin(prev bool, cfg *store.Settings) error {
+	if cfg.OpenAtLogin == prev {
+		return nil
+	}
+	if err := mygo.App.SetOpenAtLogin(cfg.OpenAtLogin); err != nil {
+		log.Printf("maidoro: SetOpenAtLogin(%v) failed: %v", cfg.OpenAtLogin, err)
+		cfg.OpenAtLogin = prev
+		c.mu.Lock()
+		c.settings.OpenAtLogin = prev
+		c.mu.Unlock()
+		_ = c.store.SaveSettings(*cfg)
+		return err
+	}
+	return nil
+}
+
+func (c *Controller) applyCommonSettingsEffects(prev, cfg store.Settings) {
+	prevLocale := i18n.Resolve(prev.Language)
+	newLocale := i18n.Resolve(cfg.Language)
+	langChanged := newLocale != prevLocale
+
+	if cfg.HotkeyToggle != prev.HotkeyToggle ||
+		cfg.HotkeyVisibility != prev.HotkeyVisibility ||
+		cfg.HotkeyClickThrough != prev.HotkeyClickThrough ||
+		langChanged {
+		c.registerHotkeys()
+	}
+	if cfg.Appearance != prev.Appearance {
+		mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
+		c.refreshEffectiveDark()
+	}
+	if langChanged {
+		c.withSettingsWin(func(sw *mygo.Window) {
+			sw.SetTitle(i18n.T(newLocale, "window.settings.title"))
+		})
+	}
+}
+
 func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	a.c.mu.Lock()
 	prev := a.c.settings
 	cfg := prev
-	if patch.FocusMinutes != nil {
-		cfg.FocusMinutes = *patch.FocusMinutes
-	}
-	if patch.ShortBreakMinutes != nil {
-		cfg.ShortBreakMinutes = *patch.ShortBreakMinutes
-	}
-	if patch.LongBreakMinutes != nil {
-		cfg.LongBreakMinutes = *patch.LongBreakMinutes
-	}
-	if patch.RoundsBeforeLongBreak != nil {
-		cfg.RoundsBeforeLongBreak = *patch.RoundsBeforeLongBreak
-	}
-	if patch.AutoStartBreak != nil {
-		cfg.AutoStartBreak = *patch.AutoStartBreak
-	}
-	if patch.AutoStartFocus != nil {
-		cfg.AutoStartFocus = *patch.AutoStartFocus
-	}
-	if patch.SoundEnabled != nil {
-		cfg.SoundEnabled = *patch.SoundEnabled
-	}
-	if patch.SoundVolume != nil {
-		cfg.SoundVolume = *patch.SoundVolume
-	}
-	if patch.ActiveTheme != nil {
-		cfg.ActiveTheme = *patch.ActiveTheme
-	}
-	if patch.OpenAtLogin != nil {
-		cfg.OpenAtLogin = *patch.OpenAtLogin
-	}
-	if patch.HotkeyToggle != nil {
-		cfg.HotkeyToggle = *patch.HotkeyToggle
-	}
-	if patch.HotkeyVisibility != nil {
-		cfg.HotkeyVisibility = *patch.HotkeyVisibility
-	}
-	if patch.HotkeyClickThrough != nil {
-		cfg.HotkeyClickThrough = *patch.HotkeyClickThrough
-	}
-	if patch.TimerMode != nil {
-		cfg.TimerMode = *patch.TimerMode
-	}
+	applyPtr(&cfg.FocusMinutes, patch.FocusMinutes)
+	applyPtr(&cfg.ShortBreakMinutes, patch.ShortBreakMinutes)
+	applyPtr(&cfg.LongBreakMinutes, patch.LongBreakMinutes)
+	applyPtr(&cfg.RoundsBeforeLongBreak, patch.RoundsBeforeLongBreak)
+	applyPtr(&cfg.AutoStartBreak, patch.AutoStartBreak)
+	applyPtr(&cfg.AutoStartFocus, patch.AutoStartFocus)
+	applyPtr(&cfg.SoundEnabled, patch.SoundEnabled)
+	applyPtr(&cfg.SoundVolume, patch.SoundVolume)
+	applyPtr(&cfg.ActiveTheme, patch.ActiveTheme)
+	applyPtr(&cfg.OpenAtLogin, patch.OpenAtLogin)
+	applyPtr(&cfg.HotkeyToggle, patch.HotkeyToggle)
+	applyPtr(&cfg.HotkeyVisibility, patch.HotkeyVisibility)
+	applyPtr(&cfg.HotkeyClickThrough, patch.HotkeyClickThrough)
+	applyPtr(&cfg.TimerMode, patch.TimerMode)
 	if patch.Tags != nil {
 		cfg.Tags = append([]string(nil), (*patch.Tags)...)
 	}
-	if patch.ActiveTag != nil {
-		cfg.ActiveTag = *patch.ActiveTag
-	}
-	if patch.ActiveNote != nil {
-		cfg.ActiveNote = *patch.ActiveNote
-	}
-	if patch.Appearance != nil {
-		cfg.Appearance = *patch.Appearance
-	}
+	applyPtr(&cfg.ActiveTag, patch.ActiveTag)
+	applyPtr(&cfg.ActiveNote, patch.ActiveNote)
+	applyPtr(&cfg.Appearance, patch.Appearance)
 	if patch.Ambient != nil {
 		amb := *patch.Ambient
-		if amb.Tracks != nil {
-			cloned := make(map[string]float64, len(amb.Tracks))
-			for k, v := range amb.Tracks {
-				cloned[k] = v
-			}
-			amb.Tracks = cloned
-		}
+		amb.Tracks = cloneMap(amb.Tracks)
 		cfg.Ambient = amb
 	}
 	if patch.FocusGuard != nil {
@@ -1883,101 +1787,33 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 		ah.WhitelistProcesses = append([]string(nil), ah.WhitelistProcesses...)
 		cfg.AutoHide = ah
 	}
-	if patch.DailyGoalMinutes != nil {
-		cfg.DailyGoalMinutes = *patch.DailyGoalMinutes
-	}
-	if patch.WellnessReminders != nil {
-		cfg.WellnessReminders = *patch.WellnessReminders
-	}
-	if patch.OvertimeEnabled != nil {
-		cfg.OvertimeEnabled = *patch.OvertimeEnabled
-	}
-	if patch.BreakGuide != nil {
-		cfg.BreakGuide = *patch.BreakGuide
-	}
-	if patch.AutoPause != nil {
-		cfg.AutoPause = *patch.AutoPause
-	}
-	if patch.WheelScaleMode != nil {
-		cfg.WheelScaleMode = *patch.WheelScaleMode
-	}
-	if patch.PetOpacity != nil {
-		cfg.PetOpacity = *patch.PetOpacity
-	}
-	if patch.Language != nil {
-		cfg.Language = *patch.Language
-	}
-	if patch.SoundFadeIn != nil {
-		cfg.SoundFadeIn = *patch.SoundFadeIn
-	}
-	if patch.SoundFadeInSec != nil {
-		cfg.SoundFadeInSec = *patch.SoundFadeInSec
-	}
+	applyPtr(&cfg.DailyGoalMinutes, patch.DailyGoalMinutes)
+	applyPtr(&cfg.WellnessReminders, patch.WellnessReminders)
+	applyPtr(&cfg.OvertimeEnabled, patch.OvertimeEnabled)
+	applyPtr(&cfg.BreakGuide, patch.BreakGuide)
+	applyPtr(&cfg.AutoPause, patch.AutoPause)
+	applyPtr(&cfg.WheelScaleMode, patch.WheelScaleMode)
+	applyPtr(&cfg.PetOpacity, patch.PetOpacity)
+	applyPtr(&cfg.Language, patch.Language)
+	applyPtr(&cfg.SoundFadeIn, patch.SoundFadeIn)
+	applyPtr(&cfg.SoundFadeInSec, patch.SoundFadeInSec)
 	if patch.Profiles != nil {
 		cfg.Profiles = cloneFocusProfiles(*patch.Profiles)
 	}
-	if patch.ActiveProfileID != nil {
-		cfg.ActiveProfileID = *patch.ActiveProfileID
-	}
-	if patch.NoteSync != nil {
-		cfg.NoteSync = *patch.NoteSync
-	}
-	if patch.Automation != nil {
-		cfg.Automation = *patch.Automation
-	}
-	if patch.MediaSync != nil {
-		cfg.MediaSync = *patch.MediaSync
-	}
+	applyPtr(&cfg.ActiveProfileID, patch.ActiveProfileID)
+	applyPtr(&cfg.NoteSync, patch.NoteSync)
+	applyPtr(&cfg.Automation, patch.Automation)
+	applyPtr(&cfg.MediaSync, patch.MediaSync)
 	a.c.mu.Unlock()
 
-	if err := a.c.store.SaveSettings(cfg); err != nil {
+	cfg, err := a.c.persistSettings(cfg)
+	if err != nil {
 		return err
 	}
-	// Reload normalized copy from store.
-	if normalized, err := a.c.store.LoadSettings(); err == nil {
-		cfg = normalized
-	}
-
-	a.c.mu.Lock()
-	a.c.settings = cfg
-	a.c.mu.Unlock()
-
 	a.c.engine.UpdateSettings(cfg)
 
-	var loginErr error
-	if cfg.OpenAtLogin != prev.OpenAtLogin {
-		if err := mygo.App.SetOpenAtLogin(cfg.OpenAtLogin); err != nil {
-			log.Printf("maidoro: SetOpenAtLogin(%v) failed: %v", cfg.OpenAtLogin, err)
-			loginErr = err
-			// Roll back OpenAtLogin so settings.json and UI stay consistent with Windows registry.
-			cfg.OpenAtLogin = prev.OpenAtLogin
-			a.c.mu.Lock()
-			a.c.settings.OpenAtLogin = prev.OpenAtLogin
-			a.c.mu.Unlock()
-			_ = a.c.store.SaveSettings(cfg)
-		}
-	}
-	langChanged := i18n.Resolve(cfg.Language) != i18n.Resolve(prev.Language)
-	if cfg.HotkeyToggle != prev.HotkeyToggle ||
-		cfg.HotkeyVisibility != prev.HotkeyVisibility ||
-		cfg.HotkeyClickThrough != prev.HotkeyClickThrough ||
-		langChanged {
-		a.c.registerHotkeys()
-	}
-
-	if cfg.Appearance != prev.Appearance {
-		mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
-		a.c.refreshEffectiveDark()
-	}
-
-	if langChanged {
-		a.c.mu.Lock()
-		sw := a.c.settingsWin
-		a.c.mu.Unlock()
-		if sw != nil && !sw.IsDestroyed() {
-			sw.SetTitle(i18n.T(i18n.Resolve(cfg.Language), "window.settings.title"))
-		}
-	}
+	loginErr := a.c.syncOpenAtLogin(prev.OpenAtLogin, &cfg)
+	a.c.applyCommonSettingsEffects(prev, cfg)
 
 	if patch.FocusGuard != nil {
 		// Reset stale dwell/cooldown/snooze so updated guard rules take effect immediately without restart.
@@ -1999,7 +1835,7 @@ func (a *AppRPC) UpdateSettings(patch SettingsPatch) error {
 	if cfg.ActiveTheme != prev.ActiveTheme ||
 		cfg.TimerMode != prev.TimerMode ||
 		cfg.ActiveTag != prev.ActiveTag ||
-		langChanged {
+		i18n.Resolve(cfg.Language) != i18n.Resolve(prev.Language) {
 		a.c.refreshTray(a.c.engine.Snapshot())
 	}
 
@@ -2043,28 +1879,9 @@ func cloneFocusProfiles(in []store.FocusProfile) []store.FocusProfile {
 	out := make([]store.FocusProfile, len(in))
 	for i, p := range in {
 		out[i] = p
-		if p.Ambient.Tracks != nil {
-			tracks := make(map[string]float64, len(p.Ambient.Tracks))
-			for k, v := range p.Ambient.Tracks {
-				tracks[k] = v
-			}
-			out[i].Ambient.Tracks = tracks
-		}
+		out[i].Ambient.Tracks = cloneMap(p.Ambient.Tracks)
 	}
 	return out
-}
-
-func (a *AppRPC) persistSettingsCopy(cfg store.Settings) (store.Settings, error) {
-	if err := a.c.store.SaveSettings(cfg); err != nil {
-		return cfg, err
-	}
-	if normalized, err := a.c.store.LoadSettings(); err == nil {
-		cfg = normalized
-	}
-	a.c.mu.Lock()
-	a.c.settings = cfg
-	a.c.mu.Unlock()
-	return cfg, nil
 }
 
 func (a *AppRPC) SaveFocusProfile(input store.FocusProfile) (store.FocusProfile, error) {
@@ -2107,7 +1924,7 @@ func (a *AppRPC) SaveFocusProfile(input store.FocusProfile) (store.FocusProfile,
 		cfg.Profiles = append(cfg.Profiles, saved)
 	}
 
-	cfg, err := a.persistSettingsCopy(cfg)
+	cfg, err := a.c.persistSettings(cfg)
 	if err != nil {
 		return store.FocusProfile{}, err
 	}
@@ -2137,7 +1954,7 @@ func (a *AppRPC) DeleteFocusProfile(id string) error {
 	if cfg.ActiveProfileID == id {
 		cfg.ActiveProfileID = ""
 	}
-	if _, err := a.persistSettingsCopy(cfg); err != nil {
+	if _, err := a.c.persistSettings(cfg); err != nil {
 		return err
 	}
 	a.c.broadcast(nil, nil)
@@ -2153,17 +1970,15 @@ func (a *AppRPC) ApplyFocusProfile(id string) error {
 	if !ok {
 		return fmt.Errorf("focus profile not found: %s", id)
 	}
-	cfg, err := a.persistSettingsCopy(cfg)
+	cfg, err := a.c.persistSettings(cfg)
 	if err != nil {
 		return err
-	}
-	if a.c.engine != nil {
-		a.c.engine.UpdateSettings(cfg)
 	}
 	if a.c.guardEval != nil {
 		a.c.guardEval.ClearSnooze()
 	}
 	if a.c.engine != nil {
+		a.c.engine.UpdateSettings(cfg)
 		a.c.refreshTray(a.c.engine.Snapshot())
 	}
 	a.c.broadcast(nil, nil)
@@ -2241,27 +2056,7 @@ func (a *AppRPC) SetInputRegions(rects []InputRect) {
 	a.c.mu.Lock()
 	win := a.c.petWin
 	a.c.mu.Unlock()
-	if win == nil || win.IsDestroyed() {
-		return
-	}
-
-	out := make([]mygo.Rectangle, 0, len(rects))
-	for _, r := range rects {
-		w := int(math.Ceil(r.Width))
-		h := int(math.Ceil(r.Height))
-		if w <= 0 || h <= 0 {
-			continue
-		}
-		out = append(out, mygo.Rectangle{
-			X:      int(math.Floor(r.X)),
-			Y:      int(math.Floor(r.Y)),
-			Width:  w,
-			Height: h,
-		})
-	}
-	if len(out) > 0 {
-		win.SetInputRegion(out)
-	}
+	setWindowInputRegions(win, rects)
 }
 
 func (a *AppRPC) ToggleLock() {
@@ -2285,19 +2080,19 @@ func (a *AppRPC) OpenSettings() {
 }
 
 func (a *AppRPC) OpenNoteFlyout(anchor InputRect) {
-	a.c.openNoteFlyout(anchor)
+	a.c.openFlyout(&a.c.noteFlyout, &a.c.taskFlyout, anchor, "/#/note", 276, 108)
 }
 
 func (a *AppRPC) CloseNoteFlyout() {
-	a.c.closeNoteFlyout()
+	a.c.closeFlyout(&a.c.noteFlyout)
 }
 
 func (a *AppRPC) OpenTaskFlyout(anchor InputRect) {
-	a.c.openTaskFlyout(anchor)
+	a.c.openFlyout(&a.c.taskFlyout, &a.c.noteFlyout, anchor, "/#/tasks", 320, 380)
 }
 
 func (a *AppRPC) CloseTaskFlyout() {
-	a.c.closeTaskFlyout()
+	a.c.closeFlyout(&a.c.taskFlyout)
 }
 
 func (a *AppRPC) AddTask(input store.TaskInput) error {
@@ -2341,38 +2136,21 @@ func (a *AppRPC) SelectActiveTask(id string) error {
 	return a.c.SelectActiveTask(id)
 }
 
-func (a *AppRPC) SettingsMinimize() {
-	a.c.mu.Lock()
-	win := a.c.settingsWin
-	a.c.mu.Unlock()
+func (c *Controller) withSettingsWin(fn func(*mygo.Window)) {
+	c.mu.Lock()
+	win := c.settingsWin
+	c.mu.Unlock()
 	if win != nil && !win.IsDestroyed() {
-		win.Minimize()
+		fn(win)
 	}
 }
 
-func (a *AppRPC) SettingsToggleMaximize() {
-	a.c.mu.Lock()
-	win := a.c.settingsWin
-	a.c.mu.Unlock()
-	if win != nil && !win.IsDestroyed() {
-		win.ToggleMaximize()
-	}
-}
-
-func (a *AppRPC) SettingsClose() {
-	a.c.mu.Lock()
-	win := a.c.settingsWin
-	a.c.mu.Unlock()
-	if win != nil && !win.IsDestroyed() {
-		win.Close()
-	}
-}
+func (a *AppRPC) SettingsMinimize()       { a.c.withSettingsWin((*mygo.Window).Minimize) }
+func (a *AppRPC) SettingsToggleMaximize() { a.c.withSettingsWin((*mygo.Window).ToggleMaximize) }
+func (a *AppRPC) SettingsClose()          { a.c.withSettingsWin((*mygo.Window).Close) }
 
 func (a *AppRPC) OpenThemesDir() error {
-	if err := os.MkdirAll(a.c.userThemesDir, 0o755); err != nil {
-		return err
-	}
-	return mygo.Shell.OpenPath(a.c.userThemesDir)
+	return openDir(a.c.userThemesDir)
 }
 
 func (a *AppRPC) ImportThemeZip() ImportThemeResult {
@@ -2481,14 +2259,13 @@ func (a *AppRPC) SelectCustomAmbientAudio() CustomAudioResult {
 	}
 
 	selected := paths[0]
-	if !store.IsAllowedCustomAudioExt(selected) {
-		return CustomAudioResult{OK: false, Message: i18n.T(locale, "dialog.customAudio.invalidExt")}
-	}
 	code, info := inspectCustomAudio(selected)
 	switch code {
+	case http.StatusBadRequest:
+		return CustomAudioResult{OK: false, Message: i18n.T(locale, "dialog.customAudio.invalidExt")}
 	case http.StatusRequestEntityTooLarge:
 		return CustomAudioResult{OK: false, Message: i18n.T(locale, "dialog.customAudio.tooLarge")}
-	case http.StatusNotFound, http.StatusBadRequest:
+	case http.StatusNotFound:
 		return CustomAudioResult{OK: false, Message: i18n.T(locale, "dialog.customAudio.unreadable")}
 	}
 	if info == nil {
@@ -2496,22 +2273,16 @@ func (a *AppRPC) SelectCustomAmbientAudio() CustomAudioResult {
 	}
 
 	a.c.mu.Lock()
-	a.c.settings.Ambient.CustomTrackPath = selected
-	a.c.settings.Ambient.CustomTrackName = filepath.Base(selected)
-	if a.c.settings.Ambient.CustomTrackVolume <= 0.005 {
-		a.c.settings.Ambient.CustomTrackVolume = 0.6
-	}
 	cfg := a.c.settings
 	a.c.mu.Unlock()
-
-	if err := a.c.store.SaveSettings(cfg); err != nil {
-		return CustomAudioResult{OK: false, Message: err.Error()}
+	cfg.Ambient.CustomTrackPath = selected
+	cfg.Ambient.CustomTrackName = filepath.Base(selected)
+	if cfg.Ambient.CustomTrackVolume <= 0.005 {
+		cfg.Ambient.CustomTrackVolume = 0.6
 	}
-	if normalized, err := a.c.store.LoadSettings(); err == nil {
-		a.c.mu.Lock()
-		a.c.settings = normalized
-		a.c.mu.Unlock()
-		cfg = normalized
+	cfg, err = a.c.persistSettings(cfg)
+	if err != nil {
+		return CustomAudioResult{OK: false, Message: err.Error()}
 	}
 
 	a.c.broadcast(nil, nil)
@@ -2535,10 +2306,7 @@ func (c *Controller) CustomAudioHandler() http.Handler {
 		c.mu.Unlock()
 
 		code, info := inspectCustomAudio(path)
-		if code != 0 || info == nil {
-			if code == 0 {
-				code = http.StatusNotFound
-			}
+		if code != 0 {
 			http.Error(w, http.StatusText(code), code)
 			return
 		}
@@ -2655,20 +2423,12 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	}
 
 	cfg := res.Settings
-	if cfg.OpenAtLogin != prevCfg.OpenAtLogin {
-		if err := mygo.App.SetOpenAtLogin(cfg.OpenAtLogin); err != nil {
-			log.Printf("maidoro: restore SetOpenAtLogin(%v) failed: %v", cfg.OpenAtLogin, err)
-			cfg.OpenAtLogin = prevCfg.OpenAtLogin
-			_ = a.c.store.SaveSettings(cfg)
-		}
-	}
-
 	a.c.mu.Lock()
 	a.c.settings = cfg
 	a.c.windowState = res.WindowState
 	win := a.c.petWin
-	settingsWin := a.c.settingsWin
 	a.c.mu.Unlock()
+	_ = a.c.syncOpenAtLogin(prevCfg.OpenAtLogin, &cfg)
 
 	newLocale := i18n.Resolve(cfg.Language)
 	a.c.engine.UpdateSettings(cfg)
@@ -2676,21 +2436,13 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	a.c.reevaluateAutoHide()
 	a.c.applyBreakGuideSettings(prevCfg.BreakGuide, cfg.BreakGuide)
 	a.c.applyAutomationSettings(cfg.Automation)
-	a.c.applyMediaSettings(cfg.MediaSync)
-	a.c.syncPluginsEnabled(cfg.Plugins.EnabledIDs)
-	if cfg.HotkeyToggle != prevCfg.HotkeyToggle ||
-		cfg.HotkeyVisibility != prevCfg.HotkeyVisibility ||
-		cfg.HotkeyClickThrough != prevCfg.HotkeyClickThrough ||
-		newLocale != locale {
-		a.c.registerHotkeys()
+	if a.c.media != nil {
+		a.c.media.SetSettings(cfg.MediaSync)
 	}
-	if cfg.Appearance != prevCfg.Appearance {
-		mygo.Theme.SetSource(themeSourceForAppearance(cfg.Appearance))
-		a.c.refreshEffectiveDark()
+	if a.c.plugins != nil {
+		a.c.plugins.SyncEnabledIDs(cfg.Plugins.EnabledIDs)
 	}
-	if newLocale != locale && settingsWin != nil && !settingsWin.IsDestroyed() {
-		settingsWin.SetTitle(i18n.T(newLocale, "window.settings.title"))
-	}
+	a.c.applyCommonSettingsEffects(prevCfg, cfg)
 	if win != nil && !win.IsDestroyed() {
 		a.c.resizePetWindowLocked(win, res.WindowState)
 		win.SetIgnoreMouseEvents(res.WindowState.ClickThrough)
@@ -2719,19 +2471,10 @@ func (a *AppRPC) Poke() {
 	locale := i18n.Resolve(a.c.settings.Language)
 	a.c.mu.Unlock()
 
-	text := a.c.themeMgr.PickDialogueWithContext(activeTheme, "poke", theme.DialogueContext{
-		Now:       time.Now(),
-		BondLevel: bondLevel,
-		Locale:    locale,
-	})
-	if text == "" {
-		text = i18n.T(locale, "dialogue.poke.fallback")
-	}
-	dlg := &DialogueEvent{
-		ID:        a.c.nextID("dlg"),
-		Trigger:   "poke",
-		Text:      text,
-		Timestamp: time.Now().UnixMilli(),
+	now := time.Now()
+	dlg := a.c.pickDialogue(activeTheme, "poke", locale, bondLevel, now)
+	if dlg == nil {
+		dlg = a.c.newDialogue("poke", i18n.T(locale, "dialogue.poke.fallback"), now)
 	}
 	a.c.broadcast(dlg, nil)
 }
@@ -2787,19 +2530,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	)
 
 	snap := a.c.engine.Snapshot()
-	toggleLabel := i18n.T(locale, "tray.startFocus")
-	switch snap.State {
-	case timer.StateFocus, timer.StateShortBreak, timer.StateLongBreak:
-		toggleLabel = i18n.T(locale, "tray.pause")
-	case timer.StatePaused:
-		toggleLabel = i18n.T(locale, "tray.resume")
-	default:
-		if snap.NextPhase != timer.PhaseFocus {
-			toggleLabel = i18n.T(locale, "tray.startBreak")
-		} else if snap.Mode == timer.ModeStopwatch {
-			toggleLabel = i18n.T(locale, "tray.startFlow")
-		}
-	}
+	toggleLabel := trayToggleLabel(locale, snap)
 
 	canFinishStopwatch := snap.Mode == timer.ModeStopwatch &&
 		snap.Phase == timer.PhaseFocus &&

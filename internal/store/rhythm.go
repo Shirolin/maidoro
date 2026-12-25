@@ -88,12 +88,6 @@ type rhythmCacheKey struct {
 	tag      string
 }
 
-type cachedRhythmSlot struct {
-	valid bool
-	key   rhythmCacheKey
-	val   FocusRhythm
-}
-
 func normalizeRhythmRange(rangeKey string) string {
 	switch rangeKey {
 	case RhythmRange90Days, RhythmRangeAll:
@@ -305,11 +299,7 @@ func BuildFocusRhythm(records []Record, now time.Time, rangeKey, tag string) Foc
 	}
 
 	if rangeKey == RhythmRangeAll && haveMatchDay {
-		endNum := todayNum
-		if maxDayNum > endNum {
-			endNum = maxDayNum
-		}
-		weekdayTotals = weekdayOccurrences(minDayNum, endNum)
+		weekdayTotals = weekdayOccurrences(minDayNum, max(todayNum, maxDayNum))
 	}
 
 	if totalFocusSec > 0 {
@@ -396,36 +386,16 @@ func BuildFocusRhythm(records []Record, now time.Time, rangeKey, tag string) Foc
 func (s *Store) FocusRhythm(now time.Time, rangeKey, tag string) (FocusRhythm, error) {
 	rangeKey = normalizeRhythmRange(rangeKey)
 	tag = normalizeRhythmTag(tag)
-	key := rhythmCacheKey{
-		dayKey:   makeDayCacheKey(now, 0),
-		rangeKey: rangeKey,
-		tag:      tag,
-	}
-
-	s.mu.RLock()
-	if s.recordsLoaded && s.rhythmCache.valid {
-		k := key
-		k.dayKey.gen = s.recordsGen
-		if s.rhythmCache.key == k {
-			val := cloneFocusRhythm(s.rhythmCache.val)
-			s.mu.RUnlock()
-			return val, nil
-		}
-	}
-	s.mu.RUnlock()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	records, err := s.loadRecordsLocked()
+	base := rhythmCacheKey{dayKey: makeDayCacheKey(now, 0), rangeKey: rangeKey, tag: tag}
+	val, err := cachedQuery(s, &s.rhythmCache, func(gen uint64) rhythmCacheKey {
+		k := base
+		k.dayKey.gen = gen
+		return k
+	}, cloneFocusRhythm, func(records []Record) FocusRhythm {
+		return BuildFocusRhythm(records, now, rangeKey, tag)
+	})
 	if err != nil {
 		return BuildFocusRhythm(nil, now, rangeKey, tag), err
 	}
-	key.dayKey.gen = s.recordsGen
-	if s.rhythmCache.valid && s.rhythmCache.key == key {
-		return cloneFocusRhythm(s.rhythmCache.val), nil
-	}
-	val := BuildFocusRhythm(records, now, rangeKey, tag)
-	s.rhythmCache = cachedRhythmSlot{valid: true, key: key, val: val}
-	return cloneFocusRhythm(val), nil
+	return val, nil
 }

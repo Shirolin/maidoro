@@ -1,6 +1,6 @@
 package store
 
-import "strings"
+import "slices"
 
 // PluginSettings stores which discovered plugins the user has enabled.
 type PluginSettings struct {
@@ -13,32 +13,14 @@ func DefaultPluginSettings() PluginSettings {
 }
 
 func clonePluginSettings(in PluginSettings) PluginSettings {
-	return PluginSettings{EnabledIDs: append([]string(nil), in.EnabledIDs...)}
+	return PluginSettings{EnabledIDs: slices.Clone(in.EnabledIDs)}
 }
 
 func normalizePluginSettings(in PluginSettings) PluginSettings {
-	out := DefaultPluginSettings()
-	seen := make(map[string]struct{})
-	for _, id := range in.EnabledIDs {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-		out.EnabledIDs = append(out.EnabledIDs, id)
-	}
-	return out
+	return PluginSettings{EnabledIDs: normalizeStringList(in.EnabledIDs, false, false, 0, len(in.EnabledIDs))}
 }
 
 // PluginEnabled reports whether id is in the enabled list.
 func PluginEnabled(cfg PluginSettings, id string) bool {
-	for _, item := range cfg.EnabledIDs {
-		if item == id {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(cfg.EnabledIDs, id)
 }
