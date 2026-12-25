@@ -130,7 +130,7 @@ function createMockThemes(): { list: ThemeSummary[]; manifests: Record<string, T
     id: "pink-maid",
     name: "Pink Maid（章鱼女仆）",
     author: "希落凛",
-    version: "0.3.8",
+    version: "0.3.17",
     description: "默认陪伴主题：粉发章鱼女仆装扮，配有完整状态过渡动画与专属泡茶陪伴台词",
     vfxEnabled: true,
     colors: {

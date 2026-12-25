@@ -66,7 +66,7 @@
 - 跳過 ≥ 60 秒記錄未完成專注時長且不增輪次；重置不寫入紀錄。
 
 #### 🎬 VP9 透明通道狀態過渡動畫
-- **5 狀態 `enter`/`exit` 中樞拼接**：內建 **`pink-maid` v0.3.8** 為 `focus`、`focus-end`、`break`、`long-break`、`celebrate` 配備完整進出場透明 WebM，經 `idle` 中樞滑順銜接，快速連點自動搶佔不排隊。
+- **5 狀態 `enter`/`exit` 中樞拼接**：內建 **`pink-maid` v0.3.17** 為 `focus`、`focus-end`、`break`、`long-break`、`celebrate` 配備完整進出場透明 WebM，經 `idle` 中樞滑順銜接，快速連點自動搶佔不排隊。
 - **兩段式防閃白疊化 + 備用槽位預解碼**：消除傳統線性交叉的 Porter-Duff `0.75` 透底閃白（真實合成截幀驗證 `minCoreAlpha >= 0.999`），顯著降低拼接延遲。
 - **零延遲打斷**：`drag`、`poke`、`paused` 即時硬切無拖影；拖曳/戳一下結束後直回目標循環，不重複播放 `enter`。
 - **自動平滑回退**：無過渡片段的主題（如內建 **`pink-casual` v0.3.3**）自動回退 `180ms` 交叉疊化 + `240ms` Q 彈縮放，零錯誤、零黑幀。
@@ -104,7 +104,7 @@
 - **主題載入優先序（高優先序覆蓋同名低優先序）**：
   1. `%APPDATA%\Maidoro\themes\<theme-id>\`（使用者主題目錄，修改後自動防抖熱載入）
   2. `<maidoro.exe 同層目錄>\themes\<theme-id>\`
-  3. 內嵌預設主題 `internal/assets/builtin_themes/`（`pink-maid` v0.3.8、`pink-casual` v0.3.3）
+  3. 內嵌預設主題 `internal/assets/builtin_themes/`（`pink-maid` v0.3.17、`pink-casual` v0.3.3）
 
 ---
 

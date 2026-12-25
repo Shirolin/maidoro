@@ -8,7 +8,7 @@
     "ko": "Pink Maid (문어 메이드)"
   },
   "author": "希落凛",
-  "version": "0.3.8",
+  "version": "0.3.17",
   "description": "默认陪伴主题：粉发章鱼女仆装扮，配有完整状态过渡动画与专属泡茶陪伴台词",
   "descriptionI18n": {
     "en": "Default companion theme: pink-haired octopus maid with full state transition animations and cozy tea-time dialogues.",
@@ -137,8 +137,8 @@
       "transitions": {
         "enter": "assets/celebrate-enter.webm",
         "exit": "assets/celebrate-exit.webm",
-        "enterMs": 2042,
-        "exitMs": 1042
+        "enterMs": 4000,
+        "exitMs": 250
       }
     },
     "drag": {
