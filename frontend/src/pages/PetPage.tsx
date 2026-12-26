@@ -424,6 +424,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     if (timer.state === "paused") return "paused";
     if (
       !isStopwatch &&
+      !isOvertime &&
       timer.state === "focus" &&
       (timer.nearEnd || (timer.remainingSeconds > 0 && timer.remainingSeconds <= 60))
     ) {
@@ -439,6 +440,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     isPoked,
     isCelebrating,
     isStopwatch,
+    isOvertime,
     timer.state,
     timer.nearEnd,
     timer.remainingSeconds,
