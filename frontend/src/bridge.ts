@@ -58,6 +58,7 @@ export const STATE_UPDATE_EVENT = "state:update";
 export const TIMER_TICK_EVENT = "timer:tick";
 export const MOTION_COMMAND_EVENT = "motion:command";
 export const MOTION_REPORT_EVENT = "motion:report";
+export const SETTINGS_NAVIGATE_EVENT = "settings:navigate";
 
 export function isMyGoRuntime(): boolean {
   return typeof window !== "undefined" && typeof window.mygo?.call === "function";
@@ -2292,6 +2293,17 @@ export function OpenSettings(): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("OpenSettings") : mockBackend.openSettings();
 }
 
+export function OpenSettingsTarget(target: string): Promise<void> {
+  const clean = target.trim();
+  if (isMyGoRuntime()) {
+    return clean ? invoke<void>("OpenSettingsTarget", clean) : invoke<void>("OpenSettings");
+  }
+  if (typeof window !== "undefined") {
+    window.location.hash = clean ? `#/settings?target=${encodeURIComponent(clean)}` : "#/settings";
+  }
+  return Promise.resolve();
+}
+
 export function OpenNoteFlyout(anchor: InputRect): Promise<void> {
   return isMyGoRuntime() ? invoke<void>("OpenNoteFlyout", anchor) : Promise.resolve();
 }
@@ -2617,6 +2629,13 @@ export function onStateUpdate(listener: (payload: AppStatePayload) => void): () 
 export function onTimerTick(listener: (snapshot: TimerState) => void): () => void {
   if (isMyGoRuntime() && window.mygo) {
     return window.mygo.on<TimerState>(TIMER_TICK_EVENT, listener);
+  }
+  return () => {};
+}
+
+export function onSettingsNavigate(listener: (target: string) => void): () => void {
+  if (isMyGoRuntime() && window.mygo) {
+    return window.mygo.on<string>(SETTINGS_NAVIGATE_EVENT, listener);
   }
   return () => {};
 }

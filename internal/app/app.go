@@ -39,6 +39,9 @@ var timerTickEvent = mygo.NewEvent[timer.Snapshot]("timer:tick")
 var motionCommandEvent = mygo.NewEvent[json.RawMessage]("motion:command")
 var motionReportEvent = mygo.NewEvent[json.RawMessage]("motion:report")
 
+// settingsNavigateEvent asks an already-open Settings window to focus a specific target section/card.
+var settingsNavigateEvent = mygo.NewEvent[string]("settings:navigate")
+
 // SettingsPatch mirrors frontend SettingsPatch (all fields optional pointers).
 type SettingsPatch struct {
 	FocusMinutes          *int                      `json:"focusMinutes,omitempty"`
@@ -572,6 +575,27 @@ func (c *Controller) createTray() {
 	c.refreshTray(c.engine.Snapshot())
 }
 
+func clickThroughMenuLabel(locale, hotkey string) string {
+	hk := strings.TrimSpace(hotkey)
+	if hk != "" {
+		return i18n.T(locale, "tray.clickThroughWithHotkey", hk)
+	}
+	return i18n.T(locale, "tray.clickThroughTrayOnly")
+}
+
+func skipPhaseMenuLabel(locale string, snap timer.Snapshot) string {
+	if snap.State == timer.StateIdle {
+		return i18n.T(locale, "tray.skipPhase")
+	}
+	if snap.Phase == timer.PhaseFocus {
+		if snap.RoundsBeforeLongBreak > 0 && (snap.CompletedFocusRounds+1)%snap.RoundsBeforeLongBreak == 0 {
+			return i18n.T(locale, "tray.skipFocusToLongBreak")
+		}
+		return i18n.T(locale, "tray.skipFocusToShortBreak")
+	}
+	return i18n.T(locale, "tray.skipBreak")
+}
+
 func trayToggleLabel(locale string, snap timer.Snapshot) string {
 	switch snap.State {
 	case timer.StateFocus, timer.StateShortBreak, timer.StateLongBreak:
@@ -614,6 +638,7 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	activeTheme := c.settings.ActiveTheme
 	visible := c.vis.EffectiveVisible()
 	clickThrough := c.windowState.ClickThrough
+	clickThroughHotkey := c.settings.HotkeyClickThrough
 	toggleItem := c.trayToggleItem
 	skipItem := c.traySkipItem
 	visibleItem := c.trayVisibleItem
@@ -621,6 +646,10 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	clickItem := c.trayClickItem
 	settingsItem := c.traySettingsItem
 	quitItem := c.trayQuitItem
+
+	skipLabel := skipPhaseMenuLabel(locale, snap)
+	skipEnabled := snap.State != timer.StateIdle
+	clickLabel := clickThroughMenuLabel(locale, clickThroughHotkey)
 
 	fullIconKey := trayIconKey(activeTheme, themeVer, taskbarDark, snap)
 	iconChanged := fullIconKey != c.lastTrayIconKey
@@ -631,7 +660,7 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 	if tipChanged {
 		c.lastTrayTip = tip
 	}
-	menuSig := fmt.Sprintf("%s|%s|%t|%t", locale, toggleLabel, visible, clickThrough)
+	menuSig := fmt.Sprintf("%s|%s|%s|%t|%t|%t|%s", locale, toggleLabel, skipLabel, skipEnabled, visible, clickThrough, clickLabel)
 	menuChanged := menuSig != c.lastTrayMenuSig
 	if menuChanged {
 		c.lastTrayMenuSig = menuSig
@@ -663,7 +692,8 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 		toggleItem.SetLabel(toggleLabel)
 	}
 	if skipItem != nil {
-		skipItem.SetLabel(i18n.T(locale, "tray.skipPhase"))
+		skipItem.SetLabel(skipLabel)
+		skipItem.SetEnabled(skipEnabled)
 	}
 	if visibleItem != nil {
 		if visible {
@@ -676,7 +706,7 @@ func (c *Controller) refreshTray(snap timer.Snapshot) {
 		resetPosItem.SetLabel(i18n.T(locale, "tray.resetPosition"))
 	}
 	if clickItem != nil {
-		clickItem.SetLabel(i18n.T(locale, "tray.clickThrough"))
+		clickItem.SetLabel(clickLabel)
 		clickItem.SetChecked(clickThrough)
 	}
 	if settingsItem != nil {
@@ -1275,6 +1305,11 @@ func (c *Controller) resizePetWindowLocked(win *mygo.Window, ws store.WindowStat
 }
 
 func (c *Controller) openSettings() {
+	c.openSettingsTarget("")
+}
+
+func (c *Controller) openSettingsTarget(target string) {
+	target = strings.TrimSpace(target)
 	c.mu.Lock()
 	win := c.settingsWin
 	c.mu.Unlock()
@@ -1283,12 +1318,20 @@ func (c *Controller) openSettings() {
 		win.Show()
 		win.Focus()
 		c.broadcast(nil, nil)
+		if target != "" {
+			_ = settingsNavigateEvent.Broadcast(target)
+		}
 		return
+	}
+
+	settingsURL := "/#/settings"
+	if target != "" {
+		settingsURL = "/#/settings?target=" + target
 	}
 
 	win = mygo.NewWindow(mygo.WindowOptions{
 		Title:             i18n.T(c.effectiveLocale(), "window.settings.title"),
-		URL:               "/#/settings",
+		URL:               settingsURL,
 		Width:             780,
 		Height:            620,
 		MinWidth:          680,
@@ -2079,6 +2122,10 @@ func (a *AppRPC) OpenSettings() {
 	a.c.openSettings()
 }
 
+func (a *AppRPC) OpenSettingsTarget(target string) {
+	a.c.openSettingsTarget(target)
+}
+
 func (a *AppRPC) OpenNoteFlyout(anchor InputRect) {
 	a.c.openFlyout(&a.c.noteFlyout, &a.c.taskFlyout, anchor, "/#/note", 276, 108)
 }
@@ -2487,6 +2534,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 	isStopwatchSetting := a.c.settings.TimerMode == store.TimerModeStopwatch
 	ambientCfg := a.c.settings.Ambient
 	focusGuardCfg := a.c.settings.FocusGuard
+	clickThroughHotkey := a.c.settings.HotkeyClickThrough
 	locale := i18n.Resolve(a.c.settings.Language)
 	profiles := append([]store.FocusProfile(nil), a.c.settings.Profiles...)
 	activeProfileID := a.c.settings.ActiveProfileID
@@ -2560,17 +2608,19 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.engine.Finish() },
 		})
 	}
-	items = append(items,
-		&mygo.MenuItem{
-			Label: i18n.T(locale, "tray.skipPhase"),
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.TimerSkip() },
-		},
-		&mygo.MenuItem{
-			Label: i18n.T(locale, "tray.resetPhase"),
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.TimerReset() },
-		},
-		mygo.Separator(),
-	)
+	if snap.State != timer.StateIdle {
+		items = append(items,
+			&mygo.MenuItem{
+				Label: skipPhaseMenuLabel(locale, snap),
+				Click: func(*mygo.MenuItem, *mygo.Window) { a.c.TimerSkip() },
+			},
+			&mygo.MenuItem{
+				Label: i18n.T(locale, "tray.resetPhase"),
+				Click: func(*mygo.MenuItem, *mygo.Window) { a.c.TimerReset() },
+			},
+		)
+	}
+	items = append(items, mygo.Separator())
 	if len(profiles) > 0 {
 		profilesSubmenu := make([]*mygo.MenuItem, 0, len(profiles))
 		for _, p := range profiles {
@@ -2587,21 +2637,47 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 			Submenu: profilesSubmenu,
 		})
 	}
-	items = append(items,
-		&mygo.MenuItem{
-			Label:   i18n.T(locale, "menu.flowMode"),
-			Type:    mygo.MenuItemCheckbox,
-			Checked: isStopwatchSetting,
+	timerModeSubmenu := []*mygo.MenuItem{
+		{
+			Label:   i18n.T(locale, "menu.modeCountdown"),
+			Type:    mygo.MenuItemRadio,
+			Checked: !isStopwatchSetting,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
-				nextMode := store.TimerModeStopwatch
-				if isStopwatchSetting {
-					nextMode = store.TimerModeCountdown
-				}
-				_ = a.UpdateSettings(SettingsPatch{TimerMode: &nextMode})
+				mode := store.TimerModeCountdown
+				_ = a.UpdateSettings(SettingsPatch{TimerMode: &mode})
 			},
 		},
+		{
+			Label:   i18n.T(locale, "menu.modeStopwatch"),
+			Type:    mygo.MenuItemRadio,
+			Checked: isStopwatchSetting,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				mode := store.TimerModeStopwatch
+				_ = a.UpdateSettings(SettingsPatch{TimerMode: &mode})
+			},
+		},
+	}
+	ambientPresets := []struct {
+		labelKey string
+		tracks   map[string]float64
+	}{
+		{
+			labelKey: "menu.ambientPreset.rainyStudy",
+			tracks:   map[string]float64{"rain": 0.7, "fireplace": 0, "wind": 0.25, "cafe": 0, "pink": 0},
+		},
+		{
+			labelKey: "menu.ambientPreset.cozyCabin",
+			tracks:   map[string]float64{"rain": 0.4, "fireplace": 0.72, "wind": 0, "cafe": 0, "pink": 0},
+		},
+		{
+			labelKey: "menu.ambientPreset.quietCafe",
+			tracks:   map[string]float64{"rain": 0, "fireplace": 0, "wind": 0, "cafe": 0.65, "pink": 0.22},
+		},
+	}
+	ambientSubmenu := make([]*mygo.MenuItem, 0, len(ambientPresets)+2)
+	ambientSubmenu = append(ambientSubmenu,
 		&mygo.MenuItem{
-			Label:   i18n.T(locale, "menu.ambientNoise"),
+			Label:   i18n.T(locale, "menu.ambientToggle"),
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ambientCfg.Enabled,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
@@ -2609,6 +2685,46 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 				next.Enabled = !ambientCfg.Enabled
 				_ = a.UpdateSettings(SettingsPatch{Ambient: &next})
 			},
+		},
+		mygo.Separator(),
+	)
+	for _, preset := range ambientPresets {
+		presetTracks := preset.tracks
+		matched := ambientCfg.Enabled
+		if matched {
+			for k, want := range presetTracks {
+				if math.Abs(ambientCfg.Tracks[k]-want) >= 0.03 {
+					matched = false
+					break
+				}
+			}
+		}
+		ambientSubmenu = append(ambientSubmenu, &mygo.MenuItem{
+			Label:   i18n.T(locale, preset.labelKey),
+			Type:    mygo.MenuItemRadio,
+			Checked: matched,
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				next := ambientCfg
+				next.Enabled = true
+				if next.Master <= 0.01 {
+					next.Master = 0.55
+				}
+				next.Tracks = make(map[string]float64, len(presetTracks))
+				for k, v := range presetTracks {
+					next.Tracks[k] = v
+				}
+				_ = a.UpdateSettings(SettingsPatch{Ambient: &next})
+			},
+		})
+	}
+	items = append(items,
+		&mygo.MenuItem{
+			Label:   i18n.T(locale, "menu.timerMode"),
+			Submenu: timerModeSubmenu,
+		},
+		&mygo.MenuItem{
+			Label:   i18n.T(locale, "menu.ambientNoise"),
+			Submenu: ambientSubmenu,
 		},
 		&mygo.MenuItem{
 			Label:   i18n.T(locale, "menu.focusGuard"),
@@ -2660,7 +2776,7 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.resetPetPosition() },
 		},
 		&mygo.MenuItem{
-			Label:   i18n.T(locale, "tray.clickThrough"),
+			Label:   clickThroughMenuLabel(locale, clickThroughHotkey),
 			Type:    mygo.MenuItemCheckbox,
 			Checked: ws.ClickThrough,
 			Click:   func(*mygo.MenuItem, *mygo.Window) { a.c.toggleClickThrough() },
@@ -2669,10 +2785,6 @@ func (a *AppRPC) ShowContextMenu(x, y float64) {
 		&mygo.MenuItem{
 			Label: i18n.T(locale, "tray.settingsAndStats"),
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.c.openSettings() },
-		},
-		&mygo.MenuItem{
-			Label: i18n.T(locale, "tray.openThemesDir"),
-			Click: func(*mygo.MenuItem, *mygo.Window) { _ = a.OpenThemesDir() },
 		},
 		&mygo.MenuItem{
 			Label: i18n.T(locale, "tray.hidePet"),

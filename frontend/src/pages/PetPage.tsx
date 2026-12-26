@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  ApplyFocusProfile,
   MotionDebugReport,
   MoveWindowBy,
   OpenNoteFlyout,
-  OpenSettings,
+  OpenSettingsTarget,
   OpenTaskFlyout,
   Poke,
   SetInputRegions,
@@ -1846,10 +1847,40 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
                 >
+                  {(settings.profiles?.length ?? 0) > 0 && (
+                    <div className="pet-popover-profiles" aria-label={t("pet.profilesLabel")}>
+                      {(settings.profiles ?? []).map((profile) => {
+                        const isActive = profile.id === (settings.activeProfileId ?? "");
+                        const displayName =
+                          profile.id === "builtin-coding" && profile.name === "深度编码"
+                            ? t("settings.profiles.builtin.coding")
+                            : profile.id === "builtin-reading" && profile.name === "静心阅读"
+                              ? t("settings.profiles.builtin.reading")
+                              : profile.id === "builtin-flow" && profile.name === "心流冲刺"
+                                ? t("settings.profiles.builtin.flow")
+                                : profile.name;
+                        return (
+                          <button
+                            key={profile.id}
+                            type="button"
+                            className={`pet-popover-profile${isActive ? " is-active" : ""}`}
+                            title={displayName}
+                            onClick={() => {
+                              setTagPickerOpen(false);
+                              void ApplyFocusProfile(profile.id).catch(() => {});
+                            }}
+                          >
+                            {displayName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <div className="pet-popover-mode">
                     <button
                       type="button"
                       className={`pet-popover-mode-btn${settings.timerMode !== "stopwatch" ? " is-active" : ""}`}
+                      title={t("pet.modeCountdownTitle")}
                       onClick={() => handleSwitchMode("countdown")}
                     >
                       {t("pet.modeCountdownShort")}
@@ -1857,6 +1888,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                     <button
                       type="button"
                       className={`pet-popover-mode-btn${settings.timerMode === "stopwatch" ? " is-active" : ""}`}
+                      title={t("pet.modeStopwatchTitle")}
                       onClick={() => handleSwitchMode("stopwatch")}
                     >
                       {t("pet.modeStopwatch")}
@@ -1885,7 +1917,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                       className="pet-popover-tag is-manage"
                       onClick={() => {
                         setTagPickerOpen(false);
-                        void OpenSettings().catch(() => {});
+                        void OpenSettingsTarget("tags").catch(() => {});
                       }}
                     >
                       {t("pet.manageTags")}

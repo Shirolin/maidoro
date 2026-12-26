@@ -40,6 +40,7 @@ import {
   UpdateRecordNote,
   UpdateSettings,
   isMyGoRuntime,
+  onSettingsNavigate,
 } from "../bridge";
 import { OctopusMark } from "../components/OctopusMark";
 import type {
@@ -72,7 +73,6 @@ import type {
 } from "../types";
 import { useI18n, type Messages } from "../i18n";
 import {
-  AMBIENT_PRESETS,
   AMBIENT_TRACK_META,
   DEFAULT_AMBIENT_SETTINGS,
   ambientMixer,
@@ -96,8 +96,202 @@ interface SettingsPageProps {
 }
 
 type ActiveTab = "settings" | "stats";
-type SettingsSection = "focus" | "audio" | "appearance" | "advanced";
+type SettingsSection = "general" | "focus" | "sound" | "guard" | "data";
+type SettingsCardId =
+  | "general"
+  | "rhythm"
+  | "breakGuide"
+  | "focusManage"
+  | "sound"
+  | "ambient"
+  | "media"
+  | "guard"
+  | "autoHide"
+  | "hotkeys"
+  | "noteSync"
+  | "backup"
+  | "devIntegrations"
+  | "danger";
 type HotkeyField = "hotkeyToggle" | "hotkeyVisibility" | "hotkeyClickThrough";
+
+interface SearchCardMeta {
+  section: SettingsSection;
+  labelKeys: Array<keyof Messages>;
+  aliases: string[];
+}
+
+const SETTINGS_SEARCH_META: Record<SettingsCardId, SearchCardMeta> = {
+  general: {
+    section: "general",
+    labelKeys: [
+      "settings.appearance.title",
+      "settings.appearance.languageName",
+      "settings.appearance.themeModeName",
+      "settings.backup.openAtLoginName",
+      "settings.appearance.petSizeName",
+      "settings.appearance.petOpacityName",
+      "settings.appearance.themePacksName",
+      "settings.danger.resetPosName",
+    ],
+    aliases: [
+      "语言", "中文", "english", "language", "外观", "深色", "浅色", "暗黑", "夜间", "dark", "light", "theme",
+      "开机", "自启", "启动", "startup", "login", "桌宠", "大小", "缩放", "scale", "透明度", "opacity",
+      "主题", "皮肤", "zip", "位置", "召回", "position",
+    ],
+  },
+  rhythm: {
+    section: "focus",
+    labelKeys: [
+      "settings.rhythm.title",
+      "settings.rhythm.focusLabel",
+      "settings.rhythm.shortBreakLabel",
+      "settings.rhythm.longBreakLabel",
+      "settings.rhythm.dailyGoalLabel",
+      "settings.rhythm.autoBreakName",
+      "settings.rhythm.autoFocusName",
+      "settings.rhythm.overtimeName",
+      "settings.rhythm.autoPauseName",
+    ],
+    aliases: [
+      "番茄", "时长", "分钟", "休息", "目标", "goal", "pomodoro", "自动", "超时", "续跑", "overtime",
+      "锁屏", "空闲", "离开", "暂停", "idle", "lock", "pause",
+    ],
+  },
+  breakGuide: {
+    section: "focus",
+    labelKeys: [
+      "settings.breakGuide.title",
+      "settings.breakGuide.kindBreathing",
+      "settings.breakGuide.kindEyeRest",
+    ],
+    aliases: ["休息引导", "呼吸", "4-7-8", "护眼", "远眺", "20-20-20", "eye", "breathing", "break"],
+  },
+  focusManage: {
+    section: "focus",
+    labelKeys: ["settings.profiles.title", "settings.tags.title"],
+    aliases: ["场景", "预设", "模板", "profile", "标签", "分类", "tag"],
+  },
+  sound: {
+    section: "sound",
+    labelKeys: [
+      "settings.sound.title",
+      "settings.sound.enableName",
+      "settings.sound.volumeName",
+      "settings.sound.fadeInName",
+    ],
+    aliases: ["声音", "提示音", "铃声", "闹钟", "静音", "音量", "淡入", "柔和", "sound", "chime", "alarm", "mute", "volume"],
+  },
+  ambient: {
+    section: "sound",
+    labelKeys: [
+      "settings.ambient.title",
+      "settings.ambient.followFocusName",
+      "settings.ambient.masterName",
+      "settings.ambient.tickingName",
+      "settings.ambient.customTrackName",
+    ],
+    aliases: ["白噪音", "环境音", "雨声", "壁炉", "风声", "咖啡馆", "粉红噪", "滴答", "本地音频", "mp3", "wav", "ambient", "noise", "ticking"],
+  },
+  media: {
+    section: "sound",
+    labelKeys: ["settings.media.title", "settings.media.enabledName"],
+    aliases: ["媒体", "音乐", "播放器", "spotify", "网易云", "暂停", "播放", "media", "music", "smtc"],
+  },
+  guard: {
+    section: "guard",
+    labelKeys: [
+      "settings.guard.title",
+      "settings.guard.enableName",
+      "settings.guard.procsLabel",
+      "settings.guard.keywordsLabel",
+      "settings.guard.soundAlertName",
+    ],
+    aliases: ["防分心", "摸鱼", "守护", "微信", "steam", "bilibili", "youtube", "进程", "关键词", "guard", "distract"],
+  },
+  autoHide: {
+    section: "guard",
+    labelKeys: [
+      "settings.autoHide.title",
+      "settings.autoHide.hidePetName",
+      "settings.autoHide.muteName",
+      "settings.autoHide.procsLabel",
+    ],
+    aliases: ["避让", "全屏", "会议", "录制", "腾讯会议", "zoom", "obs", "teams", "隐藏", "静音", "fullscreen", "meeting", "autohide"],
+  },
+  hotkeys: {
+    section: "data",
+    labelKeys: [
+      "settings.hotkeys.title",
+      "settings.hotkeys.toggleName",
+      "settings.hotkeys.visibilityName",
+      "settings.hotkeys.clickThroughName",
+    ],
+    aliases: ["快捷键", "热键", "穿透", "点击穿透", "hotkey", "shortcut", "click-through"],
+  },
+  noteSync: {
+    section: "data",
+    labelKeys: [
+      "settings.noteSync.title",
+      "settings.noteSync.enabledName",
+      "settings.noteSync.dirName",
+      "settings.noteSync.templateName",
+    ],
+    aliases: ["笔记", "同步", "日报", "markdown", "obsidian", "logseq", "note", "daily"],
+  },
+  backup: {
+    section: "data",
+    labelKeys: [
+      "settings.backup.title",
+      "settings.backup.exportName",
+      "settings.backup.mergeName",
+    ],
+    aliases: ["备份", "导出", "导入", "恢复", "迁移", "json", "backup", "export", "import"],
+  },
+  devIntegrations: {
+    section: "data",
+    labelKeys: [
+      "settings.webhook.title",
+      "settings.localApi.title",
+      "settings.plugin.title",
+      "settings.devTool.title",
+    ],
+    aliases: [
+      "webhook", "zapier", "home assistant", "api", "cli", "raycast", "端口", "令牌", "token", "port",
+      "插件", "plugin", "开发者", "调试", "动作", "motion", "debug",
+    ],
+  },
+  danger: {
+    section: "data",
+    labelKeys: [
+      "settings.danger.title",
+      "settings.danger.resetAllName",
+      "settings.danger.replaceBackupName",
+    ],
+    aliases: ["危险", "重置", "恢复默认", "覆盖", "清空", "reset", "danger", "overwrite"],
+  },
+};
+
+function formatMediaAppName(appId?: string): string {
+  const raw = (appId ?? "").trim();
+  if (!raw) return "";
+  const bang = raw.lastIndexOf("!");
+  const tail = bang >= 0 && bang + 1 < raw.length ? raw.slice(bang + 1) : raw;
+  const slash = Math.max(tail.lastIndexOf("\\"), tail.lastIndexOf("/"));
+  const base = slash >= 0 ? tail.slice(slash + 1) : tail;
+  return base.replace(/\.exe$/i, "");
+}
+
+function parseSettingsTargetFromHash(): string {
+  if (typeof window === "undefined") return "";
+  const hash = window.location.hash || "";
+  const qIdx = hash.indexOf("?");
+  if (qIdx < 0) return "";
+  try {
+    return (new URLSearchParams(hash.slice(qIdx + 1)).get("target") || "").trim();
+  } catch {
+    return "";
+  }
+}
 
 const DAILY_GOAL_PRESETS = [60, 100, 150, 240];
 
@@ -271,12 +465,6 @@ const AMBIENT_TRACK_I18N: Record<AmbientTrackId, { labelKey: keyof Messages; des
   wind: { labelKey: "ambient.track.wind.label", descKey: "ambient.track.wind.desc" },
   cafe: { labelKey: "ambient.track.cafe.label", descKey: "ambient.track.cafe.desc" },
   pink: { labelKey: "ambient.track.pink.label", descKey: "ambient.track.pink.desc" },
-};
-
-const AMBIENT_PRESET_I18N: Record<string, { labelKey: keyof Messages; descKey: keyof Messages }> = {
-  "rainy-study": { labelKey: "ambient.preset.rainyStudy.label", descKey: "ambient.preset.rainyStudy.desc" },
-  "cozy-cabin": { labelKey: "ambient.preset.cozyCabin.label", descKey: "ambient.preset.cozyCabin.desc" },
-  "quiet-cafe": { labelKey: "ambient.preset.quietCafe.label", descKey: "ambient.preset.quietCafe.desc" },
 };
 
 const ACHIEVEMENT_COPY: Record<string, { title: keyof Messages; desc: keyof Messages }> = {
@@ -544,7 +732,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const { settings, windowState, themes, activeTheme, stats, themeVersion } = state;
 
   const [tab, setTab] = useState<ActiveTab>("settings");
-  const [section, setSection] = useState<SettingsSection>("focus");
+  const [section, setSection] = useState<SettingsSection>("general");
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const tagsSectionRef = useRef<HTMLDivElement | null>(null);
+  const profilesSectionRef = useRef<HTMLDivElement | null>(null);
+  const [showFocusManage, setShowFocusManage] = useState(false);
+  const [showDevIntegrations, setShowDevIntegrations] = useState(false);
+  const [confirmDeleteWebhookId, setConfirmDeleteWebhookId] = useState<string | null>(null);
+  const confirmDeleteWebhookTimerRef = useRef<number | null>(null);
+  const [confirmRegenToken, setConfirmRegenToken] = useState(false);
+  const confirmRegenTokenTimerRef = useRef<number | null>(null);
+  const [pluginSettingsDirty, setPluginSettingsDirty] = useState(false);
   const [hoveredHeatDay, setHoveredHeatDay] = useState<{
     date: string;
     focusSeconds: number;
@@ -598,7 +797,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
   const [customTrackStatus, setCustomTrackStatus] = useState<CustomTrackStatus>("idle");
   const customAudioInputRef = useRef<HTMLInputElement | null>(null);
   const customPreviewUrlRef = useRef("");
-  const [showGuardAdvanced, setShowGuardAdvanced] = useState(false);
   const [showMotionDebug, setShowMotionDebug] = useState(false);
   const [confirmReplaceBackup, setConfirmReplaceBackup] = useState(false);
   const [confirmResetAll, setConfirmResetAll] = useState(false);
@@ -653,8 +851,60 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       if (confirmDeleteProfileTimerRef.current !== null) {
         window.clearTimeout(confirmDeleteProfileTimerRef.current);
       }
+      if (confirmDeleteWebhookTimerRef.current !== null) {
+        window.clearTimeout(confirmDeleteWebhookTimerRef.current);
+      }
+      if (confirmRegenTokenTimerRef.current !== null) {
+        window.clearTimeout(confirmRegenTokenTimerRef.current);
+      }
     };
   }, []);
+
+  const navigateToTarget = useCallback((target: string) => {
+    const clean = target.trim().toLowerCase();
+    if (!clean) return;
+    setTab("settings");
+    setSearchQuery("");
+    if (clean === "tags" || clean === "profiles") {
+      setSection("focus");
+      setShowFocusManage(true);
+      window.setTimeout(() => {
+        const el = clean === "tags" ? tagsSectionRef.current : profilesSectionRef.current;
+        el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, 60);
+    } else if (clean === "general" || clean === "focus" || clean === "sound" || clean === "guard" || clean === "data") {
+      setSection(clean);
+    }
+  }, []);
+
+  useEffect(() => {
+    const initial = parseSettingsTargetFromHash();
+    if (initial) {
+      navigateToTarget(initial);
+    }
+    const onHash = () => {
+      const next = parseSettingsTargetFromHash();
+      if (next) navigateToTarget(next);
+    };
+    window.addEventListener("hashchange", onHash);
+    const unsub = onSettingsNavigate(navigateToTarget);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      unsub();
+    };
+  }, [navigateToTarget]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && tab === "settings") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [tab]);
 
   const isTimerActive = state.timer.state !== "idle";
 
@@ -731,22 +981,63 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     [patchSettings],
   );
 
+  const noteDirDraftRef = useRef(noteDirDraft);
+  noteDirDraftRef.current = noteDirDraft;
+  const noteTemplateDraftRef = useRef(noteTemplateDraft);
+  noteTemplateDraftRef.current = noteTemplateDraft;
+
+  useEffect(() => {
+    const trimmed = noteDirDraft.trim();
+    if (trimmed === (noteSync.dir ?? "")) return;
+    const timer = window.setTimeout(() => {
+      patchNoteSync({ dir: trimmed });
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [noteDirDraft, noteSync.dir, patchNoteSync]);
+
+  useEffect(() => {
+    const trimmed = noteTemplateDraft.trim();
+    if (trimmed === (noteSync.filenameTemplate || "YYYY-MM-DD.md")) return;
+    const timer = window.setTimeout(() => {
+      patchNoteSync({ filenameTemplate: trimmed });
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [noteTemplateDraft, noteSync.filenameTemplate, patchNoteSync]);
+
   useEffect(() => {
     setLocalPortDraft(String(automation.localApi.port || 38421));
   }, [automation.localApi.port]);
 
   useEffect(() => {
-    if (section !== "advanced") return;
-    void GetLocalAPIStatus()
-      .then(setLocalApiStatus)
-      .catch(() => setLocalApiStatus(null));
+    if (!automation.localApi.enabled) return;
+    const port = Number(localPortDraft);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return;
+    if (port === (automation.localApi.port || 38421)) return;
+    const timer = window.setTimeout(() => {
+      patchAutomation({
+        ...automation,
+        localApi: { ...automation.localApi, port },
+      });
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [localPortDraft, automation, patchAutomation]);
+
+  useEffect(() => {
+    if (section !== "sound" && !searchQuery.trim()) return;
     void GetMediaState()
       .then(setMediaState)
       .catch(() => setMediaState(null));
+  }, [section, searchQuery, mediaSync.enabled]);
+
+  useEffect(() => {
+    if (section !== "data" && !searchQuery.trim()) return;
+    void GetLocalAPIStatus()
+      .then(setLocalApiStatus)
+      .catch(() => setLocalApiStatus(null));
     void ListPlugins()
       .then((list) => setPlugins(Array.isArray(list) ? list : []))
       .catch(() => setPlugins([]));
-  }, [section, automation.localApi.enabled, automation.localApi.port]);
+  }, [section, searchQuery, automation.localApi.enabled, automation.localApi.port]);
 
   const tags = settings.tags ?? [];
   const breakGuide: BreakGuideSettings = settings.breakGuide ?? DEFAULT_BREAK_GUIDE;
@@ -907,19 +1198,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     [ambient.customTrackVolume, patchAmbient, revokeCustomPreview, showToast, t],
   );
 
-  const handleApplyAmbientPreset = useCallback(
-    (preset: (typeof AMBIENT_PRESETS)[number]) => {
-      patchAmbient({
-        enabled: true,
-        master: ambient.master <= 0.01 ? 0.55 : ambient.master,
-        tracks: { ...preset.tracks },
-      });
-      const meta = AMBIENT_PRESET_I18N[preset.id];
-      showToast(t("toast.ambientPresetApplied", { label: meta ? t(meta.labelKey) : preset.label }));
-    },
-    [ambient.master, patchAmbient, showToast, t],
-  );
-
   const focusGuard: FocusGuardSettings = useMemo(
     () => ({
       ...DEFAULT_FOCUS_GUARD,
@@ -1029,6 +1307,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
         autoHide: {
           ...autoHide,
           ...partial,
+          detectFullscreen: true,
           whitelistProcesses: partial.whitelistProcesses ?? autoHide.whitelistProcesses,
         },
       });
@@ -1123,6 +1402,43 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     setRecordingField(null);
     patchSettings({ ...DEFAULT_HOTKEYS });
     showToast(t("toast.hotkeysReset"));
+  }, [patchSettings, showToast, t]);
+
+  const handleResetSoundDefaults = useCallback(() => {
+    revokeCustomPreview();
+    patchSettings({
+      soundEnabled: true,
+      soundVolume: 0.7,
+      soundFadeIn: false,
+      soundFadeInSec: 2.0,
+      ambient: {
+        ...DEFAULT_AMBIENT_SETTINGS,
+        tracks: { ...DEFAULT_AMBIENT_SETTINGS.tracks },
+      },
+      mediaSync: {
+        enabled: false,
+        playOnFocus: true,
+        pauseOnBreak: true,
+        pauseOnTimerStop: true,
+        resumeAfterBreak: true,
+      },
+    });
+    showToast(t("toast.soundReset"));
+  }, [patchSettings, revokeCustomPreview, showToast, t]);
+
+  const handleResetGuardDefaults = useCallback(() => {
+    patchSettings({
+      focusGuard: {
+        ...DEFAULT_FOCUS_GUARD,
+        processes: [...DEFAULT_FOCUS_GUARD.processes],
+        titleKeywords: [...DEFAULT_FOCUS_GUARD.titleKeywords],
+      },
+      autoHide: {
+        ...DEFAULT_AUTO_HIDE,
+        whitelistProcesses: [...DEFAULT_AUTO_HIDE.whitelistProcesses],
+      },
+    });
+    showToast(t("toast.guardReset"));
   }, [patchSettings, showToast, t]);
 
   const handleAddTag = useCallback(() => {
@@ -1694,6 +2010,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       petOpacity: 1.0,
       language: "system",
       activeProfileId: "",
+      noteSync: {
+        ...noteSync,
+        enabled: false,
+        filenameTemplate: "YYYY-MM-DD.md",
+      },
+      mediaSync: {
+        enabled: false,
+        playOnFocus: true,
+        pauseOnBreak: true,
+        pauseOnTimerStop: true,
+        resumeAfterBreak: true,
+      },
+      automation: {
+        webhooks: automation.webhooks.map((w) => ({ ...w, enabled: false })),
+        localApi: { enabled: false, port: 38421 },
+      },
     });
     try {
       await SetScale(1.0);
@@ -1701,7 +2033,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       // ignore scale reset error
     }
     showToast(t("toast.resetAllDone"));
-  }, [patchSettings, revokeCustomPreview, showToast, t]);
+  }, [automation.webhooks, noteSync, patchSettings, revokeCustomPreview, showToast, t]);
 
   const handleResetPetPosition = useCallback(async () => {
     try {
@@ -2023,6 +2355,117 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     (row) => ((settings[row.field] as string) || "") !== row.defaultVal,
   );
 
+  const isSoundModified =
+    !settings.soundEnabled ||
+    Math.abs(clamp(settings.soundVolume, 0, 1) - 0.7) > 0.01 ||
+    Boolean(settings.soundFadeIn) ||
+    !ambient.followFocus ||
+    Math.abs(clamp(ambient.master, 0, 1) - 0.55) > 0.01 ||
+    Boolean(ambient.tickingEnabled) ||
+    Boolean(ambient.customTrackPath) ||
+    mediaSync.enabled;
+
+  const isGuardModified =
+    focusGuard.enabled ||
+    focusGuard.soundAlert ||
+    !autoHide.hidePet ||
+    !autoHide.muteSound;
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
+  const matchedCards = useMemo(() => {
+    if (!normalizedSearch) return null;
+    const set = new Set<SettingsCardId>();
+    (Object.keys(SETTINGS_SEARCH_META) as SettingsCardId[]).forEach((id) => {
+      const meta = SETTINGS_SEARCH_META[id];
+      const hitAlias = meta.aliases.some((a) => a.toLowerCase().includes(normalizedSearch));
+      const hitLabel = meta.labelKeys.some((k) => t(k).toLowerCase().includes(normalizedSearch));
+      if (hitAlias || hitLabel) {
+        set.add(id);
+      }
+    });
+    return set;
+  }, [normalizedSearch, t]);
+
+  const showCard = (id: SettingsCardId): boolean => {
+    if (matchedCards) return matchedCards.has(id);
+    return SETTINGS_SEARCH_META[id].section === section;
+  };
+
+  const formatMediaStatus = (ms: MediaState | null): string => {
+    if (!ms || !ms.available || ms.status === "unknown") {
+      return t("settings.media.stateUnavailable");
+    }
+    const appName = formatMediaAppName(ms.appId);
+    const statusText =
+      ms.status === "playing"
+        ? t("settings.media.statePlaying")
+        : ms.status === "paused"
+          ? t("settings.media.statePaused")
+          : t("settings.media.stateStopped");
+    return appName ? `${appName} · ${statusText}` : statusText;
+  };
+
+  const formatPluginStatus = (status: string, enabled: boolean): string => {
+    if (!enabled) return t("settings.plugin.statusDisabled");
+    switch (status.toLowerCase()) {
+      case "running":
+        return t("settings.plugin.statusRunning");
+      case "stopped":
+        return t("settings.plugin.statusStopped");
+      case "error":
+      case "crashed":
+        return t("settings.plugin.statusError");
+      default:
+        return status || t("settings.plugin.statusStopped");
+    }
+  };
+
+  const handleDeleteWebhookClick = (whId: string) => {
+    if (confirmDeleteWebhookId === whId) {
+      if (confirmDeleteWebhookTimerRef.current !== null) {
+        window.clearTimeout(confirmDeleteWebhookTimerRef.current);
+        confirmDeleteWebhookTimerRef.current = null;
+      }
+      setConfirmDeleteWebhookId(null);
+      patchAutomation({
+        ...automation,
+        webhooks: automation.webhooks.filter((item) => item.id !== whId),
+      });
+      return;
+    }
+    setConfirmDeleteWebhookId(whId);
+    if (confirmDeleteWebhookTimerRef.current !== null) {
+      window.clearTimeout(confirmDeleteWebhookTimerRef.current);
+    }
+    confirmDeleteWebhookTimerRef.current = window.setTimeout(() => {
+      confirmDeleteWebhookTimerRef.current = null;
+      setConfirmDeleteWebhookId(null);
+    }, 3500);
+  };
+
+  const handleRegenTokenClick = () => {
+    if (confirmRegenToken) {
+      if (confirmRegenTokenTimerRef.current !== null) {
+        window.clearTimeout(confirmRegenTokenTimerRef.current);
+        confirmRegenTokenTimerRef.current = null;
+      }
+      setConfirmRegenToken(false);
+      void RegenerateLocalAPIToken().then(() => GetLocalAPIStatus().then(setLocalApiStatus));
+      return;
+    }
+    setConfirmRegenToken(true);
+    if (confirmRegenTokenTimerRef.current !== null) {
+      window.clearTimeout(confirmRegenTokenTimerRef.current);
+    }
+    confirmRegenTokenTimerRef.current = window.setTimeout(() => {
+      confirmRegenTokenTimerRef.current = null;
+      setConfirmRegenToken(false);
+    }, 3500);
+  };
+
+  const autoPauseEnabled = autoPause.pauseOnLock || autoPause.pauseOnIdle;
+
   const renderHotkeyRow = (row: {
     field: HotkeyField;
     name: string;
@@ -2164,8 +2607,48 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       {tab === "settings" ? (
         <div className="settings-workspace">
           <aside className="settings-sidebar" aria-label={t("settings.sidebarAria")}>
+            <div className="sidebar-search">
+              <span className="sidebar-search-icon" aria-hidden="true">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="7.2" cy="7.2" r="4.8" />
+                  <path d="M11 11l3 3" />
+                </svg>
+              </span>
+              <input
+                ref={searchInputRef}
+                type="text"
+                className="sidebar-search-input"
+                placeholder={t("settings.searchPlaceholder")}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="sidebar-search-clear"
+                  aria-label={t("settings.searchClearAria")}
+                  onClick={() => setSearchQuery("")}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+
             {(
               [
+                {
+                  id: "general",
+                  label: t("settings.navGeneral"),
+                  dot: "",
+                  icon: (
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="8" cy="8" r="5.8" />
+                      <circle cx="6.2" cy="6.2" r="0.9" fill="currentColor" stroke="none" />
+                      <circle cx="9.8" cy="6.2" r="0.9" fill="currentColor" stroke="none" />
+                      <circle cx="6" cy="9.6" r="0.9" fill="currentColor" stroke="none" />
+                    </svg>
+                  ),
+                },
                 {
                   id: "focus",
                   label: t("settings.navFocus"),
@@ -2178,13 +2661,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   ),
                 },
                 {
-                  id: "audio",
-                  label: t("settings.navAudio"),
-                  dot: ambient.enabled
-                    ? "is-cyan"
-                    : autoHide.hidePet || autoHide.muteSound || focusGuard.enabled
-                      ? "is-amber"
-                      : "",
+                  id: "sound",
+                  label: t("settings.navSound"),
+                  dot: ambient.enabled ? "is-cyan" : "",
                   icon: (
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M3 9.5V8a5 5 0 0 1 10 0v1.5" />
@@ -2194,21 +2673,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   ),
                 },
                 {
-                  id: "appearance",
-                  label: t("settings.navAppearance"),
-                  dot: "",
+                  id: "guard",
+                  label: t("settings.navGuard"),
+                  dot: focusGuard.enabled || autoHide.hidePet || autoHide.muteSound ? "is-amber" : "",
                   icon: (
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <circle cx="8" cy="8" r="5.8" />
-                      <circle cx="6.2" cy="6.2" r="0.9" fill="currentColor" stroke="none" />
-                      <circle cx="9.8" cy="6.2" r="0.9" fill="currentColor" stroke="none" />
-                      <circle cx="6" cy="9.6" r="0.9" fill="currentColor" stroke="none" />
+                      <path d="M8 2.2 13 4.4v3.4c0 3-2.1 5-5 6-2.9-1-5-3-5-6V4.4L8 2.2z" />
                     </svg>
                   ),
                 },
                 {
-                  id: "advanced",
-                  label: t("settings.navAdvanced"),
+                  id: "data",
+                  label: t("settings.navData"),
                   dot: "",
                   icon: (
                     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -2223,8 +2699,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 key={item.id}
                 type="button"
                 title={item.label}
-                className={`sidebar-nav-btn${section === item.id ? " is-active" : ""}`}
+                className={`sidebar-nav-btn${!matchedCards && section === item.id ? " is-active" : ""}`}
                 onClick={() => {
+                  setSearchQuery("");
                   setSection(item.id);
                   setConfirmReplaceBackup(false);
                   setConfirmResetAll(false);
@@ -2239,1406 +2716,1655 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
           <div className="settings-scroll">
             <main
-              className={`settings-content is-sectioned${section === "advanced" && showMotionDebug ? " is-wide" : ""}`}
+              className={`settings-content is-sectioned${(section === "data" || Boolean(matchedCards?.has("devIntegrations"))) && showMotionDebug ? " is-wide" : ""}`}
             >
-              {section === "focus" && (
-                <>
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot" />
-                  {t("settings.profiles.title")}
-                </h2>
-                <div className="inline-controls is-nowrap">
-                  <span className="card-hint">
-                    {t("settings.profiles.countHint", { count: profiles.length })}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-primary"
-                    disabled={profileBusy || profiles.length >= 16}
-                    onClick={() => {
-                      setConfirmDeleteProfileId(null);
-                      setEditingProfile(blankFocusProfile());
-                    }}
-                  >
-                    {t("settings.profiles.addBtn")}
+              {matchedCards && (
+                <div className="search-results-banner" role="status">
+                  <span>{t("settings.searchCount", { count: matchedCards.size })}</span>
+                  <button type="button" className="btn btn-xs" onClick={() => setSearchQuery("")}>
+                    {t("settings.searchClearAria")}
                   </button>
-                </div>
-              </div>
-              <p className="card-hint profile-card-hint">{t("settings.profiles.hint")}</p>
-
-              {profiles.length === 0 && !editingProfile ? (
-                <div className="settings-inline-notice">{t("settings.profiles.empty")}</div>
-              ) : (
-                <div className="profile-list">
-                  {profiles.map((profile) => {
-                    const isActive = profile.id === activeProfileId;
-                    const customized = isActive && activeProfileCustomized;
-                    const name = profileDisplayName(profile);
-                    const durationLabel =
-                      profile.timerMode === "stopwatch"
-                        ? t("settings.profiles.metaFlow")
-                        : `${profile.focusMinutes}/${profile.shortBreakMinutes}`;
-                    return (
-                      <div
-                        key={profile.id}
-                        className={`profile-row${isActive ? " is-active" : ""}`}
-                      >
-                        <div className="profile-row-main">
-                          <div className="profile-row-title">
-                            <span className="profile-row-name">{name}</span>
-                            {isActive && (
-                              <span className="profile-badge">{t("settings.profiles.badgeActive")}</span>
-                            )}
-                            {customized && (
-                              <span className="profile-badge is-amber">
-                                {t("settings.profiles.badgeCustomized")}
-                              </span>
-                            )}
-                          </div>
-                          <div className="profile-row-meta">
-                            <span className="profile-chip">{durationLabel}</span>
-                            {profile.tag ? (
-                              <span className="profile-chip">#{profile.tag}</span>
-                            ) : null}
-                            <span className="profile-chip">
-                              {profile.ambient.enabled
-                                ? t("settings.profiles.chipAmbientOn")
-                                : t("settings.profiles.chipAmbientOff")}
-                            </span>
-                            <span className="profile-chip">
-                              {profile.focusGuardEnabled
-                                ? t("settings.profiles.chipGuardOn")
-                                : t("settings.profiles.chipGuardOff")}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="profile-row-actions">
-                          <button
-                            type="button"
-                            className="btn btn-xs btn-soft-primary"
-                            disabled={profileBusy}
-                            onClick={() => void handleApplyProfile(profile, customized)}
-                          >
-                            {customized
-                              ? t("settings.profiles.reapply")
-                              : t("settings.profiles.apply")}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-xs btn-ghost"
-                            disabled={profileBusy}
-                            onClick={() => {
-                              setConfirmDeleteProfileId(null);
-                              setEditingProfile({
-                                ...profile,
-                                ambient: {
-                                  ...profile.ambient,
-                                  tracks: cloneProfileTracks(profile.ambient.tracks),
-                                },
-                              });
-                            }}
-                          >
-                            {t("settings.profiles.edit")}
-                          </button>
-                          <button
-                            type="button"
-                            className={`btn btn-xs ${confirmDeleteProfileId === profile.id ? "is-danger" : "btn-ghost is-danger-hover"}`}
-                            disabled={profileBusy}
-                            onClick={() => void handleDeleteProfile(profile)}
-                          >
-                            {confirmDeleteProfileId === profile.id
-                              ? t("settings.profiles.deleteConfirm")
-                              : t("settings.profiles.delete")}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
                 </div>
               )}
 
-              {editingProfile && (
-                <div className="profile-editor">
-                  <div className="setting-row">
-                    <div className="setting-info">
-                      <span className="setting-name">{t("settings.profiles.nameLabel")}</span>
-                    </div>
-                    <input
-                      type="text"
-                      className="tag-add-input profile-name-input"
-                      maxLength={32}
-                      placeholder={t("settings.profiles.namePlaceholder")}
-                      value={editingProfile.name}
-                      onChange={(e) =>
-                        setEditingProfile({ ...editingProfile, name: e.target.value })
-                      }
-                    />
+              {matchedCards && matchedCards.size === 0 && (
+                <section className="settings-card search-empty-card">
+                  <span>{t("settings.searchEmpty", { q: searchQuery.trim() })}</span>
+                  <button type="button" className="btn" onClick={() => setSearchQuery("")}>
+                    {t("settings.searchClearAria")}
+                  </button>
+                </section>
+              )}
+
+              {/* 1. General & Appearance */}
+              {showCard("general") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot" />
+                      {t("settings.navGeneral")}
+                    </h2>
                   </div>
-                  <div className="mode-bar">
-                    <div className="mode-segment" role="group" aria-label={t("settings.profiles.timerMode")}>
-                      <button
-                        type="button"
-                        className={`mode-seg-btn${editingProfile.timerMode !== "stopwatch" ? " is-active" : ""}`}
-                        onClick={() =>
-                          setEditingProfile({ ...editingProfile, timerMode: "countdown" })
+                  <div className="setting-list">
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.appearance.languageName")}</span>
+                        <span className="setting-desc">{t("settings.appearance.languageDesc")}</span>
+                      </div>
+                      <select
+                        className="select-control"
+                        aria-label={t("settings.appearance.languageAria")}
+                        value={settings.language || "system"}
+                        onChange={(e) =>
+                          patchSettings({ language: e.target.value as LanguageMode })
                         }
                       >
-                        {t("settings.rhythm.modeCountdown")}
-                      </button>
-                      <button
-                        type="button"
-                        className={`mode-seg-btn${editingProfile.timerMode === "stopwatch" ? " is-active" : ""}`}
-                        onClick={() =>
-                          setEditingProfile({ ...editingProfile, timerMode: "stopwatch" })
-                        }
-                      >
-                        {t("settings.rhythm.modeStopwatch")}
-                      </button>
+                        {LANGUAGE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {t(opt.labelKey)}
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                    {!editingProfile.id && (
-                      <button
-                        type="button"
-                        className="btn btn-xs"
-                        onClick={() =>
-                          setEditingProfile(
-                            profileFromSettings(settings, editingProfile.id, editingProfile.name),
-                          )
-                        }
-                      >
-                        {t("settings.profiles.fillCurrent")}
-                      </button>
-                    )}
+
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.appearance.themeModeName")}</span>
+                        <span className="setting-desc">{t("settings.appearance.themeModeDesc")}</span>
+                      </div>
+                      <div className="mode-segment" role="group" aria-label={t("settings.appearance.themeModeAria")}>
+                        {(
+                          [
+                            { value: "system", label: t("settings.appearance.system") },
+                            { value: "light", label: t("settings.appearance.light") },
+                            { value: "dark", label: t("settings.appearance.dark") },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            className={`mode-seg-btn${appearance === opt.value ? " is-active" : ""}`}
+                            onClick={() => patchSettings({ appearance: opt.value })}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.backup.openAtLoginName")}</span>
+                        <span className="setting-desc">{t("settings.backup.openAtLoginDesc")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.backup.openAtLoginName")}
+                        checked={settings.openAtLogin}
+                        onChange={(v) => patchSettings({ openAtLogin: v })}
+                      />
+                    </div>
+
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.appearance.petSizeName")}</span>
+                        <span className="setting-desc">
+                          {windowState?.miniMode
+                            ? t("settings.appearance.petSizeDescMini", { pct: defaultPetScalePct })
+                            : t("settings.appearance.petSizeDescNormal", { pct: defaultPetScalePct })}
+                        </span>
+                      </div>
+                      <div className="inline-controls is-nowrap">
+                        <input
+                          type="range"
+                          aria-label={t("settings.appearance.petSizeSliderAria")}
+                          className="volume-slider"
+                          min={60}
+                          max={180}
+                          step={5}
+                          value={petScalePct}
+                          style={{
+                            "--slider-pct": `${Math.round(((petScalePct - 60) / 120) * 100)}%`,
+                          } as React.CSSProperties}
+                          onChange={(e) => void handleSetPetScale(Number(e.target.value) / 100, false)}
+                        />
+                        <span className="volume-value tabular-nums">{petScalePct}%</span>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={Math.abs(petScale - defaultPetScale) < 0.015}
+                          onClick={() => void handleSetPetScale(defaultPetScale, true)}
+                        >
+                          {t("common.reset")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          title={t("settings.danger.resetPosDesc")}
+                          onClick={() => void handleResetPetPosition()}
+                        >
+                          {t("settings.danger.resetPosBtn")}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.appearance.petOpacityName")}</span>
+                        <span className="setting-desc">{t("settings.appearance.petOpacityDesc")}</span>
+                      </div>
+                      <div className="inline-controls is-nowrap">
+                        <input
+                          type="range"
+                          aria-label={t("settings.appearance.petOpacitySliderAria")}
+                          className="volume-slider"
+                          min={60}
+                          max={100}
+                          step={5}
+                          value={petOpacityPct}
+                          style={{
+                            "--slider-pct": `${Math.round(((petOpacityPct - 60) / 40) * 100)}%`,
+                          } as React.CSSProperties}
+                          onChange={(e) =>
+                            patchSettings({ petOpacity: Number(e.target.value) / 100 })
+                          }
+                        />
+                        <span className="volume-value tabular-nums">{petOpacityPct}%</span>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={petOpacityPct >= 100}
+                          onClick={() => patchSettings({ petOpacity: 1.0 })}
+                        >
+                          {t("common.reset")}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="setting-row theme-picker-row">
+                      <div className="theme-picker-head">
+                        <div className="setting-info">
+                          <span className="setting-name">{t("settings.appearance.themePacksName")}</span>
+                          <span className="setting-desc">{t("settings.appearance.themePacksDesc")}</span>
+                        </div>
+                        <div className="inline-controls">
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={importingTheme}
+                            onClick={() => void handleImportThemeZip()}
+                          >
+                            {importingTheme ? t("settings.appearance.importing") : t("settings.appearance.importZip")}
+                          </button>
+                          <button type="button" className="btn" onClick={handleOpenThemesDir}>
+                            {t("settings.appearance.themesDir")}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="theme-card-grid" role="radiogroup" aria-label={t("settings.appearance.themePickerAria")}>
+                        {themes.map((th) => {
+                          const isActive = settings.activeTheme === th.id;
+                          const previewUrl = th.preview
+                            ? buildAssetUrl(th.id, th.preview, themeVersion)
+                            : "";
+                          const isVid = th.preview ? isVideoMedia(th.preview) : false;
+                          const accent = th.primaryColor || "var(--brand-pink)";
+                          const isCustom = Boolean(
+                            th.source && th.source !== "builtin" && th.source !== "embedded",
+                          );
+                          return (
+                            <button
+                              key={th.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={isActive}
+                              className={`theme-card${isActive ? " is-active" : ""}`}
+                              onClick={() => {
+                                if (!isActive) {
+                                  patchSettings({ activeTheme: th.id });
+                                }
+                              }}
+                            >
+                              <div
+                                className="theme-card-thumb"
+                                style={{ "--theme-accent": accent } as React.CSSProperties}
+                              >
+                                {previewUrl ? (
+                                  isVid ? (
+                                    <video
+                                      className="theme-card-img"
+                                      src={previewUrl}
+                                      autoPlay={!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches}
+                                      loop
+                                      muted
+                                      playsInline
+                                      preload="auto"
+                                    />
+                                  ) : (
+                                    <img
+                                      className="theme-card-img"
+                                      src={previewUrl}
+                                      alt={th.name}
+                                      loading="lazy"
+                                      draggable={false}
+                                    />
+                                  )
+                                ) : (
+                                  <span
+                                    className="theme-card-swatch"
+                                    style={{ background: accent }}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </div>
+
+                              <div className="theme-card-body">
+                                <div className="theme-card-top">
+                                  <span className="theme-card-name" title={th.name}>{th.name}</span>
+                                </div>
+                                <span className="theme-card-desc">
+                                  {th.description || t("settings.appearance.themeFallbackDesc")}
+                                </span>
+                                <div className="theme-card-footer">
+                                  <span className="theme-card-author">by {th.author || "Maidoro"}</span>
+                                  {isActive ? (
+                                    <span className="theme-card-badge is-active">{t("settings.appearance.badgeActive")}</span>
+                                  ) : (
+                                    <span className="theme-card-badge">
+                                      {isCustom ? t("settings.appearance.badgeCustom") : t("settings.appearance.badgeBuiltin")}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* 2. Focus & Breaks */}
+              {showCard("rhythm") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot" />
+                      {t("settings.rhythm.title")}
+                    </h2>
+                    <div className="inline-controls is-nowrap">
+                      <span className="card-hint">
+                        {isTimerActive ? t("settings.rhythm.hintActive") : t("settings.rhythm.hintAutoSave")}
+                      </span>
+                      {isRhythmModified && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={handleResetRhythmDefaults}
+                        >
+                          {t("common.resetDefault")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isTimerActive && (
+                    <div className="settings-inline-notice is-amber" role="status">
+                      {t("settings.rhythm.activeNotice")}
+                    </div>
+                  )}
+
+                  <div className="preset-row">
+                    {RHYTHM_PRESETS.map((preset) => {
+                      const isMatched =
+                        !isStopwatchMode &&
+                        settings.focusMinutes === preset.focusMinutes &&
+                        settings.shortBreakMinutes === preset.shortBreakMinutes &&
+                        settings.longBreakMinutes === preset.longBreakMinutes;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className={`preset-btn${isMatched ? " is-active" : ""}`}
+                          onClick={() => handleApplyPreset(preset)}
+                        >
+                          <span className="preset-label">{t(preset.labelKey)}</span>
+                          <span className="preset-sub">{t(preset.subKey)}</span>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="duration-grid">
                     <NumberStepper
                       label={t("settings.rhythm.focusLabel")}
                       unit={
-                        editingProfile.timerMode === "stopwatch"
+                        isStopwatchMode
                           ? t("settings.rhythm.focusUnitStopwatch")
                           : t("settings.rhythm.focusUnitCountdown")
                       }
-                      value={editingProfile.focusMinutes}
+                      value={settings.focusMinutes}
                       min={1}
                       max={180}
-                      onChange={(v) => setEditingProfile({ ...editingProfile, focusMinutes: v })}
+                      onChange={(v) => patchSettings({ focusMinutes: v })}
                     />
                     <NumberStepper
                       label={t("settings.rhythm.shortBreakLabel")}
                       unit={t("settings.rhythm.shortBreakUnit")}
-                      value={editingProfile.shortBreakMinutes}
+                      value={settings.shortBreakMinutes}
                       min={1}
                       max={60}
-                      onChange={(v) =>
-                        setEditingProfile({ ...editingProfile, shortBreakMinutes: v })
-                      }
+                      onChange={(v) => patchSettings({ shortBreakMinutes: v })}
                     />
                     <NumberStepper
                       label={t("settings.rhythm.longBreakLabel")}
                       unit={t("settings.rhythm.longBreakUnit")}
-                      value={editingProfile.longBreakMinutes}
+                      value={settings.longBreakMinutes}
                       min={1}
                       max={90}
-                      onChange={(v) =>
-                        setEditingProfile({ ...editingProfile, longBreakMinutes: v })
-                      }
+                      onChange={(v) => patchSettings({ longBreakMinutes: v })}
                     />
                     <NumberStepper
                       label={t("settings.rhythm.roundsLabel")}
                       unit={t("settings.rhythm.roundsUnit")}
-                      value={editingProfile.roundsBeforeLongBreak}
+                      value={settings.roundsBeforeLongBreak}
                       min={1}
                       max={12}
-                      onChange={(v) =>
-                        setEditingProfile({ ...editingProfile, roundsBeforeLongBreak: v })
-                      }
+                      onChange={(v) => patchSettings({ roundsBeforeLongBreak: v })}
                     />
+                    <div className="duration-item duration-item-wide">
+                      <div>
+                        <div className="duration-label">{t("settings.rhythm.dailyGoalLabel")}</div>
+                        <div className="duration-unit">{t("settings.rhythm.dailyGoalUnit")}</div>
+                      </div>
+                      <div className="goal-wide-controls">
+                        <div className="goal-quick-pills">
+                          {DAILY_GOAL_PRESETS.map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              className={`goal-quick-pill${dailyGoalMinutes === m ? " is-active" : ""}`}
+                              onClick={() => patchSettings({ dailyGoalMinutes: m })}
+                            >
+                              {m}m
+                            </button>
+                          ))}
+                        </div>
+                        <div className="stepper">
+                          <button
+                            type="button"
+                            className="stepper-btn"
+                            aria-label={t("settings.rhythm.dailyGoalDec")}
+                            onClick={() =>
+                              patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes - 5, 15, 720) })
+                            }
+                          >
+                            -
+                          </button>
+                          <input
+                            type="number"
+                            className="stepper-input tabular-nums"
+                            min={15}
+                            max={720}
+                            value={dailyGoalMinutes}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              if (!Number.isNaN(v)) {
+                                patchSettings({ dailyGoalMinutes: clamp(Math.round(v), 15, 720) });
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="stepper-btn"
+                            aria-label={t("settings.rhythm.dailyGoalInc")}
+                            onClick={() =>
+                              patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes + 5, 15, 720) })
+                            }
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="setting-row">
-                    <div className="setting-info">
-                      <span className="setting-name">{t("settings.profiles.tagLabel")}</span>
+                  <div className="setting-list rhythm-flow-list">
+                    <div className={`setting-row${isStopwatchMode ? " is-disabled" : ""}`}>
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.rhythm.autoBreakName")}</span>
+                        <span className="setting-desc">
+                          {isStopwatchMode
+                            ? t("settings.rhythm.countdownOnlyHint")
+                            : t("settings.rhythm.autoBreakDesc")}
+                        </span>
+                      </div>
+                      <Switch
+                        label={t("settings.rhythm.autoBreakName")}
+                        checked={settings.autoStartBreak}
+                        disabled={isStopwatchMode}
+                        onChange={(v) => patchSettings({ autoStartBreak: v })}
+                      />
                     </div>
-                    <div className="profile-tag-pills">
-                      <button
-                        type="button"
-                        className={`goal-quick-pill${!editingProfile.tag ? " is-active" : ""}`}
-                        onClick={() => setEditingProfile({ ...editingProfile, tag: "" })}
-                      >
-                        {t("settings.profiles.tagNone")}
-                      </button>
-                      {tags.map((tag) => (
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.rhythm.autoFocusName")}</span>
+                        <span className="setting-desc">{t("settings.rhythm.autoFocusDesc")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.rhythm.autoFocusName")}
+                        checked={settings.autoStartFocus}
+                        onChange={(v) => patchSettings({ autoStartFocus: v })}
+                      />
+                    </div>
+                    <div className={`setting-row${isStopwatchMode ? " is-disabled" : ""}`}>
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.rhythm.overtimeName")}</span>
+                        <span className="setting-desc">
+                          {isStopwatchMode
+                            ? t("settings.rhythm.countdownOnlyHint")
+                            : t("settings.rhythm.overtimeDesc")}
+                        </span>
+                      </div>
+                      <Switch
+                        label={t("settings.rhythm.overtimeName")}
+                        checked={Boolean(settings.overtimeEnabled)}
+                        disabled={isStopwatchMode}
+                        onChange={(v) => patchSettings({ overtimeEnabled: v })}
+                      />
+                    </div>
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.rhythm.autoPauseName")}</span>
+                        <span className="setting-desc">{t("settings.rhythm.autoPauseDesc")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.rhythm.autoPauseName")}
+                        checked={autoPauseEnabled}
+                        onChange={(v) => patchAutoPause({ pauseOnLock: v, pauseOnIdle: v })}
+                      />
+                    </div>
+                  </div>
+                  {autoPauseEnabled && (
+                    <div className="duration-grid rhythm-idle-grid">
+                      <NumberStepper
+                        label={t("settings.rhythm.idlePauseLabel")}
+                        unit={t("settings.rhythm.idlePauseUnit")}
+                        value={autoPause.idlePauseMinutes}
+                        min={1}
+                        max={30}
+                        onChange={(v) => patchAutoPause({ idlePauseMinutes: v })}
+                      />
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {showCard("breakGuide") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot is-cyan" />
+                      {t("settings.breakGuide.title")}
+                    </h2>
+                    <div className="inline-controls is-nowrap">
+                      <span className="card-hint">
+                        {breakGuide.mode === "off"
+                          ? t("settings.breakGuide.statusOff")
+                          : breakGuide.mode === "mask"
+                            ? t("settings.breakGuide.statusMask")
+                            : t("settings.breakGuide.statusCard")}
+                      </span>
+                      {breakGuide.mode !== "off" && (
                         <button
-                          key={tag}
                           type="button"
-                          className={`goal-quick-pill${editingProfile.tag === tag ? " is-active" : ""}`}
-                          onClick={() => setEditingProfile({ ...editingProfile, tag })}
+                          className="btn btn-xs"
+                          onClick={() => {
+                            void PreviewBreakGuide().catch(() => {});
+                          }}
                         >
-                          #{tag}
+                          {t("settings.breakGuide.previewBtn")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mode-bar">
+                    <div className="mode-segment" role="group" aria-label={t("settings.breakGuide.modeAria")}>
+                      {(["off", "card", "mask"] as BreakGuideMode[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`mode-seg-btn${breakGuide.mode === mode ? " is-active" : ""}`}
+                          onClick={() => patchBreakGuide({ mode })}
+                        >
+                          {mode === "off"
+                            ? t("settings.breakGuide.modeOff")
+                            : mode === "mask"
+                              ? t("settings.breakGuide.modeMask")
+                              : t("settings.breakGuide.modeCard")}
                         </button>
                       ))}
+                    </div>
+                    <span className="mode-hint">
+                      {breakGuide.mode === "off"
+                        ? t("settings.breakGuide.modeHintOff")
+                        : breakGuide.mode === "mask"
+                          ? t("settings.breakGuide.modeHintMask")
+                          : t("settings.breakGuide.modeHintCard")}
+                    </span>
+                  </div>
+
+                  {breakGuide.mode !== "off" && (
+                    <div
+                      className="preset-row is-two"
+                      role="group"
+                      aria-label={t("settings.breakGuide.kindAria")}
+                    >
+                      {(["breathing", "eyeRest"] as BreakGuideKind[]).map((kind) => (
+                        <button
+                          key={kind}
+                          type="button"
+                          className={`preset-btn${breakGuide.kind === kind ? " is-active" : ""}`}
+                          onClick={() => patchBreakGuide({ kind })}
+                        >
+                          <span className="preset-label">
+                            {kind === "eyeRest"
+                              ? t("settings.breakGuide.kindEyeRest")
+                              : t("settings.breakGuide.kindBreathing")}
+                          </span>
+                          <span className="preset-sub">
+                            {kind === "eyeRest"
+                              ? t("settings.breakGuide.kindEyeRestSub")
+                              : t("settings.breakGuide.kindBreathingSub")}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {showCard("focusManage") && (
+                <section className="settings-card">
+                  <div className="collapsible-bar">
+                    <button
+                      type="button"
+                      className="collapsible-toggle"
+                      aria-expanded={showFocusManage || Boolean(matchedCards?.has("focusManage"))}
+                      onClick={() => setShowFocusManage((v) => !v)}
+                    >
+                      <span>
+                        {t("settings.focusManage.toggle", {
+                          profiles: profiles.length,
+                          tags: tags.length,
+                        })}
+                      </span>
+                      <span className="collapsible-chevron">
+                        {showFocusManage || Boolean(matchedCards?.has("focusManage"))
+                          ? t("common.collapse")
+                          : t("common.expand")}
+                      </span>
+                    </button>
+                  </div>
+
+                  {(showFocusManage || Boolean(matchedCards?.has("focusManage"))) && (
+                    <div className="dev-integrations-stack">
+                      <div ref={profilesSectionRef}>
+                        <div className="card-header">
+                          <h3 className="card-title">
+                            <span className="card-dot" />
+                            {t("settings.profiles.title")}
+                          </h3>
+                          <div className="inline-controls is-nowrap">
+                            <span className="card-hint">
+                              {t("settings.profiles.countHint", { count: profiles.length })}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-primary"
+                              disabled={profileBusy || profiles.length >= 16}
+                              onClick={() => {
+                                setConfirmDeleteProfileId(null);
+                                setEditingProfile(blankFocusProfile());
+                              }}
+                            >
+                              {t("settings.profiles.addBtn")}
+                            </button>
+                          </div>
+                        </div>
+                        <p className="card-hint profile-card-hint">{t("settings.profiles.hint")}</p>
+
+                        {profiles.length === 0 && !editingProfile ? (
+                          <div className="settings-inline-notice">{t("settings.profiles.empty")}</div>
+                        ) : (
+                          <div className="profile-list">
+                            {profiles.map((profile) => {
+                              const isActive = profile.id === activeProfileId;
+                              const customized = isActive && activeProfileCustomized;
+                              const name = profileDisplayName(profile);
+                              const durationLabel =
+                                profile.timerMode === "stopwatch"
+                                  ? t("settings.profiles.metaFlow")
+                                  : `${profile.focusMinutes}/${profile.shortBreakMinutes}`;
+                              return (
+                                <div
+                                  key={profile.id}
+                                  className={`profile-row${isActive ? " is-active" : ""}`}
+                                >
+                                  <div className="profile-row-main">
+                                    <div className="profile-row-title">
+                                      <span className="profile-row-name">{name}</span>
+                                      {isActive && (
+                                        <span className="profile-badge">{t("settings.profiles.badgeActive")}</span>
+                                      )}
+                                      {customized && (
+                                        <span
+                                          className="profile-badge is-amber"
+                                          title={t("settings.profiles.customizedHint")}
+                                        >
+                                          {t("settings.profiles.badgeCustomized")}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="profile-row-meta">
+                                      <span className="profile-chip">{durationLabel}</span>
+                                      {profile.tag ? (
+                                        <span className="profile-chip">#{profile.tag}</span>
+                                      ) : null}
+                                      <span className="profile-chip">
+                                        {profile.ambient.enabled
+                                          ? t("settings.profiles.chipAmbientOn")
+                                          : t("settings.profiles.chipAmbientOff")}
+                                      </span>
+                                      <span className="profile-chip">
+                                        {profile.focusGuardEnabled
+                                          ? t("settings.profiles.chipGuardOn")
+                                          : t("settings.profiles.chipGuardOff")}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="profile-row-actions">
+                                    {customized && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs btn-soft-primary"
+                                        disabled={profileBusy}
+                                        title={t("settings.profiles.customizedHint")}
+                                        onClick={() => void handleApplyProfile(profile, true)}
+                                      >
+                                        {t("settings.profiles.reapply")}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="btn btn-xs btn-ghost"
+                                      disabled={profileBusy}
+                                      onClick={() => {
+                                        setConfirmDeleteProfileId(null);
+                                        setEditingProfile({
+                                          ...profile,
+                                          ambient: {
+                                            ...profile.ambient,
+                                            tracks: cloneProfileTracks(profile.ambient.tracks),
+                                          },
+                                        });
+                                      }}
+                                    >
+                                      {t("settings.profiles.edit")}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`btn btn-xs ${confirmDeleteProfileId === profile.id ? "is-danger" : "btn-ghost is-danger-hover"}`}
+                                      disabled={profileBusy}
+                                      onClick={() => void handleDeleteProfile(profile)}
+                                    >
+                                      {confirmDeleteProfileId === profile.id
+                                        ? t("settings.profiles.deleteConfirm")
+                                        : t("settings.profiles.delete")}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {editingProfile && (
+                          <div className="profile-editor">
+                            <div className="setting-row">
+                              <div className="setting-info">
+                                <span className="setting-name">{t("settings.profiles.nameLabel")}</span>
+                              </div>
+                              <input
+                                type="text"
+                                className="tag-add-input profile-name-input"
+                                maxLength={32}
+                                placeholder={t("settings.profiles.namePlaceholder")}
+                                value={editingProfile.name}
+                                onChange={(e) =>
+                                  setEditingProfile({ ...editingProfile, name: e.target.value })
+                                }
+                              />
+                            </div>
+                            <div className="mode-bar">
+                              <div className="mode-segment" role="group" aria-label={t("settings.profiles.timerMode")}>
+                                <button
+                                  type="button"
+                                  className={`mode-seg-btn${editingProfile.timerMode !== "stopwatch" ? " is-active" : ""}`}
+                                  onClick={() =>
+                                    setEditingProfile({ ...editingProfile, timerMode: "countdown" })
+                                  }
+                                >
+                                  {t("settings.rhythm.modeCountdown")}
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`mode-seg-btn${editingProfile.timerMode === "stopwatch" ? " is-active" : ""}`}
+                                  onClick={() =>
+                                    setEditingProfile({ ...editingProfile, timerMode: "stopwatch" })
+                                  }
+                                >
+                                  {t("settings.rhythm.modeStopwatch")}
+                                </button>
+                              </div>
+                              {!editingProfile.id && (
+                                <button
+                                  type="button"
+                                  className="btn btn-xs"
+                                  onClick={() =>
+                                    setEditingProfile(
+                                      profileFromSettings(settings, editingProfile.id, editingProfile.name),
+                                    )
+                                  }
+                                >
+                                  {t("settings.profiles.fillCurrent")}
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="duration-grid">
+                              <NumberStepper
+                                label={t("settings.rhythm.focusLabel")}
+                                unit={
+                                  editingProfile.timerMode === "stopwatch"
+                                    ? t("settings.rhythm.focusUnitStopwatch")
+                                    : t("settings.rhythm.focusUnitCountdown")
+                                }
+                                value={editingProfile.focusMinutes}
+                                min={1}
+                                max={180}
+                                onChange={(v) => setEditingProfile({ ...editingProfile, focusMinutes: v })}
+                              />
+                              <NumberStepper
+                                label={t("settings.rhythm.shortBreakLabel")}
+                                unit={t("settings.rhythm.shortBreakUnit")}
+                                value={editingProfile.shortBreakMinutes}
+                                min={1}
+                                max={60}
+                                onChange={(v) =>
+                                  setEditingProfile({ ...editingProfile, shortBreakMinutes: v })
+                                }
+                              />
+                              <NumberStepper
+                                label={t("settings.rhythm.longBreakLabel")}
+                                unit={t("settings.rhythm.longBreakUnit")}
+                                value={editingProfile.longBreakMinutes}
+                                min={1}
+                                max={90}
+                                onChange={(v) =>
+                                  setEditingProfile({ ...editingProfile, longBreakMinutes: v })
+                                }
+                              />
+                              <NumberStepper
+                                label={t("settings.rhythm.roundsLabel")}
+                                unit={t("settings.rhythm.roundsUnit")}
+                                value={editingProfile.roundsBeforeLongBreak}
+                                min={1}
+                                max={12}
+                                onChange={(v) =>
+                                  setEditingProfile({ ...editingProfile, roundsBeforeLongBreak: v })
+                                }
+                              />
+                            </div>
+
+                            <div className="setting-row">
+                              <div className="setting-info">
+                                <span className="setting-name">{t("settings.profiles.tagLabel")}</span>
+                              </div>
+                              <div className="profile-tag-pills">
+                                <button
+                                  type="button"
+                                  className={`goal-quick-pill${!editingProfile.tag ? " is-active" : ""}`}
+                                  onClick={() => setEditingProfile({ ...editingProfile, tag: "" })}
+                                >
+                                  {t("settings.profiles.tagNone")}
+                                </button>
+                                {tags.map((tag) => (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    className={`goal-quick-pill${editingProfile.tag === tag ? " is-active" : ""}`}
+                                    onClick={() => setEditingProfile({ ...editingProfile, tag })}
+                                  >
+                                    #{tag}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="setting-list">
+                              <div className="setting-row">
+                                <div className="setting-info">
+                                  <span className="setting-name">{t("settings.profiles.ambientLabel")}</span>
+                                </div>
+                                <Switch
+                                  label={t("settings.profiles.ambientLabel")}
+                                  checked={editingProfile.ambient.enabled}
+                                  onChange={(v) =>
+                                    setEditingProfile({
+                                      ...editingProfile,
+                                      ambient: { ...editingProfile.ambient, enabled: v },
+                                    })
+                                  }
+                                />
+                              </div>
+                              {editingProfile.ambient.enabled && (
+                                <div className="profile-track-grid">
+                                  {PROFILE_TRACK_IDS.map((id) => {
+                                    const meta = AMBIENT_TRACK_I18N[id];
+                                    const label = t(meta.labelKey);
+                                    const vol = clamp(editingProfile.ambient.tracks[id] ?? 0, 0, 1);
+                                    return (
+                                      <div key={id} className="profile-track-row">
+                                        <span className="profile-track-label">{label}</span>
+                                        <input
+                                          type="range"
+                                          className="volume-slider"
+                                          aria-label={t("settings.ambient.trackVolumeAria", { label })}
+                                          min={0}
+                                          max={100}
+                                          step={5}
+                                          value={Math.round(vol * 100)}
+                                          style={{ "--slider-pct": `${Math.round(vol * 100)}%` } as React.CSSProperties}
+                                          onChange={(e) =>
+                                            setEditingProfile({
+                                              ...editingProfile,
+                                              ambient: {
+                                                ...editingProfile.ambient,
+                                                tracks: {
+                                                  ...editingProfile.ambient.tracks,
+                                                  [id]: Number(e.target.value) / 100,
+                                                },
+                                              },
+                                            })
+                                          }
+                                        />
+                                        <span className="volume-value tabular-nums">{Math.round(vol * 100)}%</span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              <div className="setting-row">
+                                <div className="setting-info">
+                                  <span className="setting-name">{t("settings.profiles.tickingLabel")}</span>
+                                </div>
+                                <Switch
+                                  label={t("settings.profiles.tickingLabel")}
+                                  checked={Boolean(editingProfile.ambient.tickingEnabled)}
+                                  onChange={(v) =>
+                                    setEditingProfile({
+                                      ...editingProfile,
+                                      ambient: { ...editingProfile.ambient, tickingEnabled: v },
+                                    })
+                                  }
+                                />
+                              </div>
+                              <div className="setting-row">
+                                <div className="setting-info">
+                                  <span className="setting-name">{t("settings.profiles.guardLabel")}</span>
+                                </div>
+                                <Switch
+                                  label={t("settings.profiles.guardLabel")}
+                                  checked={editingProfile.focusGuardEnabled}
+                                  onChange={(v) =>
+                                    setEditingProfile({ ...editingProfile, focusGuardEnabled: v })
+                                  }
+                                />
+                              </div>
+                            </div>
+
+                            <div className="profile-editor-actions">
+                              <button
+                                type="button"
+                                className="btn"
+                                onClick={() => setEditingProfile(null)}
+                              >
+                                {t("settings.profiles.cancelBtn")}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                disabled={profileBusy || !editingProfile.name.trim()}
+                                onClick={() => void handleSaveProfile()}
+                              >
+                                {t("settings.profiles.saveBtn")}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div ref={tagsSectionRef} className="setting-list is-divided">
+                        <div className="card-header">
+                          <h3 className="card-title">
+                            <span className="card-dot is-cyan" />
+                            {t("settings.tags.title")}
+                          </h3>
+                          <span className="card-hint">
+                            {t("settings.tags.countHint", { count: tags.length })}
+                          </span>
+                        </div>
+
+                        <div className="tag-chip-list">
+                          {tags.length === 0 ? (
+                            <span className="card-hint">{t("settings.tags.empty")}</span>
+                          ) : (
+                            tags.map((tag) => (
+                              <div key={tag} className="tag-chip-group">
+                                <span className="tag-chip-static">#{tag}</span>
+                                <button
+                                  type="button"
+                                  className="tag-chip-remove"
+                                  aria-label={t("settings.tags.removeAria", { tag })}
+                                  title={t("settings.tags.removeTitle")}
+                                  onClick={() => handleRemoveTag(tag)}
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))
+                          )}
+                        </div>
+
+                        <form
+                          className="tag-add-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleAddTag();
+                          }}
+                        >
+                          <input
+                            type="text"
+                            className="tag-add-input"
+                            maxLength={20}
+                            placeholder={t("settings.tags.placeholder")}
+                            value={newTagInput}
+                            onChange={(e) => setNewTagInput(e.target.value)}
+                          />
+                          <button
+                            type="submit"
+                            className="btn btn-primary"
+                            disabled={!newTagInput.trim()}
+                          >
+                            {t("settings.tags.addBtn")}
+                          </button>
+                        </form>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* 3. Sound & Media */}
+              {showCard("sound") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot" />
+                      {t("settings.sound.title")}
+                    </h2>
+                    <div className="inline-controls is-nowrap">
+                      <span className="card-hint">
+                        {settings.soundEnabled ? t("settings.sound.statusOn") : t("settings.sound.statusMuted")}
+                      </span>
+                      {isSoundModified && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={handleResetSoundDefaults}
+                        >
+                          {t("common.resetDefault")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="setting-list">
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.sound.enableName")}</span>
+                        <span className="setting-desc">{t("settings.sound.enableDesc")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.sound.enableName")}
+                        checked={settings.soundEnabled}
+                        onChange={(v) => patchSettings({ soundEnabled: v })}
+                      />
+                    </div>
+
+                    <div className={`setting-row${!settings.soundEnabled ? " is-disabled" : ""}`}>
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.sound.volumeName")}</span>
+                        <span className="setting-desc">
+                          {settings.soundEnabled
+                            ? t("settings.sound.volumeDescOn")
+                            : t("settings.sound.volumeDescOff")}
+                        </span>
+                      </div>
+                      <div className="inline-controls is-nowrap">
+                        <input
+                          type="range"
+                          aria-label={t("settings.sound.volumeName")}
+                          className="volume-slider"
+                          disabled={!settings.soundEnabled}
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={Math.round(clamp(settings.soundVolume, 0, 1) * 100)}
+                          style={{
+                            "--slider-pct": `${Math.round(clamp(settings.soundVolume, 0, 1) * 100)}%`,
+                          } as React.CSSProperties}
+                          onChange={(e) =>
+                            patchSettings({ soundVolume: Number(e.target.value) / 100 })
+                          }
+                        />
+                        <span className="volume-value tabular-nums">
+                          {Math.round(clamp(settings.soundVolume, 0, 1) * 100)}%
+                        </span>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={!settings.soundEnabled}
+                          onClick={handlePreviewSound}
+                        >
+                          {t("settings.sound.previewBtn")}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className={`setting-row${!settings.soundEnabled ? " is-disabled" : ""}`}>
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.sound.fadeInName")}</span>
+                        <span className="setting-desc">
+                          {settings.soundEnabled
+                            ? t("settings.sound.fadeInDesc")
+                            : t("settings.sound.fadeInDescOff")}
+                        </span>
+                      </div>
+                      <Switch
+                        label={t("settings.sound.fadeInName")}
+                        checked={Boolean(settings.soundFadeIn)}
+                        disabled={!settings.soundEnabled}
+                        onChange={(v) => patchSettings({ soundFadeIn: v, soundFadeInSec: 2.0 })}
+                      />
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {showCard("ambient") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot is-cyan" />
+                      {t("settings.ambient.title")}
+                    </h2>
+                    <span className="card-hint">
+                      {!ambient.enabled
+                        ? t("settings.ambient.statusOff")
+                        : ambient.followFocus && state.timer.state !== "focus"
+                          ? t("settings.ambient.statusFollowFocus")
+                          : t("settings.ambient.statusPlaying")}
+                    </span>
+                  </div>
+                  <p className="card-hint profile-card-hint">{t("settings.ambient.quickHint")}</p>
+
+                  <div className="setting-list">
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.ambient.followFocusName")}</span>
+                        <span className="setting-desc">{t("settings.ambient.followFocusDesc")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.ambient.followFocusName")}
+                        checked={ambient.followFocus}
+                        onChange={(v) => patchAmbient({ followFocus: v })}
+                      />
+                    </div>
+
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.ambient.masterName")}</span>
+                        <span className="setting-desc">{t("settings.ambient.masterDesc")}</span>
+                      </div>
+                      <div className="inline-controls is-nowrap">
+                        <input
+                          type="range"
+                          className="volume-slider"
+                          aria-label={t("settings.ambient.masterAria")}
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={Math.round(clamp(ambient.master, 0, 1) * 100)}
+                          style={{
+                            "--slider-pct": `${Math.round(clamp(ambient.master, 0, 1) * 100)}%`,
+                          } as React.CSSProperties}
+                          onChange={(e) => patchAmbient({ master: Number(e.target.value) / 100 })}
+                        />
+                        <span className="volume-value tabular-nums">
+                          {Math.round(clamp(ambient.master, 0, 1) * 100)}%
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="collapsible-bar">
+                    <button
+                      type="button"
+                      className="collapsible-toggle"
+                      aria-expanded={showAmbientTracks || Boolean(matchedCards?.has("ambient"))}
+                      onClick={() => setShowAmbientTracks((v) => !v)}
+                    >
+                      <span>{t("settings.ambient.extrasToggle")}</span>
+                      <span className="collapsible-chevron">
+                        {showAmbientTracks || Boolean(matchedCards?.has("ambient"))
+                          ? t("common.collapse")
+                          : t("common.expand")}
+                      </span>
+                    </button>
+                  </div>
+
+                  {(showAmbientTracks || Boolean(matchedCards?.has("ambient"))) && (
+                    <div className="collapsible-body">
+                      <div className="ambient-tracks">
+                        {AMBIENT_TRACK_META.map((track) => {
+                          const vol = clamp(ambient.tracks[track.id] ?? 0, 0, 1);
+                          const pct = Math.round(vol * 100);
+                          const isActive = pct > 0;
+                          const trMeta = AMBIENT_TRACK_I18N[track.id];
+                          const trLabel = trMeta ? t(trMeta.labelKey) : track.label;
+                          const trDesc = trMeta ? t(trMeta.descKey) : track.desc;
+                          return (
+                            <div
+                              key={track.id}
+                              className={`ambient-track-row${isActive ? " is-active" : ""}`}
+                            >
+                              <button
+                                type="button"
+                                className={`ambient-track-toggle${isActive ? " is-on" : ""}`}
+                                title={
+                                  isActive
+                                    ? t("settings.ambient.muteTrack", { label: trLabel })
+                                    : t("settings.ambient.unmuteTrack", { label: trLabel })
+                                }
+                                aria-label={
+                                  isActive
+                                    ? t("settings.ambient.muteTrack", { label: trLabel })
+                                    : t("settings.ambient.unmuteTrack", { label: trLabel })
+                                }
+                                onClick={() => handleToggleTrackQuick(track.id)}
+                              >
+                                <span className="ambient-track-dot" />
+                              </button>
+                              <div className="ambient-track-info">
+                                <span className="ambient-track-name">{trLabel}</span>
+                                <span className="ambient-track-desc">{trDesc}</span>
+                              </div>
+                              <input
+                                type="range"
+                                className="ambient-track-slider"
+                                aria-label={t("settings.ambient.trackVolumeAria", { label: trLabel })}
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={pct}
+                                style={{ "--slider-pct": `${pct}%` } as React.CSSProperties}
+                                onChange={(e) =>
+                                  handleTrackVolumeChange(track.id, Number(e.target.value) / 100)
+                                }
+                              />
+                              <span className="ambient-track-val tabular-nums">{pct}%</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="setting-list is-divided">
+                        <div className="setting-row">
+                          <div className="setting-info">
+                            <span className="setting-name">{t("settings.ambient.tickingName")}</span>
+                            <span className="setting-desc">{t("settings.ambient.tickingDesc")}</span>
+                          </div>
+                          <Switch
+                            label={t("settings.ambient.tickingName")}
+                            checked={Boolean(ambient.tickingEnabled)}
+                            onChange={(v) =>
+                              patchAmbient({
+                                tickingEnabled: v,
+                                tickingVolume:
+                                  v && (ambient.tickingVolume ?? 0) <= 0.005 ? 0.35 : ambient.tickingVolume,
+                              })
+                            }
+                          />
+                        </div>
+
+                        {Boolean(ambient.tickingEnabled) && (
+                          <div className="setting-row">
+                            <div className="setting-info">
+                              <span className="setting-name">{t("settings.ambient.tickingVolumeName")}</span>
+                              <span className="setting-desc">{t("settings.ambient.tickingVolumeDesc")}</span>
+                            </div>
+                            <div className="inline-controls is-nowrap">
+                              <input
+                                type="range"
+                                className="volume-slider"
+                                aria-label={t("settings.ambient.tickingVolumeAria")}
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={Math.round(clamp(ambient.tickingVolume ?? 0.35, 0, 1) * 100)}
+                                style={{
+                                  "--slider-pct": `${Math.round(clamp(ambient.tickingVolume ?? 0.35, 0, 1) * 100)}%`,
+                                } as React.CSSProperties}
+                                onChange={(e) =>
+                                  patchAmbient({ tickingVolume: Number(e.target.value) / 100 })
+                                }
+                              />
+                              <span className="volume-value tabular-nums">
+                                {Math.round(clamp(ambient.tickingVolume ?? 0.35, 0, 1) * 100)}%
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="ambient-custom-block">
+                        <input
+                          ref={customAudioInputRef}
+                          type="file"
+                          accept=".mp3,.wav,.ogg,.flac,audio/mpeg,audio/wav,audio/ogg,audio/flac"
+                          hidden
+                          onChange={handleMockCustomFile}
+                        />
+                        <div className="setting-row ambient-custom-row">
+                          <div className="setting-info">
+                            <span className="setting-name">{t("settings.ambient.customTrackName")}</span>
+                            <span className="setting-desc">{t("settings.ambient.customTrackDesc")}</span>
+                            {ambient.customTrackName && (
+                              <span className="file-status-chip" title={ambient.customTrackName}>
+                                {ambient.customTrackName}
+                              </span>
+                            )}
+                          </div>
+                          <div className="inline-controls">
+                            <button type="button" className="btn" onClick={() => void handlePickCustomTrack()}>
+                              {ambient.customTrackPath
+                                ? t("settings.ambient.customTrackReplace")
+                                : t("settings.ambient.customTrackPick")}
+                            </button>
+                            {Boolean(ambient.customTrackPath) && (
+                              <button type="button" className="btn btn-ghost" onClick={handleClearCustomTrack}>
+                                {t("settings.ambient.customTrackClear")}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {Boolean(ambient.customTrackPath) && (
+                          <div className="setting-row">
+                            <div className="setting-info">
+                              <span className="setting-name">{t("settings.ambient.customTrackVolumeName")}</span>
+                              <span className="setting-desc">{t("settings.ambient.customTrackVolumeDesc")}</span>
+                            </div>
+                            <div className="inline-controls is-nowrap">
+                              <input
+                                type="range"
+                                className="volume-slider"
+                                aria-label={t("settings.ambient.customTrackVolumeAria")}
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={Math.round(clamp(ambient.customTrackVolume ?? 0.6, 0, 1) * 100)}
+                                style={{
+                                  "--slider-pct": `${Math.round(clamp(ambient.customTrackVolume ?? 0.6, 0, 1) * 100)}%`,
+                                } as React.CSSProperties}
+                                onChange={(e) =>
+                                  patchAmbient({ customTrackVolume: Number(e.target.value) / 100 })
+                                }
+                              />
+                              <span className="volume-value tabular-nums">
+                                {Math.round(clamp(ambient.customTrackVolume ?? 0.6, 0, 1) * 100)}%
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                        {(state.customAudioMissing || customTrackStatus === "error") &&
+                          Boolean(ambient.customTrackPath) && (
+                            <div className="motion-banner is-warn ambient-custom-warn" role="status">
+                              {state.customAudioMissing
+                                ? t("settings.ambient.customTrackMissing")
+                                : t("settings.ambient.customTrackError")}
+                            </div>
+                          )}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {showCard("media") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot is-cyan" />
+                      {t("settings.media.title")}
+                    </h2>
+                    <span className="card-hint">{t("settings.media.hint")}</span>
+                  </div>
+                  <div className="setting-list">
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.media.enabledName")}</span>
+                        <span className="setting-desc">{t("settings.media.enabledDesc")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.media.enabledName")}
+                        checked={mediaSync.enabled}
+                        onChange={(v) =>
+                          patchSettings({
+                            mediaSync: {
+                              enabled: v,
+                              playOnFocus: true,
+                              pauseOnBreak: true,
+                              pauseOnTimerStop: true,
+                              resumeAfterBreak: true,
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                    {mediaSync.enabled && (
+                      <div className="setting-row">
+                        <div className="setting-info">
+                          <span className="setting-name">{t("settings.media.status")}</span>
+                          <span className="setting-desc">{formatMediaStatus(mediaState)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            void TestMediaToggle().then(() => GetMediaState().then(setMediaState));
+                          }}
+                        >
+                          {t("settings.media.test")}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {/* 4. Focus Guard & Auto-Hide */}
+              {showCard("guard") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot is-amber" />
+                      {t("settings.guard.title")}
+                    </h2>
+                    <div className="inline-controls is-nowrap">
+                      <span className="card-hint">
+                        {!focusGuard.enabled
+                          ? t("settings.guard.statusOff")
+                          : state.guardSnoozed
+                            ? t("settings.guard.statusSnoozed")
+                            : t("settings.guard.statusActive")}
+                      </span>
+                      {isGuardModified && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={handleResetGuardDefaults}
+                        >
+                          {t("common.resetDefault")}
+                        </button>
+                      )}
                     </div>
                   </div>
 
                   <div className="setting-list">
                     <div className="setting-row">
                       <div className="setting-info">
-                        <span className="setting-name">{t("settings.profiles.ambientLabel")}</span>
+                        <span className="setting-name">{t("settings.guard.enableName")}</span>
+                        <span className="setting-desc">{t("settings.guard.enableDesc")}</span>
                       </div>
                       <Switch
-                        label={t("settings.profiles.ambientLabel")}
-                        checked={editingProfile.ambient.enabled}
-                        onChange={(v) =>
-                          setEditingProfile({
-                            ...editingProfile,
-                            ambient: { ...editingProfile.ambient, enabled: v },
-                          })
-                        }
-                      />
-                    </div>
-                    {editingProfile.ambient.enabled && (
-                      <div className="profile-track-grid">
-                        {PROFILE_TRACK_IDS.map((id) => {
-                          const meta = AMBIENT_TRACK_I18N[id];
-                          const label = t(meta.labelKey);
-                          const vol = clamp(editingProfile.ambient.tracks[id] ?? 0, 0, 1);
-                          return (
-                            <div key={id} className="profile-track-row">
-                              <span className="profile-track-label">{label}</span>
-                              <input
-                                type="range"
-                                className="volume-slider"
-                                aria-label={t("settings.ambient.trackVolumeAria", { label })}
-                                min={0}
-                                max={100}
-                                step={5}
-                                value={Math.round(vol * 100)}
-                                style={{ "--slider-pct": `${Math.round(vol * 100)}%` } as React.CSSProperties}
-                                onChange={(e) =>
-                                  setEditingProfile({
-                                    ...editingProfile,
-                                    ambient: {
-                                      ...editingProfile.ambient,
-                                      tracks: {
-                                        ...editingProfile.ambient.tracks,
-                                        [id]: Number(e.target.value) / 100,
-                                      },
-                                    },
-                                  })
-                                }
-                              />
-                              <span className="volume-value tabular-nums">{Math.round(vol * 100)}%</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                    <div className="setting-row">
-                      <div className="setting-info">
-                        <span className="setting-name">{t("settings.profiles.tickingLabel")}</span>
-                      </div>
-                      <Switch
-                        label={t("settings.profiles.tickingLabel")}
-                        checked={Boolean(editingProfile.ambient.tickingEnabled)}
-                        onChange={(v) =>
-                          setEditingProfile({
-                            ...editingProfile,
-                            ambient: { ...editingProfile.ambient, tickingEnabled: v },
-                          })
-                        }
-                      />
-                    </div>
-                    <div className="setting-row">
-                      <div className="setting-info">
-                        <span className="setting-name">{t("settings.profiles.guardLabel")}</span>
-                      </div>
-                      <Switch
-                        label={t("settings.profiles.guardLabel")}
-                        checked={editingProfile.focusGuardEnabled}
-                        onChange={(v) =>
-                          setEditingProfile({ ...editingProfile, focusGuardEnabled: v })
-                        }
+                        label={t("settings.guard.enableName")}
+                        checked={focusGuard.enabled}
+                        onChange={(v) => patchFocusGuard({ enabled: v })}
                       />
                     </div>
                   </div>
 
-                  <div className="profile-editor-actions">
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => setEditingProfile(null)}
-                    >
-                      {t("settings.profiles.cancelBtn")}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={profileBusy || !editingProfile.name.trim()}
-                      onClick={() => void handleSaveProfile()}
-                    >
-                      {t("settings.profiles.saveBtn")}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {/* Timer Durations & Mode Presets */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot" />
-                  {t("settings.rhythm.title")}
-                </h2>
-                <div className="inline-controls is-nowrap">
-                  <span className="card-hint">
-                    {isTimerActive ? t("settings.rhythm.hintActive") : t("settings.rhythm.hintAutoSave")}
-                  </span>
-                  {isRhythmModified && (
-                    <button
-                      type="button"
-                      className="btn btn-xs"
-                      onClick={handleResetRhythmDefaults}
-                    >
-                      {t("common.resetDefault")}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {isTimerActive && (
-                <div className="settings-inline-notice is-amber" role="status">
-                  {t("settings.rhythm.activeNotice")}
-                </div>
-              )}
-
-              {/* Mode Switcher */}
-              <div className="mode-bar">
-                <div className="mode-segment" role="group" aria-label={t("settings.rhythm.modeAria")}>
-                  <button
-                    type="button"
-                    className={`mode-seg-btn${!isStopwatchMode ? " is-active" : ""}`}
-                    onClick={() => patchSettings({ timerMode: "countdown" })}
-                  >
-                    {t("settings.rhythm.modeCountdown")}
-                  </button>
-                  <button
-                    type="button"
-                    className={`mode-seg-btn${isStopwatchMode ? " is-active" : ""}`}
-                    onClick={() => patchSettings({ timerMode: "stopwatch" })}
-                  >
-                    {t("settings.rhythm.modeStopwatch")}
-                  </button>
-                </div>
-                <span className="mode-hint">
-                  {isStopwatchMode
-                    ? t("settings.rhythm.modeHintStopwatch")
-                    : t("settings.rhythm.modeHintCountdown")}
-                </span>
-              </div>
-
-              {/* Quick Rhythm Presets */}
-              <div className="preset-row">
-                {RHYTHM_PRESETS.map((preset) => {
-                  const isMatched =
-                    !isStopwatchMode &&
-                    settings.focusMinutes === preset.focusMinutes &&
-                    settings.shortBreakMinutes === preset.shortBreakMinutes &&
-                    settings.longBreakMinutes === preset.longBreakMinutes;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className={`preset-btn${isMatched ? " is-active" : ""}`}
-                      onClick={() => handleApplyPreset(preset)}
-                    >
-                      <span className="preset-label">{t(preset.labelKey)}</span>
-                      <span className="preset-sub">{t(preset.subKey)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="duration-grid">
-                <NumberStepper
-                  label={t("settings.rhythm.focusLabel")}
-                  unit={
-                    isStopwatchMode
-                      ? t("settings.rhythm.focusUnitStopwatch")
-                      : t("settings.rhythm.focusUnitCountdown")
-                  }
-                  value={settings.focusMinutes}
-                  min={1}
-                  max={180}
-                  onChange={(v) => patchSettings({ focusMinutes: v })}
-                />
-                <NumberStepper
-                  label={t("settings.rhythm.shortBreakLabel")}
-                  unit={t("settings.rhythm.shortBreakUnit")}
-                  value={settings.shortBreakMinutes}
-                  min={1}
-                  max={60}
-                  onChange={(v) => patchSettings({ shortBreakMinutes: v })}
-                />
-                <NumberStepper
-                  label={t("settings.rhythm.longBreakLabel")}
-                  unit={t("settings.rhythm.longBreakUnit")}
-                  value={settings.longBreakMinutes}
-                  min={1}
-                  max={90}
-                  onChange={(v) => patchSettings({ longBreakMinutes: v })}
-                />
-                <NumberStepper
-                  label={t("settings.rhythm.roundsLabel")}
-                  unit={t("settings.rhythm.roundsUnit")}
-                  value={settings.roundsBeforeLongBreak}
-                  min={1}
-                  max={12}
-                  onChange={(v) => patchSettings({ roundsBeforeLongBreak: v })}
-                />
-                <div className="duration-item duration-item-wide">
-                  <div>
-                    <div className="duration-label">{t("settings.rhythm.dailyGoalLabel")}</div>
-                    <div className="duration-unit">{t("settings.rhythm.dailyGoalUnit")}</div>
-                  </div>
-                  <div className="goal-wide-controls">
-                    <div className="goal-quick-pills">
-                      {DAILY_GOAL_PRESETS.map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          className={`goal-quick-pill${dailyGoalMinutes === m ? " is-active" : ""}`}
-                          onClick={() => patchSettings({ dailyGoalMinutes: m })}
-                        >
-                          {m}m
-                        </button>
-                      ))}
-                    </div>
-                    <div className="stepper">
-                      <button
-                        type="button"
-                        className="stepper-btn"
-                        aria-label={t("settings.rhythm.dailyGoalDec")}
-                        onClick={() =>
-                          patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes - 5, 15, 720) })
-                        }
-                      >
-                        -
-                      </button>
-                      <input
-                        type="number"
-                        className="stepper-input tabular-nums"
-                        min={15}
-                        max={720}
-                        value={dailyGoalMinutes}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          if (!Number.isNaN(v)) {
-                            patchSettings({ dailyGoalMinutes: clamp(Math.round(v), 15, 720) });
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="stepper-btn"
-                        aria-label={t("settings.rhythm.dailyGoalInc")}
-                        onClick={() =>
-                          patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes + 5, 15, 720) })
-                        }
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="setting-list rhythm-flow-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.rhythm.autoBreakName")}</span>
-                    <span className="setting-desc">{t("settings.rhythm.autoBreakDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.rhythm.autoBreakName")}
-                    checked={settings.autoStartBreak}
-                    onChange={(v) => patchSettings({ autoStartBreak: v })}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.rhythm.autoFocusName")}</span>
-                    <span className="setting-desc">{t("settings.rhythm.autoFocusDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.rhythm.autoFocusName")}
-                    checked={settings.autoStartFocus}
-                    onChange={(v) => patchSettings({ autoStartFocus: v })}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.rhythm.overtimeName")}</span>
-                    <span className="setting-desc">{t("settings.rhythm.overtimeDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.rhythm.overtimeName")}
-                    checked={Boolean(settings.overtimeEnabled)}
-                    onChange={(v) => patchSettings({ overtimeEnabled: v })}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.rhythm.pauseOnLockName")}</span>
-                    <span className="setting-desc">{t("settings.rhythm.pauseOnLockDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.rhythm.pauseOnLockName")}
-                    checked={autoPause.pauseOnLock}
-                    onChange={(v) => patchAutoPause({ pauseOnLock: v })}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.rhythm.pauseOnIdleName")}</span>
-                    <span className="setting-desc">{t("settings.rhythm.pauseOnIdleDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.rhythm.pauseOnIdleName")}
-                    checked={autoPause.pauseOnIdle}
-                    onChange={(v) => patchAutoPause({ pauseOnIdle: v })}
-                  />
-                </div>
-              </div>
-              {autoPause.pauseOnIdle && (
-                <div className="duration-grid rhythm-idle-grid">
-                  <NumberStepper
-                    label={t("settings.rhythm.idlePauseLabel")}
-                    unit={t("settings.rhythm.idlePauseUnit")}
-                    value={autoPause.idlePauseMinutes}
-                    min={1}
-                    max={30}
-                    onChange={(v) => patchAutoPause({ idlePauseMinutes: v })}
-                  />
-                </div>
-              )}
-            </section>
-
-            {/* Focus Tags Library */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-cyan" />
-                  {t("settings.tags.title")}
-                </h2>
-                <span className="card-hint">
-                  {t("settings.tags.countHint", { count: tags.length })}
-                </span>
-              </div>
-
-              <div className="tag-chip-list">
-                {tags.length === 0 ? (
-                  <span className="card-hint">{t("settings.tags.empty")}</span>
-                ) : (
-                  tags.map((tag) => (
-                    <div key={tag} className="tag-chip-group">
-                      <span className="tag-chip-static">#{tag}</span>
-                      <button
-                        type="button"
-                        className="tag-chip-remove"
-                        aria-label={t("settings.tags.removeAria", { tag })}
-                        title={t("settings.tags.removeTitle")}
-                        onClick={() => handleRemoveTag(tag)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <form
-                className="tag-add-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleAddTag();
-                }}
-              >
-                <input
-                  type="text"
-                  className="tag-add-input"
-                  maxLength={20}
-                  placeholder={t("settings.tags.placeholder")}
-                  value={newTagInput}
-                  onChange={(e) => setNewTagInput(e.target.value)}
-                />
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={!newTagInput.trim()}
-                >
-                  {t("settings.tags.addBtn")}
-                </button>
-              </form>
-            </section>
-
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-cyan" />
-                  {t("settings.breakGuide.title")}
-                </h2>
-                <div className="inline-controls is-nowrap">
-                  <span className="card-hint">
-                    {breakGuide.mode === "off"
-                      ? t("settings.breakGuide.statusOff")
-                      : breakGuide.mode === "mask"
-                        ? t("settings.breakGuide.statusMask")
-                        : t("settings.breakGuide.statusCard")}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-xs"
-                    onClick={() => {
-                      void PreviewBreakGuide().catch(() => {});
-                    }}
-                  >
-                    {t("settings.breakGuide.previewBtn")}
-                  </button>
-                </div>
-              </div>
-
-              <div className="mode-bar">
-                <div className="mode-segment" role="group" aria-label={t("settings.breakGuide.modeAria")}>
-                  {(["off", "card", "mask"] as BreakGuideMode[]).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      className={`mode-seg-btn${breakGuide.mode === mode ? " is-active" : ""}`}
-                      onClick={() => patchBreakGuide({ mode })}
-                    >
-                      {mode === "off"
-                        ? t("settings.breakGuide.modeOff")
-                        : mode === "mask"
-                          ? t("settings.breakGuide.modeMask")
-                          : t("settings.breakGuide.modeCard")}
-                    </button>
-                  ))}
-                </div>
-                <span className="mode-hint">
-                  {breakGuide.mode === "off"
-                    ? t("settings.breakGuide.modeHintOff")
-                    : breakGuide.mode === "mask"
-                      ? t("settings.breakGuide.modeHintMask")
-                      : t("settings.breakGuide.modeHintCard")}
-                </span>
-              </div>
-
-              <div
-                className="preset-row is-two"
-                role="group"
-                aria-label={t("settings.breakGuide.kindAria")}
-              >
-                {(["breathing", "eyeRest"] as BreakGuideKind[]).map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    className={`preset-btn${breakGuide.kind === kind ? " is-active" : ""}`}
-                    onClick={() => patchBreakGuide({ kind })}
-                  >
-                    <span className="preset-label">
-                      {kind === "eyeRest"
-                        ? t("settings.breakGuide.kindEyeRest")
-                        : t("settings.breakGuide.kindBreathing")}
-                    </span>
-                    <span className="preset-sub">
-                      {kind === "eyeRest"
-                        ? t("settings.breakGuide.kindEyeRestSub")
-                        : t("settings.breakGuide.kindBreathingSub")}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-                </>
-              )}
-
-              {section === "audio" && (
-                <>
-            {/* Notification Sound */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot" />
-                  {t("settings.sound.title")}
-                </h2>
-                <span className="card-hint">
-                  {settings.soundEnabled ? t("settings.sound.statusOn") : t("settings.sound.statusMuted")}
-                </span>
-              </div>
-              <div className="setting-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.sound.enableName")}</span>
-                    <span className="setting-desc">{t("settings.sound.enableDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.sound.enableName")}
-                    checked={settings.soundEnabled}
-                    onChange={(v) => patchSettings({ soundEnabled: v })}
-                  />
-                </div>
-
-                <div className={`setting-row${!settings.soundEnabled ? " is-disabled" : ""}`}>
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.sound.volumeName")}</span>
-                    <span className="setting-desc">
-                      {settings.soundEnabled
-                        ? t("settings.sound.volumeDescOn")
-                        : t("settings.sound.volumeDescOff")}
-                    </span>
-                  </div>
-                  <div className="inline-controls is-nowrap">
-                    <input
-                      type="range"
-                      aria-label={t("settings.sound.volumeName")}
-                      className="volume-slider"
-                      disabled={!settings.soundEnabled}
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={Math.round(clamp(settings.soundVolume, 0, 1) * 100)}
-                      style={{
-                        "--slider-pct": `${Math.round(clamp(settings.soundVolume, 0, 1) * 100)}%`,
-                      } as React.CSSProperties}
-                      onChange={(e) =>
-                        patchSettings({ soundVolume: Number(e.target.value) / 100 })
-                      }
-                    />
-                    <span className="volume-value tabular-nums">
-                      {Math.round(clamp(settings.soundVolume, 0, 1) * 100)}%
-                    </span>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={!settings.soundEnabled}
-                      onClick={handlePreviewSound}
-                    >
-                      {t("settings.sound.previewBtn")}
-                    </button>
-                  </div>
-                </div>
-
-                <div className={`setting-row${!settings.soundEnabled ? " is-disabled" : ""}`}>
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.sound.fadeInName")}</span>
-                    <span className="setting-desc">{t("settings.sound.fadeInDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.sound.fadeInName")}
-                    checked={Boolean(settings.soundFadeIn)}
-                    disabled={!settings.soundEnabled}
-                    onChange={(v) => patchSettings({ soundFadeIn: v })}
-                  />
-                </div>
-
-                <div
-                  className={`setting-row${!settings.soundEnabled || !settings.soundFadeIn ? " is-disabled" : ""}`}
-                >
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.sound.fadeInDurationName")}</span>
-                    <span className="setting-desc">{t("settings.sound.fadeInDurationDesc")}</span>
-                  </div>
-                  <div className="inline-controls fade-in-presets">
-                    {[1.5, 2.0, 3.0].map((sec) => {
-                      const active = Math.abs((settings.soundFadeInSec ?? 2) - sec) < 0.05;
-                      return (
-                        <button
-                          key={sec}
-                          type="button"
-                          className={`preset-btn is-compact${active ? " is-active" : ""}`}
-                          disabled={!settings.soundEnabled || !settings.soundFadeIn}
-                          onClick={() => patchSettings({ soundFadeInSec: sec })}
-                        >
-                          {t("settings.sound.fadeInDurationValue", { sec: sec.toFixed(1) })}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* Ambient White-Noise Mixer */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-cyan" />
-                  {t("settings.ambient.title")}
-                </h2>
-                <span className="card-hint">
-                  {!ambient.enabled
-                    ? t("settings.ambient.statusOff")
-                    : ambient.followFocus && state.timer.state !== "focus"
-                      ? t("settings.ambient.statusFollowFocus")
-                      : t("settings.ambient.statusPlaying")}
-                </span>
-              </div>
-
-              <div className="setting-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.ambient.enableName")}</span>
-                    <span className="setting-desc">{t("settings.ambient.enableDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.ambient.enableName")}
-                    checked={ambient.enabled}
-                    onChange={(v) => {
-                      const hasCustom =
-                        Boolean((ambient.customTrackPath ?? "").trim()) &&
-                        (ambient.customTrackVolume ?? 0) > 0.005;
-                      const hasAny =
-                        Object.values(ambient.tracks).some((val) => val > 0.005) || hasCustom;
-                      patchAmbient({
-                        enabled: v,
-                        master: v && ambient.master <= 0.01 ? 0.55 : ambient.master,
-                        tracks: v && !hasAny ? { ...ambient.tracks, rain: 0.65 } : ambient.tracks,
-                      });
-                    }}
-                  />
-                </div>
-
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.ambient.followFocusName")}</span>
-                    <span className="setting-desc">{t("settings.ambient.followFocusDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.ambient.followFocusName")}
-                    checked={ambient.followFocus}
-                    onChange={(v) => patchAmbient({ followFocus: v })}
-                  />
-                </div>
-
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.ambient.masterName")}</span>
-                    <span className="setting-desc">{t("settings.ambient.masterDesc")}</span>
-                  </div>
-                  <div className="inline-controls is-nowrap">
-                    <input
-                      type="range"
-                      className="volume-slider"
-                      aria-label={t("settings.ambient.masterAria")}
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={Math.round(clamp(ambient.master, 0, 1) * 100)}
-                      style={{
-                        "--slider-pct": `${Math.round(clamp(ambient.master, 0, 1) * 100)}%`,
-                      } as React.CSSProperties}
-                      onChange={(e) => patchAmbient({ master: Number(e.target.value) / 100 })}
-                    />
-                    <span className="volume-value tabular-nums">
-                      {Math.round(clamp(ambient.master, 0, 1) * 100)}%
-                    </span>
-                  </div>
-                </div>
-
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.ambient.tickingName")}</span>
-                    <span className="setting-desc">{t("settings.ambient.tickingDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.ambient.tickingName")}
-                    checked={Boolean(ambient.tickingEnabled)}
-                    onChange={(v) =>
-                      patchAmbient({
-                        tickingEnabled: v,
-                        tickingVolume:
-                          v && (ambient.tickingVolume ?? 0) <= 0.005 ? 0.35 : ambient.tickingVolume,
-                      })
-                    }
-                  />
-                </div>
-
-                <div className={`setting-row${!ambient.tickingEnabled ? " is-disabled" : ""}`}>
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.ambient.tickingVolumeName")}</span>
-                    <span className="setting-desc">{t("settings.ambient.tickingVolumeDesc")}</span>
-                  </div>
-                  <div className="inline-controls is-nowrap">
-                    <input
-                      type="range"
-                      className="volume-slider"
-                      aria-label={t("settings.ambient.tickingVolumeAria")}
-                      disabled={!ambient.tickingEnabled}
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={Math.round(clamp(ambient.tickingVolume ?? 0.35, 0, 1) * 100)}
-                      style={{
-                        "--slider-pct": `${Math.round(clamp(ambient.tickingVolume ?? 0.35, 0, 1) * 100)}%`,
-                      } as React.CSSProperties}
-                      onChange={(e) =>
-                        patchAmbient({ tickingVolume: Number(e.target.value) / 100 })
-                      }
-                    />
-                    <span className="volume-value tabular-nums">
-                      {Math.round(clamp(ambient.tickingVolume ?? 0.35, 0, 1) * 100)}%
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="ambient-custom-block">
-                <input
-                  ref={customAudioInputRef}
-                  type="file"
-                  accept=".mp3,.wav,.ogg,.flac,audio/mpeg,audio/wav,audio/ogg,audio/flac"
-                  hidden
-                  onChange={handleMockCustomFile}
-                />
-                <div className="setting-row ambient-custom-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.ambient.customTrackName")}</span>
-                    <span className="setting-desc">
-                      {ambient.customTrackName
-                        ? ambient.customTrackName
-                        : t("settings.ambient.customTrackDesc")}
-                    </span>
-                  </div>
-                  <div className="inline-controls">
-                    <button type="button" className="btn" onClick={() => void handlePickCustomTrack()}>
-                      {ambient.customTrackPath
-                        ? t("settings.ambient.customTrackReplace")
-                        : t("settings.ambient.customTrackPick")}
-                    </button>
-                    {Boolean(ambient.customTrackPath) && (
-                      <button type="button" className="btn btn-ghost" onClick={handleClearCustomTrack}>
-                        {t("settings.ambient.customTrackClear")}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {Boolean(ambient.customTrackPath) && (
-                  <div className="setting-row">
-                    <div className="setting-info">
-                      <span className="setting-name">{t("settings.ambient.customTrackVolumeName")}</span>
-                      <span className="setting-desc">{t("settings.ambient.customTrackVolumeDesc")}</span>
-                    </div>
-                    <div className="inline-controls is-nowrap">
-                      <input
-                        type="range"
-                        className="volume-slider"
-                        aria-label={t("settings.ambient.customTrackVolumeAria")}
-                        min={0}
-                        max={100}
-                        step={5}
-                        value={Math.round(clamp(ambient.customTrackVolume ?? 0.6, 0, 1) * 100)}
-                        style={{
-                          "--slider-pct": `${Math.round(clamp(ambient.customTrackVolume ?? 0.6, 0, 1) * 100)}%`,
-                        } as React.CSSProperties}
-                        onChange={(e) =>
-                          patchAmbient({ customTrackVolume: Number(e.target.value) / 100 })
-                        }
-                      />
-                      <span className="volume-value tabular-nums">
-                        {Math.round(clamp(ambient.customTrackVolume ?? 0.6, 0, 1) * 100)}%
-                      </span>
-                    </div>
-                  </div>
-                )}
-                {(state.customAudioMissing || customTrackStatus === "error") &&
-                  Boolean(ambient.customTrackPath) && (
-                    <div className="motion-banner is-warn ambient-custom-warn" role="status">
-                      {state.customAudioMissing
-                        ? t("settings.ambient.customTrackMissing")
-                        : t("settings.ambient.customTrackError")}
-                    </div>
-                  )}
-              </div>
-
-              {/* Scene Presets */}
-              <div className="preset-row ambient-preset-row">
-                {AMBIENT_PRESETS.map((preset) => {
-                  const matched =
-                    ambient.enabled &&
-                    AMBIENT_TRACK_META.every(
-                      (m) => Math.abs((ambient.tracks[m.id] ?? 0) - (preset.tracks[m.id] ?? 0)) < 0.03,
-                    );
-                  const meta = AMBIENT_PRESET_I18N[preset.id];
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className={`preset-btn${matched ? " is-active" : ""}`}
-                      onClick={() => handleApplyAmbientPreset(preset)}
-                    >
-                      <span className="preset-label">{meta ? t(meta.labelKey) : preset.label}</span>
-                      <span className="preset-sub">{meta ? t(meta.descKey) : preset.desc}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Collapsible 5 Independent Tracks */}
-              <div className="collapsible-bar">
-                <button
-                  type="button"
-                  className="collapsible-toggle"
-                  aria-expanded={showAmbientTracks}
-                  onClick={() => setShowAmbientTracks((v) => !v)}
-                >
-                  <span>{t("settings.ambient.customTracksToggle")}</span>
-                  <span className="collapsible-chevron">
-                    {showAmbientTracks ? t("common.collapse") : t("common.expand")}
-                  </span>
-                </button>
-              </div>
-
-              {showAmbientTracks && (
-                <div className="ambient-tracks">
-                  {AMBIENT_TRACK_META.map((track) => {
-                    const vol = clamp(ambient.tracks[track.id] ?? 0, 0, 1);
-                    const pct = Math.round(vol * 100);
-                    const isActive = pct > 0;
-                    const trMeta = AMBIENT_TRACK_I18N[track.id];
-                    const trLabel = trMeta ? t(trMeta.labelKey) : track.label;
-                    const trDesc = trMeta ? t(trMeta.descKey) : track.desc;
-                    return (
-                      <div
-                        key={track.id}
-                        className={`ambient-track-row${isActive ? " is-active" : ""}`}
-                      >
-                        <button
-                          type="button"
-                          className={`ambient-track-toggle${isActive ? " is-on" : ""}`}
-                          title={
-                            isActive
-                              ? t("settings.ambient.muteTrack", { label: trLabel })
-                              : t("settings.ambient.unmuteTrack", { label: trLabel })
-                          }
-                          aria-label={
-                            isActive
-                              ? t("settings.ambient.muteTrack", { label: trLabel })
-                              : t("settings.ambient.unmuteTrack", { label: trLabel })
-                          }
-                          onClick={() => handleToggleTrackQuick(track.id)}
-                        >
-                          <span className="ambient-track-dot" />
-                        </button>
-                        <div className="ambient-track-info">
-                          <span className="ambient-track-name">{trLabel}</span>
-                          <span className="ambient-track-desc">{trDesc}</span>
+                  {focusGuard.enabled && (
+                    <>
+                      <div className="guard-picker-bar">
+                        <span className="guard-section-label">{t("settings.guard.pickerHint")}</span>
+                        <div className="inline-controls">
+                          {showWindowPicker && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost"
+                              onClick={() => setShowWindowPicker(false)}
+                            >
+                              {t("common.close")}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={loadingWindows}
+                            onClick={() => void handleRefreshOpenWindows()}
+                          >
+                            {loadingWindows
+                              ? t("settings.guard.loadingWindows")
+                              : showWindowPicker
+                                ? t("settings.guard.refreshWindows")
+                                : t("settings.guard.readWindows")}
+                          </button>
                         </div>
-                        <input
-                          type="range"
-                          className="ambient-track-slider"
-                          aria-label={t("settings.ambient.trackVolumeAria", { label: trLabel })}
-                          min={0}
-                          max={100}
-                          step={5}
-                          value={pct}
-                          style={{ "--slider-pct": `${pct}%` } as React.CSSProperties}
-                          onChange={(e) =>
-                            handleTrackVolumeChange(track.id, Number(e.target.value) / 100)
-                          }
-                        />
-                        <span className="ambient-track-val tabular-nums">{pct}%</span>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
 
-            {/* Gentle Focus Guard (Window Awareness) */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-amber" />
-                  {t("settings.guard.title")}
-                </h2>
-                <span className="card-hint">
-                  {!focusGuard.enabled
-                    ? t("settings.guard.statusOff")
-                    : state.guardSnoozed
-                      ? t("settings.guard.statusSnoozed")
-                      : t("settings.guard.statusActive")}
-                </span>
-              </div>
-
-              <div className="setting-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.guard.enableName")}</span>
-                    <span className="setting-desc">{t("settings.guard.enableDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.guard.enableName")}
-                    checked={focusGuard.enabled}
-                    onChange={(v) => patchFocusGuard({ enabled: v })}
-                  />
-                </div>
-              </div>
-
-              {focusGuard.enabled && (
-                <>
-                  {/* Pick from currently open desktop windows */}
-                  <div className="guard-picker-bar">
-                    <span className="guard-section-label">{t("settings.guard.pickerHint")}</span>
-                    <div className="inline-controls">
                       {showWindowPicker && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          onClick={() => setShowWindowPicker(false)}
-                        >
-                          {t("common.close")}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={loadingWindows}
-                        onClick={() => void handleRefreshOpenWindows()}
-                      >
-                        {loadingWindows
-                          ? t("settings.guard.loadingWindows")
-                          : showWindowPicker
-                            ? t("settings.guard.refreshWindows")
-                            : t("settings.guard.readWindows")}
-                      </button>
-                    </div>
-                  </div>
-
-                  {showWindowPicker && (
-                    <div className="guard-window-panel">
-                      <input
-                        type="text"
-                        className="tag-add-input guard-window-search"
-                        placeholder={t("settings.guard.searchPlaceholder")}
-                        value={windowFilter}
-                        onChange={(e) => setWindowFilter(e.target.value)}
-                      />
-                      <div className="guard-window-list">
-                        {filteredOpenWindows.length === 0 ? (
-                          <div className="guard-window-empty">
-                            {openWindows.length === 0
-                              ? t("settings.guard.noWindows")
-                              : t("settings.guard.noMatchingWindows")}
-                          </div>
-                        ) : (
-                          filteredOpenWindows.map((w, idx) => {
-                            const procAdded = focusGuard.processes.some(
-                              (p) => p.toLowerCase() === w.processName.toLowerCase(),
-                            );
-                            const kwCandidate = w.title.slice(0, 20).trim();
-                            const kwAdded =
-                              kwCandidate !== "" &&
-                              focusGuard.titleKeywords.some(
-                                (k) => k.toLowerCase() === kwCandidate.toLowerCase(),
-                              );
-                            return (
-                              <div className="guard-window-row" key={`${w.processName}-${idx}`}>
-                                <div className="guard-window-meta">
-                                  <span className="guard-window-proc">{w.processName}</span>
-                                  <span className="guard-window-title" title={w.title}>
-                                    {w.title}
-                                  </span>
-                                </div>
-                                <div className="guard-window-actions">
-                                  <button
-                                    type="button"
-                                    className="btn btn-xs"
-                                    disabled={procAdded}
-                                    onClick={() => handleAddGuardProcess(w.processName)}
-                                  >
-                                    {procAdded ? t("settings.guard.procAdded") : t("settings.guard.addProcShort")}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-xs"
-                                    disabled={kwAdded || !kwCandidate}
-                                    onClick={() => handleAddGuardKeyword(kwCandidate)}
-                                  >
-                                    {kwAdded ? t("settings.guard.titleAdded") : t("settings.guard.addTitleShort")}
-                                  </button>
-                                </div>
+                        <div className="guard-window-panel">
+                          <input
+                            type="text"
+                            className="tag-add-input guard-window-search"
+                            placeholder={t("settings.guard.searchPlaceholder")}
+                            value={windowFilter}
+                            onChange={(e) => setWindowFilter(e.target.value)}
+                          />
+                          <div className="guard-window-list">
+                            {filteredOpenWindows.length === 0 ? (
+                              <div className="guard-window-empty">
+                                {openWindows.length === 0
+                                  ? t("settings.guard.noWindows")
+                                  : t("settings.guard.noMatchingWindows")}
                               </div>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Distracting Processes */}
-                  <div className="guard-block">
-                    <div className="guard-block-head">
-                      <span className="guard-section-label">{t("settings.guard.procsLabel")}</span>
-                      <div className="guard-quick-row">
-                        {QUICK_GUARD_PROCESSES.map((item) => {
-                          const exists = focusGuard.processes.some(
-                            (p) => p.toLowerCase() === item.value,
-                          );
-                          const itemLabel = item.labelKey ? t(item.labelKey) : item.label;
-                          return (
-                            <button
-                              key={item.value}
-                              type="button"
-                              className={`guard-quick-btn${exists ? " is-added" : ""}`}
-                              disabled={exists}
-                              onClick={() => handleAddGuardProcess(item.value)}
-                            >
-                              {exists ? "✓" : "+"} {itemLabel}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <div className="tag-chip-list">
-                      {focusGuard.processes.map((proc) => (
-                        <div key={proc} className="tag-chip-group">
-                          <span className="tag-chip-static is-mono">{proc}</span>
-                          <button
-                            type="button"
-                            className="tag-chip-remove"
-                            aria-label={t("settings.guard.removeProcAria", { proc })}
-                            onClick={() => handleRemoveGuardProcess(proc)}
-                          >
-                            ×
-                          </button>
+                            ) : (
+                              filteredOpenWindows.map((w, idx) => {
+                                const procAdded = focusGuard.processes.some(
+                                  (p) => p.toLowerCase() === w.processName.toLowerCase(),
+                                );
+                                const kwCandidate = w.title.slice(0, 20).trim();
+                                const kwAdded =
+                                  kwCandidate !== "" &&
+                                  focusGuard.titleKeywords.some(
+                                    (k) => k.toLowerCase() === kwCandidate.toLowerCase(),
+                                  );
+                                return (
+                                  <div className="guard-window-row" key={`${w.processName}-${idx}`}>
+                                    <div className="guard-window-meta">
+                                      <span className="guard-window-proc">{w.processName}</span>
+                                      <span className="guard-window-title" title={w.title}>
+                                        {w.title}
+                                      </span>
+                                    </div>
+                                    <div className="guard-window-actions">
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs"
+                                        disabled={procAdded}
+                                        onClick={() => handleAddGuardProcess(w.processName)}
+                                      >
+                                        {procAdded ? t("settings.guard.procAdded") : t("settings.guard.addProcShort")}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs"
+                                        disabled={kwAdded || !kwCandidate}
+                                        onClick={() => handleAddGuardKeyword(kwCandidate)}
+                                      >
+                                        {kwAdded ? t("settings.guard.titleAdded") : t("settings.guard.addTitleShort")}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
                         </div>
-                      ))}
-                    </div>
-                    <form
-                      className="tag-add-form"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleAddGuardProcess(newProcInput);
-                      }}
-                    >
-                      <input
-                        type="text"
-                        className="tag-add-input"
-                        maxLength={64}
-                        placeholder={t("settings.guard.procPlaceholder")}
-                        value={newProcInput}
-                        onChange={(e) => setNewProcInput(e.target.value)}
-                      />
-                      <button type="submit" className="btn" disabled={!newProcInput.trim()}>
-                        {t("settings.guard.addProcBtn")}
-                      </button>
-                    </form>
-                  </div>
+                      )}
 
-                  {/* Distracting Title Keywords */}
-                  <div className="guard-block">
-                    <div className="guard-block-head">
-                      <span className="guard-section-label">{t("settings.guard.keywordsLabel")}</span>
-                      <div className="guard-quick-row">
-                        {quickGuardKeywords.map((kw) => {
-                          const exists = focusGuard.titleKeywords.some(
-                            (k) => k.toLowerCase() === kw.toLowerCase(),
-                          );
-                          return (
-                            <button
-                              key={kw}
-                              type="button"
-                              className={`guard-quick-btn${exists ? " is-added" : ""}`}
-                              disabled={exists}
-                              onClick={() => handleAddGuardKeyword(kw)}
-                            >
-                              {exists ? "✓" : "+"} {kw}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <div className="tag-chip-list">
-                      {focusGuard.titleKeywords.map((kw) => (
-                        <div key={kw} className="tag-chip-group">
-                          <span className="tag-chip-static">{kw}</span>
-                          <button
-                            type="button"
-                            className="tag-chip-remove"
-                            aria-label={t("settings.guard.removeKwAria", { kw })}
-                            onClick={() => handleRemoveGuardKeyword(kw)}
-                          >
-                            ×
-                          </button>
+                      <div className="guard-block">
+                        <div className="guard-block-head">
+                          <span className="guard-section-label">{t("settings.guard.procsLabel")}</span>
+                          <div className="guard-quick-row">
+                            {QUICK_GUARD_PROCESSES.map((item) => {
+                              const exists = focusGuard.processes.some(
+                                (p) => p.toLowerCase() === item.value,
+                              );
+                              const itemLabel = item.labelKey ? t(item.labelKey) : item.label;
+                              return (
+                                <button
+                                  key={item.value}
+                                  type="button"
+                                  className={`guard-quick-btn${exists ? " is-added" : ""}`}
+                                  disabled={exists}
+                                  onClick={() => handleAddGuardProcess(item.value)}
+                                >
+                                  {exists ? "✓" : "+"} {itemLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                      ))}
-                    </div>
-                    <form
-                      className="tag-add-form"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleAddGuardKeyword(newKwInput);
-                      }}
-                    >
-                      <input
-                        type="text"
-                        className="tag-add-input"
-                        maxLength={32}
-                        placeholder={t("settings.guard.kwPlaceholder")}
-                        value={newKwInput}
-                        onChange={(e) => setNewKwInput(e.target.value)}
-                      />
-                      <button type="submit" className="btn" disabled={!newKwInput.trim()}>
-                        {t("settings.guard.addKwBtn")}
-                      </button>
-                    </form>
-                  </div>
-
-                  {/* Collapsible Guard Advanced Parameters */}
-                  <div className="collapsible-bar">
-                    <button
-                      type="button"
-                      className="collapsible-toggle"
-                      aria-expanded={showGuardAdvanced}
-                      onClick={() => setShowGuardAdvanced((v) => !v)}
-                    >
-                      <span>
-                        {t("settings.guard.advancedSummary", {
-                          grace: focusGuard.graceSeconds,
-                          cooldown: focusGuard.cooldownSeconds,
-                        })}
-                      </span>
-                      <span className="collapsible-chevron">
-                        {showGuardAdvanced ? t("common.collapse") : t("common.expand")}
-                      </span>
-                    </button>
-                  </div>
-
-                  {showGuardAdvanced && (
-                    <div className="collapsible-body">
-                      <div className="duration-grid">
-                        <NumberStepper
-                          label={t("settings.guard.graceLabel")}
-                          unit={t("settings.guard.graceUnit")}
-                          value={focusGuard.graceSeconds}
-                          min={5}
-                          max={60}
-                          onChange={(v) => patchFocusGuard({ graceSeconds: v })}
-                        />
-                        <NumberStepper
-                          label={t("settings.guard.cooldownLabel")}
-                          unit={t("settings.guard.cooldownUnit")}
-                          value={focusGuard.cooldownSeconds}
-                          min={30}
-                          max={300}
-                          onChange={(v) => patchFocusGuard({ cooldownSeconds: v })}
-                        />
+                        <div className="tag-chip-list">
+                          {focusGuard.processes.map((proc) => (
+                            <div key={proc} className="tag-chip-group">
+                              <span className="tag-chip-static is-mono">{proc}</span>
+                              <button
+                                type="button"
+                                className="tag-chip-remove"
+                                aria-label={t("settings.guard.removeProcAria", { proc })}
+                                onClick={() => handleRemoveGuardProcess(proc)}
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                        <form
+                          className="tag-add-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleAddGuardProcess(newProcInput);
+                          }}
+                        >
+                          <input
+                            type="text"
+                            className="tag-add-input"
+                            maxLength={64}
+                            placeholder={t("settings.guard.procPlaceholder")}
+                            value={newProcInput}
+                            onChange={(e) => setNewProcInput(e.target.value)}
+                          />
+                          <button type="submit" className="btn" disabled={!newProcInput.trim()}>
+                            {t("settings.guard.addProcBtn")}
+                          </button>
+                        </form>
                       </div>
 
-                      <div className="setting-list guard-advanced-list">
+                      <div className="guard-block">
+                        <div className="guard-block-head">
+                          <span className="guard-section-label">{t("settings.guard.keywordsLabel")}</span>
+                          <div className="guard-quick-row">
+                            {quickGuardKeywords.map((kw) => {
+                              const exists = focusGuard.titleKeywords.some(
+                                (k) => k.toLowerCase() === kw.toLowerCase(),
+                              );
+                              return (
+                                <button
+                                  key={kw}
+                                  type="button"
+                                  className={`guard-quick-btn${exists ? " is-added" : ""}`}
+                                  disabled={exists}
+                                  onClick={() => handleAddGuardKeyword(kw)}
+                                >
+                                  {exists ? "✓" : "+"} {kw}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="tag-chip-list">
+                          {focusGuard.titleKeywords.map((kw) => (
+                            <div key={kw} className="tag-chip-group">
+                              <span className="tag-chip-static">{kw}</span>
+                              <button
+                                type="button"
+                                className="tag-chip-remove"
+                                aria-label={t("settings.guard.removeKwAria", { kw })}
+                                onClick={() => handleRemoveGuardKeyword(kw)}
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                        <form
+                          className="tag-add-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleAddGuardKeyword(newKwInput);
+                          }}
+                        >
+                          <input
+                            type="text"
+                            className="tag-add-input"
+                            maxLength={32}
+                            placeholder={t("settings.guard.kwPlaceholder")}
+                            value={newKwInput}
+                            onChange={(e) => setNewKwInput(e.target.value)}
+                          />
+                          <button type="submit" className="btn" disabled={!newKwInput.trim()}>
+                            {t("settings.guard.addKwBtn")}
+                          </button>
+                        </form>
+                      </div>
+
+                      <div className="setting-list is-divided">
                         <div className={`setting-row${!settings.soundEnabled ? " is-disabled" : ""}`}>
                           <div className="setting-info">
                             <span className="setting-name">{t("settings.guard.soundAlertName")}</span>
@@ -3656,1217 +4382,912 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           />
                         </div>
                       </div>
-                    </div>
+                    </>
                   )}
-                </>
+                </section>
               )}
-            </section>
 
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-cyan" />
-                  {t("settings.autoHide.title")}
-                </h2>
-                <span className="card-hint">
-                  {!(autoHide.hidePet || autoHide.muteSound)
-                    ? t("settings.autoHide.statusOff")
-                    : state.autoHideActive || state.autoMuteActive
-                      ? state.autoHideReason === "process"
-                        ? t("settings.autoHide.statusProcess")
-                        : t("settings.autoHide.statusFullscreen")
-                      : t("settings.autoHide.statusStandby")}
-                </span>
-              </div>
+              {showCard("autoHide") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot is-cyan" />
+                      {t("settings.autoHide.title")}
+                    </h2>
+                    <span className="card-hint">
+                      {!(autoHide.hidePet || autoHide.muteSound)
+                        ? t("settings.autoHide.statusOff")
+                        : state.autoHideActive || state.autoMuteActive
+                          ? state.autoHideReason === "process"
+                            ? t("settings.autoHide.statusProcess")
+                            : t("settings.autoHide.statusFullscreen")
+                          : t("settings.autoHide.statusStandby")}
+                    </span>
+                  </div>
 
-              <div className="setting-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.autoHide.hidePetName")}</span>
-                    <span className="setting-desc">{t("settings.autoHide.hidePetDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.autoHide.hidePetName")}
-                    checked={autoHide.hidePet}
-                    onChange={(v) => patchAutoHide({ hidePet: v })}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.autoHide.muteName")}</span>
-                    <span className="setting-desc">{t("settings.autoHide.muteDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.autoHide.muteName")}
-                    checked={autoHide.muteSound}
-                    onChange={(v) => patchAutoHide({ muteSound: v })}
-                  />
-                </div>
-                <div className="setting-row is-disabled">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.focusAssist.name")}</span>
-                    <span className="setting-desc">{t("settings.focusAssist.unavailableDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.focusAssist.name")}
-                    checked={false}
-                    disabled
-                    onChange={() => {}}
-                  />
-                </div>
-              </div>
-
-              {(autoHide.hidePet || autoHide.muteSound) && (
-                <>
-                  <div className="setting-list is-divided">
+                  <div className="setting-list">
                     <div className="setting-row">
                       <div className="setting-info">
-                        <span className="setting-name">{t("settings.autoHide.detectName")}</span>
-                        <span className="setting-desc">{t("settings.autoHide.detectDesc")}</span>
+                        <span className="setting-name">{t("settings.autoHide.hidePetName")}</span>
+                        <span className="setting-desc">{t("settings.autoHide.hidePetDesc")}</span>
                       </div>
                       <Switch
-                        label={t("settings.autoHide.detectName")}
-                        checked={autoHide.detectFullscreen}
-                        onChange={(v) => patchAutoHide({ detectFullscreen: v })}
+                        label={t("settings.autoHide.hidePetName")}
+                        checked={autoHide.hidePet}
+                        onChange={(v) => patchAutoHide({ hidePet: v })}
                       />
                     </div>
-                  </div>
-
-                  <div className="guard-picker-bar">
-                    <span className="guard-section-label">{t("settings.autoHide.pickerHint")}</span>
-                    <div className="inline-controls">
-                      {showAutoHideWindowPicker && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          onClick={() => setShowAutoHideWindowPicker(false)}
-                        >
-                          {t("common.close")}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={loadingAutoHideWindows}
-                        onClick={() => void handleRefreshAutoHideWindows()}
-                      >
-                        {loadingAutoHideWindows
-                          ? t("settings.autoHide.loadingWindows")
-                          : showAutoHideWindowPicker
-                            ? t("settings.autoHide.refreshWindows")
-                            : t("settings.autoHide.readWindows")}
-                      </button>
-                    </div>
-                  </div>
-
-                  {showAutoHideWindowPicker && (
-                    <div className="guard-window-panel">
-                      <input
-                        type="text"
-                        className="tag-add-input guard-window-search"
-                        placeholder={t("settings.autoHide.searchPlaceholder")}
-                        value={autoHideWindowFilter}
-                        onChange={(e) => setAutoHideWindowFilter(e.target.value)}
-                      />
-                      <div className="guard-window-list">
-                        {filteredAutoHideWindows.length === 0 ? (
-                          <div className="guard-window-empty">
-                            {autoHideOpenWindows.length === 0
-                              ? t("settings.autoHide.noWindows")
-                              : t("settings.autoHide.noMatchingWindows")}
-                          </div>
-                        ) : (
-                          filteredAutoHideWindows.map((w, idx) => {
-                            const procAdded = autoHide.whitelistProcesses.some(
-                              (p) => p.toLowerCase() === w.processName.toLowerCase(),
-                            );
-                            return (
-                              <div className="guard-window-row" key={`${w.processName}-${idx}`}>
-                                <div className="guard-window-meta">
-                                  <span className="guard-window-proc">{w.processName}</span>
-                                  <span className="guard-window-title" title={w.title}>
-                                    {w.title}
-                                  </span>
-                                </div>
-                                <div className="guard-window-actions">
-                                  <button
-                                    type="button"
-                                    className="btn btn-xs"
-                                    disabled={procAdded}
-                                    onClick={() => handleAddAutoHideProcess(w.processName)}
-                                  >
-                                    {procAdded
-                                      ? t("settings.autoHide.procAdded")
-                                      : t("settings.autoHide.addProcShort")}
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })
-                        )}
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.autoHide.muteName")}</span>
+                        <span className="setting-desc">{t("settings.autoHide.muteDesc")}</span>
                       </div>
-                    </div>
-                  )}
-
-                  <div className="guard-block">
-                    <div className="guard-block-head">
-                      <span className="guard-section-label">{t("settings.autoHide.procsLabel")}</span>
-                      <div className="guard-quick-row">
-                        {QUICK_AUTO_HIDE_PROCESSES.map((item) => {
-                          const exists = autoHide.whitelistProcesses.some(
-                            (p) => p.toLowerCase() === item.value,
-                          );
-                          return (
-                            <button
-                              key={item.value}
-                              type="button"
-                              className={`guard-quick-btn${exists ? " is-added" : ""}`}
-                              disabled={exists}
-                              onClick={() => handleAddAutoHideProcess(item.value)}
-                            >
-                              {exists ? "✓" : "+"} {t(item.labelKey)}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <div className="tag-chip-list">
-                      {autoHide.whitelistProcesses.map((proc) => (
-                        <div key={proc} className="tag-chip-group">
-                          <span className="tag-chip-static is-mono">{proc}</span>
-                          <button
-                            type="button"
-                            className="tag-chip-remove"
-                            aria-label={t("settings.autoHide.removeProcAria", { proc })}
-                            onClick={() => handleRemoveAutoHideProcess(proc)}
-                          >
-                            ×
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                    <form
-                      className="tag-add-form"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleAddAutoHideProcess(newAutoHideProcInput);
-                      }}
-                    >
-                      <input
-                        type="text"
-                        className="tag-add-input"
-                        maxLength={64}
-                        placeholder={t("settings.autoHide.procPlaceholder")}
-                        value={newAutoHideProcInput}
-                        onChange={(e) => setNewAutoHideProcInput(e.target.value)}
-                      />
-                      <button type="submit" className="btn" disabled={!newAutoHideProcInput.trim()}>
-                        {t("settings.autoHide.addProcBtn")}
-                      </button>
-                    </form>
-                  </div>
-
-                  {!isMyGoRuntime() && (
-                    <div className="autohide-preview-bar">
-                      <span className="guard-section-label">{t("settings.autoHide.previewTitle")}</span>
-                      <div className="autohide-preview-actions">
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => SimulateAutoHide("")}
-                        >
-                          {t("settings.autoHide.previewNormal")}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => SimulateAutoHide("fullscreen")}
-                        >
-                          {t("settings.autoHide.previewFullscreen")}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => SimulateAutoHide("process")}
-                        >
-                          {t("settings.autoHide.previewMeeting")}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => ToggleMockUserHidden()}
-                        >
-                          {t("settings.autoHide.previewToggleHidden")}
-                        </button>
-                      </div>
-                      <span className="autohide-preview-state">
-                        {t("settings.autoHide.previewState", {
-                          visible: state.petVisible === false
-                            ? t("settings.autoHide.previewOff")
-                            : t("settings.autoHide.previewOn"),
-                          autoHide: state.autoHideActive
-                            ? t("settings.autoHide.previewOn")
-                            : t("settings.autoHide.previewOff"),
-                          autoMute: state.autoMuteActive
-                            ? t("settings.autoHide.previewOn")
-                            : t("settings.autoHide.previewOff"),
-                        })}
-                      </span>
-                    </div>
-                  )}
-                </>
-              )}
-            </section>
-                </>
-              )}
-
-              {section === "appearance" && (
-                <>
-            {/* Appearance & Pet */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot" />
-                  {t("settings.appearance.title")}
-                </h2>
-              </div>
-              <div className="setting-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.appearance.languageName")}</span>
-                    <span className="setting-desc">{t("settings.appearance.languageDesc")}</span>
-                  </div>
-                  <select
-                    className="select-control"
-                    aria-label={t("settings.appearance.languageAria")}
-                    value={settings.language || "system"}
-                    onChange={(e) =>
-                      patchSettings({ language: e.target.value as LanguageMode })
-                    }
-                  >
-                    {LANGUAGE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {t(opt.labelKey)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.appearance.themeModeName")}</span>
-                    <span className="setting-desc">{t("settings.appearance.themeModeDesc")}</span>
-                  </div>
-                  <div className="mode-segment" role="group" aria-label={t("settings.appearance.themeModeAria")}>
-                    {(
-                      [
-                        { value: "system", label: t("settings.appearance.system") },
-                        { value: "light", label: t("settings.appearance.light") },
-                        { value: "dark", label: t("settings.appearance.dark") },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        className={`mode-seg-btn${appearance === opt.value ? " is-active" : ""}`}
-                        onClick={() => patchSettings({ appearance: opt.value })}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.appearance.petSizeName")}</span>
-                    <span className="setting-desc">
-                      {windowState?.miniMode
-                        ? t("settings.appearance.petSizeDescMini", { pct: defaultPetScalePct })
-                        : t("settings.appearance.petSizeDescNormal", { pct: defaultPetScalePct })}
-                    </span>
-                  </div>
-                  <div className="inline-controls is-nowrap">
-                    <input
-                      type="range"
-                      aria-label={t("settings.appearance.petSizeSliderAria")}
-                      className="volume-slider"
-                      min={60}
-                      max={180}
-                      step={5}
-                      value={petScalePct}
-                      style={{
-                        "--slider-pct": `${Math.round(((petScalePct - 60) / 120) * 100)}%`,
-                      } as React.CSSProperties}
-                      onChange={(e) => void handleSetPetScale(Number(e.target.value) / 100, false)}
-                    />
-                    <span className="volume-value tabular-nums">{petScalePct}%</span>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={Math.abs(petScale - defaultPetScale) < 0.015}
-                      onClick={() => void handleSetPetScale(defaultPetScale, true)}
-                    >
-                      {t("common.reset")}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.appearance.petOpacityName")}</span>
-                    <span className="setting-desc">{t("settings.appearance.petOpacityDesc")}</span>
-                  </div>
-                  <div className="inline-controls is-nowrap">
-                    <input
-                      type="range"
-                      aria-label={t("settings.appearance.petOpacitySliderAria")}
-                      className="volume-slider"
-                      min={60}
-                      max={100}
-                      step={5}
-                      value={petOpacityPct}
-                      style={{
-                        "--slider-pct": `${Math.round(((petOpacityPct - 60) / 40) * 100)}%`,
-                      } as React.CSSProperties}
-                      onChange={(e) =>
-                        patchSettings({ petOpacity: Number(e.target.value) / 100 })
-                      }
-                    />
-                    <span className="volume-value tabular-nums">{petOpacityPct}%</span>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={petOpacityPct >= 100}
-                      onClick={() => patchSettings({ petOpacity: 1.0 })}
-                    >
-                      {t("common.reset")}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="setting-row theme-picker-row">
-                  <div className="theme-picker-head">
-                    <div className="setting-info">
-                      <span className="setting-name">{t("settings.appearance.themePacksName")}</span>
-                      <span className="setting-desc">{t("settings.appearance.themePacksDesc")}</span>
-                    </div>
-                    <div className="inline-controls">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={importingTheme}
-                        onClick={() => void handleImportThemeZip()}
-                      >
-                        {importingTheme ? t("settings.appearance.importing") : t("settings.appearance.importZip")}
-                      </button>
-                      <button type="button" className="btn" onClick={handleOpenThemesDir}>
-                        {t("settings.appearance.themesDir")}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="theme-card-grid" role="radiogroup" aria-label={t("settings.appearance.themePickerAria")}>
-                    {themes.map((th) => {
-                      const isActive = settings.activeTheme === th.id;
-                      const previewUrl = th.preview
-                        ? buildAssetUrl(th.id, th.preview, themeVersion)
-                        : "";
-                      const isVid = th.preview ? isVideoMedia(th.preview) : false;
-                      const accent = th.primaryColor || "var(--brand-pink)";
-                      const isCustom = Boolean(
-                        th.source && th.source !== "builtin" && th.source !== "embedded",
-                      );
-                      return (
-                        <button
-                          key={th.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={isActive}
-                          className={`theme-card${isActive ? " is-active" : ""}`}
-                          onClick={() => {
-                            if (!isActive) {
-                              patchSettings({ activeTheme: th.id });
-                            }
-                          }}
-                        >
-                          <div
-                            className="theme-card-thumb"
-                            style={{ "--theme-accent": accent } as React.CSSProperties}
-                          >
-                            {previewUrl ? (
-                              isVid ? (
-                                <video
-                                  className="theme-card-img"
-                                  src={previewUrl}
-                                  autoPlay={!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches}
-                                  loop
-                                  muted
-                                  playsInline
-                                  preload="auto"
-                                />
-                              ) : (
-                                <img
-                                  className="theme-card-img"
-                                  src={previewUrl}
-                                  alt={th.name}
-                                  loading="lazy"
-                                  draggable={false}
-                                />
-                              )
-                            ) : (
-                              <span
-                                className="theme-card-swatch"
-                                style={{ background: accent }}
-                                aria-hidden="true"
-                              />
-                            )}
-                          </div>
-
-                          <div className="theme-card-body">
-                            <div className="theme-card-top">
-                              <span className="theme-card-name" title={th.name}>{th.name}</span>
-                            </div>
-                            <span className="theme-card-desc">
-                              {th.description || t("settings.appearance.themeFallbackDesc")}
-                            </span>
-                            <div className="theme-card-footer">
-                              <span className="theme-card-author">by {th.author || "Maidoro"}</span>
-                              {isActive ? (
-                                <span className="theme-card-badge is-active">{t("settings.appearance.badgeActive")}</span>
-                              ) : (
-                                <span className="theme-card-badge">
-                                  {isCustom ? t("settings.appearance.badgeCustom") : t("settings.appearance.badgeBuiltin")}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </section>
-                </>
-              )}
-
-              {section === "advanced" && (
-                <>
-            {/* Global Hotkeys */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-cyan" />
-                  {t("settings.hotkeys.title")}
-                </h2>
-                <div className="inline-controls is-nowrap">
-                  <span className="card-hint">{t("settings.hotkeys.hint")}</span>
-                  {isHotkeysModified && (
-                    <button
-                      type="button"
-                      className="btn btn-xs"
-                      onClick={handleResetHotkeysDefaults}
-                    >
-                      {t("common.resetDefault")}
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="setting-list">{hotkeyRows.map(renderHotkeyRow)}</div>
-            </section>
-
-            {/* Local Notes Sync */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-cyan" />
-                  {t("settings.noteSync.title")}
-                </h2>
-                <span className="card-hint">{t("settings.noteSync.hint")}</span>
-              </div>
-              <div className="setting-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.noteSync.enabledName")}</span>
-                    <span className="setting-desc">{t("settings.noteSync.enabledDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.noteSync.enabledName")}
-                    checked={noteSync.enabled}
-                    onChange={(v) => patchNoteSync({ enabled: v })}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.noteSync.dirName")}</span>
-                    <span className="setting-desc">{t("settings.noteSync.dirDesc")}</span>
-                  </div>
-                  <div className="inline-controls is-nowrap note-sync-control">
-                    <input
-                      type="text"
-                      className="tag-add-input"
-                      placeholder={t("settings.noteSync.dirPlaceholder")}
-                      value={noteDirDraft}
-                      onChange={(e) => setNoteDirDraft(e.target.value)}
-                      onBlur={() => {
-                        const trimmed = noteDirDraft.trim();
-                        if (trimmed !== (noteSync.dir ?? "")) {
-                          patchNoteSync({ dir: trimmed });
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => void handlePickNoteDir()}
-                    >
-                      {t("settings.noteSync.pickDirBtn")}
-                    </button>
-                  </div>
-                </div>
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.noteSync.templateName")}</span>
-                    <span className="setting-desc">{t("settings.noteSync.templateDesc")}</span>
-                  </div>
-                  <input
-                    type="text"
-                    className="tag-add-input note-sync-control"
-                    maxLength={80}
-                    value={noteTemplateDraft}
-                    onChange={(e) => setNoteTemplateDraft(e.target.value)}
-                    onBlur={() => {
-                      const trimmed = noteTemplateDraft.trim();
-                      if (trimmed !== (noteSync.filenameTemplate ?? "")) {
-                        patchNoteSync({ filenameTemplate: trimmed });
-                      }
-                    }}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.noteSync.syncName")}</span>
-                    <span className="setting-desc">{t("settings.noteSync.syncDesc")}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={syncingNote}
-                    onClick={() => void handleSyncDailyNote()}
-                  >
-                    {syncingNote ? t("settings.noteSync.syncing") : t("settings.noteSync.syncBtn")}
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-cyan" />
-                  {t("settings.media.title")}
-                </h2>
-                <span className="card-hint">{t("settings.media.hint")}</span>
-              </div>
-              <div className="setting-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.media.enabledName")}</span>
-                    <span className="setting-desc">{t("settings.media.enabledDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.media.enabledName")}
-                    checked={mediaSync.enabled}
-                    onChange={(v) => patchSettings({ mediaSync: { ...mediaSync, enabled: v } })}
-                  />
-                </div>
-                {(
-                  [
-                    ["playOnFocus", "settings.media.playOnFocus"],
-                    ["pauseOnBreak", "settings.media.pauseOnBreak"],
-                    ["pauseOnTimerStop", "settings.media.pauseOnTimerStop"],
-                    ["resumeAfterBreak", "settings.media.resumeAfterBreak"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <div className={`setting-row${!mediaSync.enabled ? " is-disabled" : ""}`} key={key}>
-                    <div className="setting-info">
-                      <span className="setting-name">{t(label)}</span>
-                    </div>
-                    <Switch
-                      label={t(label)}
-                      checked={mediaSync[key]}
-                      disabled={!mediaSync.enabled}
-                      onChange={(v) => patchSettings({ mediaSync: { ...mediaSync, [key]: v } })}
-                    />
-                  </div>
-                ))}
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.media.status")}</span>
-                    <span className="setting-desc">
-                      {mediaState?.appId || "—"} · {mediaState?.status ?? "unknown"}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      void TestMediaToggle().then(() => GetMediaState().then(setMediaState));
-                    }}
-                  >
-                    {t("settings.media.test")}
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-cyan" />
-                  {t("settings.webhook.title")}
-                </h2>
-                <span className="card-hint">{t("settings.webhook.hint")}</span>
-              </div>
-              <div className="setting-list">
-                {automation.webhooks.length === 0 && (
-                  <div className="setting-row">
-                    <div className="setting-info">
-                      <span className="setting-desc">{t("settings.webhook.empty")}</span>
-                    </div>
-                  </div>
-                )}
-                {automation.webhooks.map((wh) => (
-                  <div className="setting-row" key={wh.id}>
-                    <div className="setting-info">
-                      <span className="setting-name">{wh.name}</span>
-                      <span className="setting-desc">{wh.url}</span>
-                    </div>
-                    <div className="inline-controls is-nowrap">
                       <Switch
-                        label={wh.name}
-                        checked={wh.enabled}
-                        onChange={(v) =>
-                          patchAutomation({
-                            ...automation,
-                            webhooks: automation.webhooks.map((item) =>
-                              item.id === wh.id ? { ...item, enabled: v } : item,
-                            ),
-                          })
-                        }
+                        label={t("settings.autoHide.muteName")}
+                        checked={autoHide.muteSound}
+                        onChange={(v) => patchAutoHide({ muteSound: v })}
                       />
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => {
-                          void TestWebhook(wh.id).then((res) => {
-                            showToast(res.ok ? t("settings.webhook.test") : res.error || t("toast.saveFailed", { err: "webhook" }), !res.ok);
-                          });
-                        }}
-                      >
-                        {t("settings.webhook.test")}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() =>
-                          patchAutomation({
-                            ...automation,
-                            webhooks: automation.webhooks.filter((item) => item.id !== wh.id),
-                          })
-                        }
-                      >
-                        {t("settings.webhook.delete")}
-                      </button>
                     </div>
                   </div>
-                ))}
-                <div className="setting-row webhook-add-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.webhook.add")}</span>
-                  </div>
-                  <div className="webhook-add-grid">
-                    <input
-                      type="text"
-                      className="tag-add-input"
-                      placeholder={t("settings.webhook.name")}
-                      value={webhookNameDraft}
-                      onChange={(e) => setWebhookNameDraft(e.target.value)}
-                    />
-                    <input
-                      type="text"
-                      className="tag-add-input"
-                      placeholder={t("settings.webhook.url")}
-                      value={webhookUrlDraft}
-                      onChange={(e) => setWebhookUrlDraft(e.target.value)}
-                    />
-                    <input
-                      type="text"
-                      className="tag-add-input"
-                      placeholder={t("settings.webhook.secret")}
-                      value={webhookSecretDraft}
-                      onChange={(e) => setWebhookSecretDraft(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => {
-                        const url = webhookUrlDraft.trim();
-                        if (!url) return;
-                        const next: WebhookTarget = {
-                          id: `wh-${Date.now()}`,
-                          name: webhookNameDraft.trim() || url,
-                          url,
-                          enabled: true,
-                          secret: webhookSecretDraft.trim() || undefined,
-                        };
-                        patchAutomation({
-                          ...automation,
-                          webhooks: [...automation.webhooks, next],
-                        });
-                        setWebhookNameDraft("");
-                        setWebhookUrlDraft("");
-                        setWebhookSecretDraft("");
-                      }}
-                    >
-                      {t("settings.webhook.add")}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </section>
 
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot" />
-                  {t("settings.localApi.title")}
-                </h2>
-                <span className="card-hint">{t("settings.localApi.hint")}</span>
-              </div>
-              <div className="setting-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.localApi.enabledName")}</span>
-                    <span className="setting-desc">{t("settings.localApi.enabledDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.localApi.enabledName")}
-                    checked={automation.localApi.enabled}
-                    onChange={(v) =>
-                      patchAutomation({
-                        ...automation,
-                        localApi: { ...automation.localApi, enabled: v },
-                      })
-                    }
-                  />
-                </div>
-                <div className={`setting-row${!automation.localApi.enabled ? " is-disabled" : ""}`}>
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.localApi.portName")}</span>
-                    <span className="setting-desc">
-                      {localApiStatus?.running ? t("settings.localApi.running") : t("settings.localApi.stopped")}
-                    </span>
-                  </div>
-                  <input
-                    type="number"
-                    className="tag-add-input local-api-port-input tabular-nums"
-                    min={1024}
-                    max={65535}
-                    disabled={!automation.localApi.enabled}
-                    value={localPortDraft}
-                    onChange={(e) => setLocalPortDraft(e.target.value)}
-                    onBlur={() => {
-                      const port = Number(localPortDraft);
-                      if (!Number.isFinite(port)) return;
-                      patchAutomation({
-                        ...automation,
-                        localApi: { ...automation.localApi, port },
-                      });
-                    }}
-                  />
-                </div>
-                <div className={`setting-row${!automation.localApi.enabled ? " is-disabled" : ""}`}>
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.localApi.tokenName")}</span>
-                    <span className="setting-desc">{localApiStatus?.token ? "••••••••" : "—"}</span>
-                  </div>
-                  <div className="inline-controls is-nowrap">
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={!automation.localApi.enabled || !localApiStatus?.token}
-                      onClick={() => {
-                        const token = localApiStatus?.token;
-                        if (!token) return;
-                        void copyTextToClipboard(token);
-                      }}
-                    >
-                      {t("settings.localApi.copyBtn")}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={!automation.localApi.enabled}
-                      onClick={() => {
-                        void RegenerateLocalAPIToken().then(() => GetLocalAPIStatus().then(setLocalApiStatus));
-                      }}
-                    >
-                      {t("settings.localApi.regenBtn")}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot" />
-                  {t("settings.plugin.title")}
-                </h2>
-                <span className="card-hint">{t("settings.plugin.hint")}</span>
-              </div>
-              <div className="setting-list">
-                {(plugins ?? []).length === 0 && (
-                  <div className="setting-row">
-                    <div className="setting-info">
-                      <span className="setting-desc">{t("settings.plugin.empty")}</span>
-                    </div>
-                  </div>
-                )}
-                {(plugins ?? []).map((item) => {
-                  const schema = item.manifest.settingsSchema ?? [];
-                  const isEditing = editingPluginId === item.manifest.id;
-                  return (
-                    <div key={item.manifest.id}>
-                      <div className="setting-row">
-                        <div className="setting-info">
-                          <span className="setting-name">
-                            {item.manifest.name} {item.manifest.version}
-                          </span>
-                          <span className="setting-desc">
-                            {item.status}
-                            {item.manifest.permissions?.length
-                              ? ` · ${t("settings.plugin.permissions")}: ${item.manifest.permissions.join(", ")}`
-                              : ""}
-                            {item.lastError ? ` · ${item.lastError}` : ""}
-                          </span>
-                        </div>
-                        <div className="inline-controls is-nowrap">
-                          <Switch
-                            label={item.manifest.name}
-                            checked={item.enabled}
-                            onChange={(v) => {
-                              void SetPluginEnabled(item.manifest.id, v).then(() => ListPlugins().then(setPlugins));
-                            }}
-                          />
-                          {schema.length > 0 && (
+                  {(autoHide.hidePet || autoHide.muteSound) && (
+                    <>
+                      <div className="guard-picker-bar">
+                        <span className="guard-section-label">{t("settings.autoHide.pickerHint")}</span>
+                        <div className="inline-controls">
+                          {showAutoHideWindowPicker && (
                             <button
                               type="button"
-                              className="btn"
-                              onClick={() => {
-                                if (isEditing) {
-                                  setEditingPluginId(null);
-                                  return;
-                                }
-                                void GetPluginSettings(item.manifest.id).then((vals) => {
-                                  setPluginSettingsDraft(vals ?? {});
-                                  setEditingPluginId(item.manifest.id);
-                                });
-                              }}
+                              className="btn btn-ghost"
+                              onClick={() => setShowAutoHideWindowPicker(false)}
                             >
-                              {t("settings.plugin.configure")}
+                              {t("common.close")}
                             </button>
                           )}
                           <button
                             type="button"
                             className="btn"
-                            disabled={!item.enabled}
-                            onClick={() => {
-                              void RestartPlugin(item.manifest.id).then(() => ListPlugins().then(setPlugins));
-                            }}
+                            disabled={loadingAutoHideWindows}
+                            onClick={() => void handleRefreshAutoHideWindows()}
                           >
-                            {t("settings.plugin.restart")}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn"
-                            onClick={() => {
-                              void ReadPluginLog(item.manifest.id, 80).then(setPluginLog);
-                            }}
-                          >
-                            {t("settings.plugin.log")}
+                            {loadingAutoHideWindows
+                              ? t("settings.autoHide.loadingWindows")
+                              : showAutoHideWindowPicker
+                                ? t("settings.autoHide.refreshWindows")
+                                : t("settings.autoHide.readWindows")}
                           </button>
                         </div>
                       </div>
-                      {isEditing && schema.length > 0 && (
-                        <div className="setting-list">
-                          {schema.map((field) => {
-                            const rawVal = pluginSettingsDraft[field.key] ?? field.default;
-                            return (
-                              <div className="setting-row" key={field.key}>
-                                <div className="setting-info">
-                                  <span className="setting-name">{field.label || field.key}</span>
-                                  {field.description && (
-                                    <span className="setting-desc">{field.description}</span>
-                                  )}
-                                </div>
-                                {field.type === "boolean" ? (
-                                  <Switch
-                                    label={field.label || field.key}
-                                    checked={Boolean(rawVal)}
-                                    onChange={(v) =>
-                                      setPluginSettingsDraft((prev) => ({ ...prev, [field.key]: v }))
-                                    }
-                                  />
-                                ) : (
-                                  <input
-                                    type={
-                                      field.type === "secret"
-                                        ? "password"
-                                        : field.type === "number"
-                                          ? "number"
-                                          : "text"
-                                    }
-                                    className="text-input"
-                                    placeholder={field.placeholder ?? ""}
-                                    value={rawVal === undefined || rawVal === null ? "" : String(rawVal)}
-                                    onChange={(e) => {
-                                      const next =
-                                        field.type === "number"
-                                          ? Number(e.target.value)
-                                          : e.target.value;
-                                      setPluginSettingsDraft((prev) => ({ ...prev, [field.key]: next }));
-                                    }}
-                                  />
-                                )}
+
+                      {showAutoHideWindowPicker && (
+                        <div className="guard-window-panel">
+                          <input
+                            type="text"
+                            className="tag-add-input guard-window-search"
+                            placeholder={t("settings.autoHide.searchPlaceholder")}
+                            value={autoHideWindowFilter}
+                            onChange={(e) => setAutoHideWindowFilter(e.target.value)}
+                          />
+                          <div className="guard-window-list">
+                            {filteredAutoHideWindows.length === 0 ? (
+                              <div className="guard-window-empty">
+                                {autoHideOpenWindows.length === 0
+                                  ? t("settings.autoHide.noWindows")
+                                  : t("settings.autoHide.noMatchingWindows")}
                               </div>
-                            );
-                          })}
-                          <div className="setting-row">
-                            <div className="setting-info" />
-                            <button
-                              type="button"
-                              className="btn"
-                              onClick={() => {
-                                void SetPluginSettings(item.manifest.id, pluginSettingsDraft).then((saved) => {
-                                  setPluginSettingsDraft(saved ?? {});
-                                  showToast(t("common.saved"));
-                                });
-                              }}
-                            >
-                              {t("settings.plugin.save")}
-                            </button>
+                            ) : (
+                              filteredAutoHideWindows.map((w, idx) => {
+                                const procAdded = autoHide.whitelistProcesses.some(
+                                  (p) => p.toLowerCase() === w.processName.toLowerCase(),
+                                );
+                                return (
+                                  <div className="guard-window-row" key={`${w.processName}-${idx}`}>
+                                    <div className="guard-window-meta">
+                                      <span className="guard-window-proc">{w.processName}</span>
+                                      <span className="guard-window-title" title={w.title}>
+                                        {w.title}
+                                      </span>
+                                    </div>
+                                    <div className="guard-window-actions">
+                                      <button
+                                        type="button"
+                                        className="btn btn-xs"
+                                        disabled={procAdded}
+                                        onClick={() => handleAddAutoHideProcess(w.processName)}
+                                      >
+                                        {procAdded
+                                          ? t("settings.autoHide.procAdded")
+                                          : t("settings.autoHide.addProcShort")}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })
+                            )}
                           </div>
                         </div>
                       )}
-                    </div>
-                  );
-                })}
-                {pluginLog && (
-                  <div className="setting-row">
-                    <pre className="setting-desc">{pluginLog}</pre>
-                  </div>
-                )}
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.plugin.openDir")}</span>
-                  </div>
-                  <button type="button" className="btn" onClick={() => void OpenPluginsDir()}>
-                    {t("settings.plugin.openDir")}
-                  </button>
-                </div>
-              </div>
-            </section>
 
-            {/* Startup & Safe Data Backup */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot" />
-                  {t("settings.backup.title")}
-                </h2>
-                <span className="card-hint">{t("settings.backup.hint")}</span>
-              </div>
-              <div className="setting-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.backup.openAtLoginName")}</span>
-                    <span className="setting-desc">{t("settings.backup.openAtLoginDesc")}</span>
-                  </div>
-                  <Switch
-                    label={t("settings.backup.openAtLoginName")}
-                    checked={settings.openAtLogin}
-                    onChange={(v) => patchSettings({ openAtLogin: v })}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.backup.exportName")}</span>
-                    <span className="setting-desc">{t("settings.backup.exportDesc")}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={backupBusy}
-                    onClick={() => void handleExportBackup()}
-                  >
-                    {backupBusy ? t("common.processing") : t("settings.backup.exportBtn")}
-                  </button>
-                </div>
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.backup.mergeName")}</span>
-                    <span className="setting-desc">{t("settings.backup.mergeDesc")}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={backupBusy}
-                    onClick={() => void handleImportBackup("merge")}
-                  >
-                    {t("settings.backup.mergeBtn")}
-                  </button>
-                </div>
-              </div>
-            </section>
+                      <div className="guard-block">
+                        <div className="guard-block-head">
+                          <span className="guard-section-label">{t("settings.autoHide.procsLabel")}</span>
+                          <div className="guard-quick-row">
+                            {QUICK_AUTO_HIDE_PROCESSES.map((item) => {
+                              const exists = autoHide.whitelistProcesses.some(
+                                (p) => p.toLowerCase() === item.value,
+                              );
+                              return (
+                                <button
+                                  key={item.value}
+                                  type="button"
+                                  className={`guard-quick-btn${exists ? " is-added" : ""}`}
+                                  disabled={exists}
+                                  onClick={() => handleAddAutoHideProcess(item.value)}
+                                >
+                                  {exists ? "✓" : "+"} {t(item.labelKey)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="tag-chip-list">
+                          {autoHide.whitelistProcesses.map((proc) => (
+                            <div key={proc} className="tag-chip-group">
+                              <span className="tag-chip-static is-mono">{proc}</span>
+                              <button
+                                type="button"
+                                className="tag-chip-remove"
+                                aria-label={t("settings.autoHide.removeProcAria", { proc })}
+                                onClick={() => handleRemoveAutoHideProcess(proc)}
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                        <form
+                          className="tag-add-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleAddAutoHideProcess(newAutoHideProcInput);
+                          }}
+                        >
+                          <input
+                            type="text"
+                            className="tag-add-input"
+                            maxLength={64}
+                            placeholder={t("settings.autoHide.procPlaceholder")}
+                            value={newAutoHideProcInput}
+                            onChange={(e) => setNewAutoHideProcInput(e.target.value)}
+                          />
+                          <button type="submit" className="btn" disabled={!newAutoHideProcInput.trim()}>
+                            {t("settings.autoHide.addProcBtn")}
+                          </button>
+                        </form>
+                      </div>
 
-            {/* Collapsible Developer Tool: Motion & Transition Debug Panel */}
-            <section className="settings-card">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-cyan" />
-                  {t("settings.devTool.title")}
-                </h2>
-                <button
-                  type="button"
-                  className="btn"
-                  aria-expanded={showMotionDebug}
-                  onClick={() => setShowMotionDebug((v) => !v)}
-                >
-                  {showMotionDebug ? t("settings.devTool.collapse") : t("settings.devTool.expand")}
-                </button>
-              </div>
-              <p className="dev-tool-desc">{t("settings.devTool.desc")}</p>
-              {showMotionDebug && (
-                <div className="dev-tool-body">
-                  <Suspense fallback={null}>
-                    <MotionDebugPanel
-                      activeTheme={activeTheme}
-                      themeVersion={themeVersion}
-                      onToast={showToast}
-                    />
-                  </Suspense>
-                </div>
+                      {!isMyGoRuntime() && (
+                        <div className="autohide-preview-bar">
+                          <span className="guard-section-label">{t("settings.autoHide.previewTitle")}</span>
+                          <div className="autohide-preview-actions">
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              onClick={() => SimulateAutoHide("")}
+                            >
+                              {t("settings.autoHide.previewNormal")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              onClick={() => SimulateAutoHide("fullscreen")}
+                            >
+                              {t("settings.autoHide.previewFullscreen")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              onClick={() => SimulateAutoHide("process")}
+                            >
+                              {t("settings.autoHide.previewMeeting")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              onClick={() => ToggleMockUserHidden()}
+                            >
+                              {t("settings.autoHide.previewToggleHidden")}
+                            </button>
+                          </div>
+                          <span className="autohide-preview-state">
+                            {t("settings.autoHide.previewState", {
+                              visible: state.petVisible === false
+                                ? t("settings.autoHide.previewOff")
+                                : t("settings.autoHide.previewOn"),
+                              autoHide: state.autoHideActive
+                                ? t("settings.autoHide.previewOn")
+                                : t("settings.autoHide.previewOff"),
+                              autoMute: state.autoMuteActive
+                                ? t("settings.autoHide.previewOn")
+                                : t("settings.autoHide.previewOff"),
+                            })}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
               )}
-            </section>
 
-            {/* Isolated Maintenance & Danger Zone */}
-            <section className="settings-card is-danger-zone">
-              <div className="card-header">
-                <h2 className="card-title">
-                  <span className="card-dot is-danger" />
-                  {t("settings.danger.title")}
-                </h2>
-                <span className="card-hint">{t("settings.danger.hint")}</span>
-              </div>
-              <div className="setting-list">
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.danger.resetPosName")}</span>
-                    <span className="setting-desc">{t("settings.danger.resetPosDesc")}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => void handleResetPetPosition()}
-                  >
-                    {t("settings.danger.resetPosBtn")}
-                  </button>
-                </div>
-
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.danger.resetAllName")}</span>
-                    <span className="setting-desc">{t("settings.danger.resetAllDesc")}</span>
-                  </div>
-                  {confirmResetAll ? (
+              {/* 5. Shortcuts, Data & Advanced */}
+              {showCard("hotkeys") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot is-cyan" />
+                      {t("settings.hotkeys.title")}
+                    </h2>
                     <div className="inline-controls is-nowrap">
+                      <span className="card-hint">{t("settings.hotkeys.hint")}</span>
+                      {isHotkeysModified && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={handleResetHotkeysDefaults}
+                        >
+                          {t("common.resetDefault")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="setting-list">{hotkeyRows.map(renderHotkeyRow)}</div>
+                </section>
+              )}
+
+              {showCard("noteSync") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot is-cyan" />
+                      {t("settings.noteSync.title")}
+                    </h2>
+                    <span className="card-hint">{t("settings.noteSync.hint")}</span>
+                  </div>
+                  <div className="setting-list">
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.noteSync.enabledName")}</span>
+                        <span className="setting-desc">{t("settings.noteSync.enabledDesc")}</span>
+                      </div>
+                      <Switch
+                        label={t("settings.noteSync.enabledName")}
+                        checked={noteSync.enabled}
+                        onChange={(v) => patchNoteSync({ enabled: v })}
+                      />
+                    </div>
+                    {noteSync.enabled && (
+                      <>
+                        <div className="setting-row">
+                          <div className="setting-info">
+                            <span className="setting-name">{t("settings.noteSync.dirName")}</span>
+                            <span className="setting-desc">{t("settings.noteSync.dirDesc")}</span>
+                          </div>
+                          <div className="inline-controls is-nowrap note-sync-control">
+                            <input
+                              type="text"
+                              className="tag-add-input"
+                              placeholder={t("settings.noteSync.dirPlaceholder")}
+                              value={noteDirDraft}
+                              onChange={(e) => setNoteDirDraft(e.target.value)}
+                              onBlur={() => {
+                                const trimmed = noteDirDraft.trim();
+                                if (trimmed !== (noteSync.dir ?? "")) {
+                                  patchNoteSync({ dir: trimmed });
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="btn"
+                              onClick={() => void handlePickNoteDir()}
+                            >
+                              {t("settings.noteSync.pickDirBtn")}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="setting-row">
+                          <div className="setting-info">
+                            <span className="setting-name">{t("settings.noteSync.templateName")}</span>
+                            <span className="setting-desc">{t("settings.noteSync.templateDesc")}</span>
+                          </div>
+                          <input
+                            type="text"
+                            className="tag-add-input note-sync-control"
+                            maxLength={80}
+                            value={noteTemplateDraft}
+                            onChange={(e) => setNoteTemplateDraft(e.target.value)}
+                            onBlur={() => {
+                              const trimmed = noteTemplateDraft.trim();
+                              if (trimmed !== (noteSync.filenameTemplate ?? "")) {
+                                patchNoteSync({ filenameTemplate: trimmed });
+                              }
+                            }}
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {showCard("backup") && (
+                <section className="settings-card">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot" />
+                      {t("settings.backup.title")}
+                    </h2>
+                    <span className="card-hint">{t("settings.backup.hint")}</span>
+                  </div>
+                  <div className="setting-list">
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.backup.exportName")}</span>
+                        <span className="setting-desc">{t("settings.backup.exportDesc")}</span>
+                      </div>
                       <button
                         type="button"
-                        className="btn"
-                        onClick={() => setConfirmResetAll(false)}
+                        className="btn btn-primary"
+                        disabled={backupBusy}
+                        onClick={() => void handleExportBackup()}
                       >
-                        {t("common.cancel")}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        onClick={() => void handleResetAllDefaults()}
-                      >
-                        {t("settings.danger.resetAllConfirm")}
+                        {backupBusy ? t("common.processing") : t("settings.backup.exportBtn")}
                       </button>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-danger-ghost"
-                      onClick={() => {
-                        setConfirmReplaceBackup(false);
-                        setConfirmResetAll(true);
-                      }}
-                    >
-                      {t("settings.danger.resetAllBtn")}
-                    </button>
-                  )}
-                </div>
-
-                <div className="setting-row">
-                  <div className="setting-info">
-                    <span className="setting-name">{t("settings.danger.replaceBackupName")}</span>
-                    <span className="setting-desc">{t("settings.danger.replaceBackupDesc")}</span>
-                  </div>
-                  {confirmReplaceBackup ? (
-                    <div className="inline-controls is-nowrap">
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.backup.mergeName")}</span>
+                        <span className="setting-desc">{t("settings.backup.mergeDesc")}</span>
+                      </div>
                       <button
                         type="button"
                         className="btn"
                         disabled={backupBusy}
-                        onClick={() => setConfirmReplaceBackup(false)}
+                        onClick={() => void handleImportBackup("merge")}
                       >
-                        {t("common.cancel")}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        disabled={backupBusy}
-                        onClick={() => {
-                          setConfirmReplaceBackup(false);
-                          void handleImportBackup("replace");
-                        }}
-                      >
-                        {t("settings.danger.replaceBackupConfirm")}
+                        {backupBusy ? t("common.processing") : t("settings.backup.mergeBtn")}
                       </button>
                     </div>
-                  ) : (
+                  </div>
+                </section>
+              )}
+
+              {showCard("devIntegrations") && (
+                <section className="settings-card">
+                  <div className="collapsible-bar">
                     <button
                       type="button"
-                      className="btn btn-danger-ghost"
-                      disabled={backupBusy}
-                      onClick={() => {
-                        setConfirmResetAll(false);
-                        setConfirmReplaceBackup(true);
-                      }}
+                      className="collapsible-toggle"
+                      aria-expanded={showDevIntegrations || Boolean(matchedCards?.has("devIntegrations"))}
+                      onClick={() => setShowDevIntegrations((v) => !v)}
                     >
-                      {t("settings.danger.replaceBackupBtn")}
+                      <span>{t("settings.devIntegrations.toggle")}</span>
+                      <span className="collapsible-chevron">
+                        {showDevIntegrations || Boolean(matchedCards?.has("devIntegrations"))
+                          ? t("common.collapse")
+                          : t("common.expand")}
+                      </span>
                     </button>
+                  </div>
+
+                  {(showDevIntegrations || Boolean(matchedCards?.has("devIntegrations"))) && (
+                    <div className="dev-integrations-stack">
+                      {/* Outbound Webhooks */}
+                      <div>
+                        <div className="card-header">
+                          <h3 className="card-title">
+                            <span className="card-dot is-cyan" />
+                            {t("settings.webhook.title")}
+                          </h3>
+                          <span className="card-hint">{t("settings.webhook.hint")}</span>
+                        </div>
+                        <p className="card-hint profile-card-hint">{t("settings.webhook.eventsHint")}</p>
+                        <div className="setting-list">
+                          {automation.webhooks.length === 0 && (
+                            <div className="setting-row">
+                              <div className="setting-info">
+                                <span className="setting-desc">{t("settings.webhook.empty")}</span>
+                              </div>
+                            </div>
+                          )}
+                          {automation.webhooks.map((wh) => (
+                            <div className="setting-row" key={wh.id}>
+                              <div className="setting-info">
+                                <span className="setting-name">{wh.name}</span>
+                                <span className="setting-desc">{wh.url}</span>
+                              </div>
+                              <div className="inline-controls is-nowrap">
+                                <Switch
+                                  label={wh.name}
+                                  checked={wh.enabled}
+                                  onChange={(v) =>
+                                    patchAutomation({
+                                      ...automation,
+                                      webhooks: automation.webhooks.map((item) =>
+                                        item.id === wh.id ? { ...item, enabled: v } : item,
+                                      ),
+                                    })
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  onClick={() => {
+                                    void TestWebhook(wh.id).then((res) => {
+                                      showToast(
+                                        res.ok
+                                          ? t("settings.webhook.test")
+                                          : res.error || t("toast.saveFailed", { err: "webhook" }),
+                                        !res.ok,
+                                      );
+                                    });
+                                  }}
+                                >
+                                  {t("settings.webhook.test")}
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`btn${confirmDeleteWebhookId === wh.id ? " btn-danger" : " btn-danger-ghost"}`}
+                                  onClick={() => handleDeleteWebhookClick(wh.id)}
+                                >
+                                  {confirmDeleteWebhookId === wh.id
+                                    ? t("settings.webhook.deleteConfirm")
+                                    : t("settings.webhook.delete")}
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                          <div className="setting-row webhook-add-row">
+                            <div className="webhook-add-grid">
+                              <input
+                                type="text"
+                                className="tag-add-input"
+                                placeholder={t("settings.webhook.name")}
+                                value={webhookNameDraft}
+                                onChange={(e) => setWebhookNameDraft(e.target.value)}
+                              />
+                              <input
+                                type="text"
+                                className="tag-add-input"
+                                placeholder={t("settings.webhook.url")}
+                                value={webhookUrlDraft}
+                                onChange={(e) => setWebhookUrlDraft(e.target.value)}
+                              />
+                              <input
+                                type="text"
+                                className="tag-add-input"
+                                placeholder={t("settings.webhook.secret")}
+                                value={webhookSecretDraft}
+                                onChange={(e) => setWebhookSecretDraft(e.target.value)}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                disabled={!webhookUrlDraft.trim()}
+                                onClick={() => {
+                                  const url = webhookUrlDraft.trim();
+                                  if (!url) return;
+                                  const next: WebhookTarget = {
+                                    id: `wh-${Date.now()}`,
+                                    name: webhookNameDraft.trim() || url,
+                                    url,
+                                    enabled: true,
+                                    secret: webhookSecretDraft.trim() || undefined,
+                                  };
+                                  patchAutomation({
+                                    ...automation,
+                                    webhooks: [...automation.webhooks, next],
+                                  });
+                                  setWebhookNameDraft("");
+                                  setWebhookUrlDraft("");
+                                  setWebhookSecretDraft("");
+                                }}
+                              >
+                                {t("settings.webhook.add")}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Local API & CLI */}
+                      <div className="setting-list is-divided">
+                        <div className="card-header">
+                          <h3 className="card-title">
+                            <span className="card-dot" />
+                            {t("settings.localApi.title")}
+                          </h3>
+                          <span className="card-hint">{t("settings.localApi.hint")}</span>
+                        </div>
+                        <div className="setting-row">
+                          <div className="setting-info">
+                            <span className="setting-name">{t("settings.localApi.enabledName")}</span>
+                            <span className="setting-desc">{t("settings.localApi.enabledDesc")}</span>
+                          </div>
+                          <Switch
+                            label={t("settings.localApi.enabledName")}
+                            checked={automation.localApi.enabled}
+                            onChange={(v) =>
+                              patchAutomation({
+                                ...automation,
+                                localApi: { ...automation.localApi, enabled: v },
+                              })
+                            }
+                          />
+                        </div>
+                        {automation.localApi.enabled && (
+                          <>
+                            <div className="setting-row">
+                              <div className="setting-info">
+                                <span className="setting-name">{t("settings.localApi.portName")}</span>
+                                <span className="setting-desc">
+                                  {localApiStatus?.running ? t("settings.localApi.running") : t("settings.localApi.stopped")}
+                                  {" · "}
+                                  {t("settings.localApi.portDesc")}
+                                  {localApiStatus?.error ? ` · ${localApiStatus.error}` : ""}
+                                </span>
+                              </div>
+                              <input
+                                type="number"
+                                className="tag-add-input local-api-port-input tabular-nums"
+                                min={1024}
+                                max={65535}
+                                value={localPortDraft}
+                                onChange={(e) => setLocalPortDraft(e.target.value)}
+                                onBlur={() => {
+                                  const port = Number(localPortDraft);
+                                  if (!Number.isInteger(port) || port < 1024 || port > 65535) return;
+                                  if (port !== automation.localApi.port) {
+                                    patchAutomation({
+                                      ...automation,
+                                      localApi: { ...automation.localApi, port },
+                                    });
+                                  }
+                                }}
+                              />
+                            </div>
+                            <div className="setting-row">
+                              <div className="setting-info">
+                                <span className="setting-name">{t("settings.localApi.tokenName")}</span>
+                                <span className="setting-desc">{t("settings.localApi.tokenDesc")}</span>
+                              </div>
+                              <div className="inline-controls is-nowrap">
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  disabled={!localApiStatus?.token}
+                                  onClick={() => {
+                                    const token = localApiStatus?.token;
+                                    if (!token) return;
+                                    void copyTextToClipboard(token);
+                                  }}
+                                >
+                                  {t("settings.localApi.copyBtn")}
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`btn${confirmRegenToken ? " btn-danger" : " btn-danger-ghost"}`}
+                                  onClick={handleRegenTokenClick}
+                                >
+                                  {confirmRegenToken
+                                    ? t("settings.localApi.regenConfirm")
+                                    : t("settings.localApi.regenBtn")}
+                                </button>
+                              </div>
+                            </div>
+                          </>
+                        )}
+                      </div>
+
+                      {/* Plugins */}
+                      <div className="setting-list is-divided">
+                        <div className="card-header">
+                          <h3 className="card-title">
+                            <span className="card-dot" />
+                            {t("settings.plugin.title")}
+                          </h3>
+                          <span className="card-hint">{t("settings.plugin.hint")}</span>
+                        </div>
+                        {(plugins ?? []).length === 0 && (
+                          <div className="setting-row">
+                            <div className="setting-info">
+                              <span className="setting-desc">{t("settings.plugin.empty")}</span>
+                            </div>
+                          </div>
+                        )}
+                        {(plugins ?? []).map((item) => {
+                          const schema = item.manifest.settingsSchema ?? [];
+                          const isEditing = editingPluginId === item.manifest.id;
+                          return (
+                            <div key={item.manifest.id}>
+                              <div className="setting-row">
+                                <div className="setting-info">
+                                  <span className="setting-name">
+                                    {item.manifest.name} {item.manifest.version}
+                                  </span>
+                                  <span className="setting-desc">
+                                    {formatPluginStatus(item.status, item.enabled)}
+                                    {item.manifest.permissions?.length
+                                      ? ` · ${t("settings.plugin.permissions")}: ${item.manifest.permissions.join(", ")}`
+                                      : ""}
+                                    {item.lastError ? ` · ${item.lastError}` : ""}
+                                  </span>
+                                </div>
+                                <div className="inline-controls is-nowrap">
+                                  <Switch
+                                    label={item.manifest.name}
+                                    checked={item.enabled}
+                                    onChange={(v) => {
+                                      void SetPluginEnabled(item.manifest.id, v).then(() =>
+                                        ListPlugins().then(setPlugins),
+                                      );
+                                    }}
+                                  />
+                                  {schema.length > 0 && (
+                                    <button
+                                      type="button"
+                                      className="btn"
+                                      onClick={() => {
+                                        if (isEditing) {
+                                          setEditingPluginId(null);
+                                          setPluginSettingsDirty(false);
+                                          return;
+                                        }
+                                        void GetPluginSettings(item.manifest.id).then((vals) => {
+                                          setPluginSettingsDraft(vals ?? {});
+                                          setPluginSettingsDirty(false);
+                                          setEditingPluginId(item.manifest.id);
+                                        });
+                                      }}
+                                    >
+                                      {t("settings.plugin.configure")}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="btn"
+                                    disabled={!item.enabled}
+                                    onClick={() => {
+                                      void RestartPlugin(item.manifest.id).then(() =>
+                                        ListPlugins().then(setPlugins),
+                                      );
+                                    }}
+                                  >
+                                    {t("settings.plugin.restart")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn"
+                                    onClick={() => {
+                                      void ReadPluginLog(item.manifest.id, 80).then(setPluginLog);
+                                    }}
+                                  >
+                                    {t("settings.plugin.log")}
+                                  </button>
+                                </div>
+                              </div>
+                              {isEditing && schema.length > 0 && (
+                                <div className="setting-list">
+                                  {schema.map((field) => {
+                                    const rawVal = pluginSettingsDraft[field.key] ?? field.default;
+                                    return (
+                                      <div className="setting-row" key={field.key}>
+                                        <div className="setting-info">
+                                          <span className="setting-name">{field.label || field.key}</span>
+                                          {field.description && (
+                                            <span className="setting-desc">{field.description}</span>
+                                          )}
+                                        </div>
+                                        {field.type === "boolean" ? (
+                                          <Switch
+                                            label={field.label || field.key}
+                                            checked={Boolean(rawVal)}
+                                            onChange={(v) => {
+                                              setPluginSettingsDraft((prev) => ({ ...prev, [field.key]: v }));
+                                              setPluginSettingsDirty(true);
+                                            }}
+                                          />
+                                        ) : (
+                                          <input
+                                            type={
+                                              field.type === "secret"
+                                                ? "password"
+                                                : field.type === "number"
+                                                  ? "number"
+                                                  : "text"
+                                            }
+                                            className="text-input"
+                                            placeholder={field.placeholder ?? ""}
+                                            value={rawVal === undefined || rawVal === null ? "" : String(rawVal)}
+                                            onChange={(e) => {
+                                              const next =
+                                                field.type === "number"
+                                                  ? Number(e.target.value)
+                                                  : e.target.value;
+                                              setPluginSettingsDraft((prev) => ({ ...prev, [field.key]: next }));
+                                              setPluginSettingsDirty(true);
+                                            }}
+                                          />
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                  <div className="setting-row">
+                                    <div className="setting-info">
+                                      {pluginSettingsDirty && (
+                                        <span className="unsaved-badge">{t("settings.plugin.unsavedHint")}</span>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className={`btn${pluginSettingsDirty ? " btn-primary" : ""}`}
+                                      onClick={() => {
+                                        void SetPluginSettings(item.manifest.id, pluginSettingsDraft).then(
+                                          (saved) => {
+                                            setPluginSettingsDraft(saved ?? {});
+                                            setPluginSettingsDirty(false);
+                                            showToast(t("common.saved"));
+                                          },
+                                        );
+                                      }}
+                                    >
+                                      {t("settings.plugin.save")}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {pluginLog && (
+                          <div className="setting-row">
+                            <pre className="setting-desc">{pluginLog}</pre>
+                          </div>
+                        )}
+                        <div className="setting-row">
+                          <div className="setting-info">
+                            <span className="setting-desc">{t("settings.plugin.dirDesc")}</span>
+                          </div>
+                          <button type="button" className="btn" onClick={() => void OpenPluginsDir()}>
+                            {t("settings.plugin.openDir")}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Theme Developer Tool */}
+                      <div className="setting-list is-divided">
+                        <div className="card-header">
+                          <h3 className="card-title">
+                            <span className="card-dot is-cyan" />
+                            {t("settings.devTool.title")}
+                          </h3>
+                          <button
+                            type="button"
+                            className="btn"
+                            aria-expanded={showMotionDebug}
+                            onClick={() => setShowMotionDebug((v) => !v)}
+                          >
+                            {showMotionDebug ? t("settings.devTool.collapse") : t("settings.devTool.expand")}
+                          </button>
+                        </div>
+                        <p className="dev-tool-desc">{t("settings.devTool.desc")}</p>
+                        {showMotionDebug && (
+                          <div className="dev-tool-body">
+                            <Suspense fallback={null}>
+                              <MotionDebugPanel
+                                activeTheme={activeTheme}
+                                themeVersion={themeVersion}
+                                onToast={showToast}
+                              />
+                            </Suspense>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   )}
-                </div>
-              </div>
-            </section>
-                </>
+                </section>
+              )}
+
+              {/* Isolated Danger Zone */}
+              {showCard("danger") && (
+                <section className="settings-card is-danger-zone">
+                  <div className="card-header">
+                    <h2 className="card-title">
+                      <span className="card-dot is-danger" />
+                      {t("settings.danger.title")}
+                    </h2>
+                    <span className="card-hint">{t("settings.danger.hint")}</span>
+                  </div>
+                  <div className="setting-list">
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.danger.resetAllName")}</span>
+                        <span className="setting-desc">{t("settings.danger.resetAllDesc")}</span>
+                      </div>
+                      {confirmResetAll ? (
+                        <div className="inline-controls is-nowrap">
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => setConfirmResetAll(false)}
+                          >
+                            {t("common.cancel")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            onClick={() => void handleResetAllDefaults()}
+                          >
+                            {t("settings.danger.resetAllConfirm")}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-danger-ghost"
+                          onClick={() => {
+                            setConfirmReplaceBackup(false);
+                            setConfirmResetAll(true);
+                          }}
+                        >
+                          {t("settings.danger.resetAllBtn")}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="setting-row">
+                      <div className="setting-info">
+                        <span className="setting-name">{t("settings.danger.replaceBackupName")}</span>
+                        <span className="setting-desc">{t("settings.danger.replaceBackupDesc")}</span>
+                      </div>
+                      {confirmReplaceBackup ? (
+                        <div className="inline-controls is-nowrap">
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={backupBusy}
+                            onClick={() => setConfirmReplaceBackup(false)}
+                          >
+                            {t("common.cancel")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            disabled={backupBusy}
+                            onClick={() => {
+                              setConfirmReplaceBackup(false);
+                              void handleImportBackup("replace");
+                            }}
+                          >
+                            {t("settings.danger.replaceBackupConfirm")}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-danger-ghost"
+                          disabled={backupBusy}
+                          onClick={() => {
+                            setConfirmResetAll(false);
+                            setConfirmReplaceBackup(true);
+                          }}
+                        >
+                          {t("settings.danger.replaceBackupBtn")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </section>
               )}
             </main>
           </div>

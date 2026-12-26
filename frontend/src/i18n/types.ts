@@ -106,7 +106,10 @@ export interface Messages {
   "pet.ambientOn": string;
   "pet.customAudioMissing": string;
   "pet.modeCountdownShort": string;
+  "pet.modeCountdownTitle": string;
   "pet.modeStopwatch": string;
+  "pet.modeStopwatchTitle": string;
+  "pet.profilesLabel": string;
   "pet.manageTags": string;
   "pet.editNoteTitle": string; // {note}
   "pet.addNoteTitle": string;
@@ -156,10 +159,18 @@ export interface Messages {
   "settings.winMaximize": string;
   "settings.winClose": string;
   "settings.sidebarAria": string;
+  "settings.navGeneral": string;
   "settings.navFocus": string;
+  "settings.navSound": string;
+  "settings.navGuard": string;
+  "settings.navData": string;
   "settings.navAudio": string;
   "settings.navAppearance": string;
   "settings.navAdvanced": string;
+  "settings.searchPlaceholder": string;
+  "settings.searchClearAria": string;
+  "settings.searchEmpty": string; // {q}
+  "settings.searchCount": string; // {count}
   "settings.stepperDecrease": string; // {label}
   "settings.stepperIncrease": string; // {label}
 
@@ -198,12 +209,16 @@ export interface Messages {
   "settings.rhythm.autoFocusDesc": string;
   "settings.rhythm.overtimeName": string;
   "settings.rhythm.overtimeDesc": string;
+  "settings.rhythm.autoPauseName": string;
+  "settings.rhythm.autoPauseDesc": string;
+  "settings.rhythm.countdownOnlyHint": string;
   "settings.rhythm.pauseOnLockName": string;
   "settings.rhythm.pauseOnLockDesc": string;
   "settings.rhythm.pauseOnIdleName": string;
   "settings.rhythm.pauseOnIdleDesc": string;
   "settings.rhythm.idlePauseLabel": string;
   "settings.rhythm.idlePauseUnit": string;
+  "settings.focusManage.toggle": string; // {profiles}, {tags}
 
   // SettingsPage: Focus Profiles
   "settings.profiles.title": string;
@@ -216,6 +231,7 @@ export interface Messages {
   "settings.profiles.builtin.flow": string;
   "settings.profiles.badgeActive": string;
   "settings.profiles.badgeCustomized": string;
+  "settings.profiles.customizedHint": string;
   "settings.profiles.reapply": string;
   "settings.profiles.apply": string;
   "settings.profiles.edit": string;
@@ -302,6 +318,7 @@ export interface Messages {
   "settings.sound.previewBtn": string;
   "settings.sound.fadeInName": string;
   "settings.sound.fadeInDesc": string;
+  "settings.sound.fadeInDescOff": string;
   "settings.sound.fadeInDurationName": string;
   "settings.sound.fadeInDurationDesc": string;
   "settings.sound.fadeInDurationValue": string; // {sec}
@@ -319,6 +336,8 @@ export interface Messages {
   "settings.ambient.masterDesc": string;
   "settings.ambient.masterAria": string;
   "settings.ambient.customTracksToggle": string;
+  "settings.ambient.extrasToggle": string;
+  "settings.ambient.quickHint": string;
   "settings.ambient.muteTrack": string; // {label}
   "settings.ambient.unmuteTrack": string; // {label}
   "settings.ambient.trackVolumeAria": string; // {label}
@@ -500,14 +519,19 @@ export interface Messages {
   "settings.webhook.add": string;
   "settings.webhook.test": string;
   "settings.webhook.delete": string;
+  "settings.webhook.deleteConfirm": string;
+  "settings.webhook.eventsHint": string;
   "settings.localApi.title": string;
   "settings.localApi.hint": string;
   "settings.localApi.enabledName": string;
   "settings.localApi.enabledDesc": string;
   "settings.localApi.portName": string;
+  "settings.localApi.portDesc": string;
   "settings.localApi.tokenName": string;
+  "settings.localApi.tokenDesc": string;
   "settings.localApi.copyBtn": string;
   "settings.localApi.regenBtn": string;
+  "settings.localApi.regenConfirm": string;
   "settings.localApi.running": string;
   "settings.localApi.stopped": string;
   "settings.media.title": string;
@@ -519,11 +543,22 @@ export interface Messages {
   "settings.media.pauseOnTimerStop": string;
   "settings.media.resumeAfterBreak": string;
   "settings.media.status": string;
+  "settings.media.statePlaying": string;
+  "settings.media.statePaused": string;
+  "settings.media.stateStopped": string;
+  "settings.media.stateUnavailable": string;
   "settings.media.test": string;
+  "settings.devIntegrations.toggle": string;
   "settings.plugin.title": string;
   "settings.plugin.hint": string;
   "settings.plugin.empty": string;
   "settings.plugin.openDir": string;
+  "settings.plugin.dirDesc": string;
+  "settings.plugin.statusRunning": string;
+  "settings.plugin.statusStopped": string;
+  "settings.plugin.statusDisabled": string;
+  "settings.plugin.statusError": string;
+  "settings.plugin.unsavedHint": string;
   "settings.plugin.restart": string;
   "settings.plugin.log": string;
   "settings.plugin.permissions": string;
@@ -577,6 +612,8 @@ export interface Messages {
   "toast.profileLimit": string;
   "toast.rhythmResetNext": string;
   "toast.rhythmReset": string;
+  "toast.soundReset": string;
+  "toast.guardReset": string;
   "toast.hotkeysReset": string;
   "toast.tagExists": string; // {tag}
   "toast.tagLimit": string;
