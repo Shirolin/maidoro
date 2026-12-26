@@ -1,12 +1,31 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { GetBootstrap, onStateUpdate, onTimerTick } from "./bridge";
-import { I18nProvider, resolveLocale, translate } from "./i18n";
-import { BreakGuidePage } from "./pages/BreakGuidePage";
-import { NoteFlyoutPage } from "./pages/NoteFlyoutPage";
-import { PetPage } from "./pages/PetPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { TaskFlyoutPage } from "./pages/TaskFlyoutPage";
+import {
+  I18nProvider,
+  isLocaleLoaded,
+  loadLocale,
+  matchBrowserLocale,
+  resolveLocale,
+  translate,
+} from "./i18n";
 import type { AppStatePayload } from "./types";
+
+const BreakGuidePage = lazy(() =>
+  import("./pages/BreakGuidePage").then((m) => ({ default: m.BreakGuidePage })),
+);
+const NoteFlyoutPage = lazy(() =>
+  import("./pages/NoteFlyoutPage").then((m) => ({ default: m.NoteFlyoutPage })),
+);
+const PetPage = lazy(() => import("./pages/PetPage").then((m) => ({ default: m.PetPage })));
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
+const TaskFlyoutPage = lazy(() =>
+  import("./pages/TaskFlyoutPage").then((m) => ({ default: m.TaskFlyoutPage })),
+);
+
+// Kick off the browser's likely locale chunk in parallel with GetBootstrap.
+void loadLocale(matchBrowserLocale());
 
 type RouteKind = "pet" | "settings" | "note" | "tasks" | "break-guide";
 
@@ -33,6 +52,21 @@ export const App: React.FC = () => {
     () => resolveLocale(state?.settings?.language, state?.effectiveLanguage),
     [state?.settings?.language, state?.effectiveLanguage],
   );
+  const [localeReady, setLocaleReady] = useState(() => isLocaleLoaded(locale));
+
+  useEffect(() => {
+    if (isLocaleLoaded(locale)) {
+      setLocaleReady(true);
+      return;
+    }
+    let active = true;
+    void loadLocale(locale).then(() => {
+      if (active) setLocaleReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [locale]);
 
   useEffect(() => {
     const isTransparentRoute =
@@ -40,6 +74,7 @@ export const App: React.FC = () => {
     document.documentElement.classList.toggle("route-pet", isTransparentRoute);
     document.body.classList.toggle("route-pet", isTransparentRoute);
     document.documentElement.lang = locale;
+    if (!localeReady) return;
     document.title =
       route === "settings"
         ? translate(locale, "app.title.settings")
@@ -50,7 +85,7 @@ export const App: React.FC = () => {
             : route === "break-guide"
               ? translate(locale, "app.title.breakGuide")
               : translate(locale, "app.title.pet");
-  }, [route, locale]);
+  }, [route, locale, localeReady]);
 
   useEffect(() => {
     let active = true;
@@ -82,23 +117,25 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  if (!state) {
+  if (!state || !localeReady) {
     return null;
   }
 
   return (
     <I18nProvider locale={locale}>
-      {route === "settings" ? (
-        <SettingsPage state={state} />
-      ) : route === "note" ? (
-        <NoteFlyoutPage state={state} />
-      ) : route === "tasks" ? (
-        <TaskFlyoutPage state={state} />
-      ) : route === "break-guide" ? (
-        <BreakGuidePage state={state} />
-      ) : (
-        <PetPage state={state} />
-      )}
+      <Suspense fallback={null}>
+        {route === "settings" ? (
+          <SettingsPage state={state} />
+        ) : route === "note" ? (
+          <NoteFlyoutPage state={state} />
+        ) : route === "tasks" ? (
+          <TaskFlyoutPage state={state} />
+        ) : route === "break-guide" ? (
+          <BreakGuidePage state={state} />
+        ) : (
+          <PetPage state={state} />
+        )}
+      </Suspense>
     </I18nProvider>
   );
 };

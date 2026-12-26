@@ -1755,6 +1755,19 @@ func (m *fastDayMapper) dayNumber(t time.Time) int {
 	return civilDayNumber(y, int(mon), d)
 }
 
+func (m *fastDayMapper) dayAndHour(t time.Time) (int, int) {
+	u := t.Unix()
+	if m.alwaysFixed || ((!m.hasStart || u >= m.startUnix) && (!m.hasEnd || u < m.endUnix)) {
+		sec := u + m.offset
+		dayNum := floorDiv86400(sec)
+		rem := sec - int64(dayNum)*86400
+		return dayNum, int(rem / 3600)
+	}
+	local := t.In(m.loc)
+	y, mon, d := local.Date()
+	return civilDayNumber(y, int(mon), d), local.Hour()
+}
+
 const (
 	activeDayBitsWords = 64
 	activeDayBitsSpan  = activeDayBitsWords * 64 // 4096 days (~11.2 years) on stack

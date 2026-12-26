@@ -92,3 +92,53 @@ func BenchmarkTickDeltaAndMarshal(b *testing.B) {
 	}
 	b.ReportMetric(float64(lastSize), "payload_B")
 }
+
+func BenchmarkRenderTrayProgressIcon_Steady(b *testing.B) {
+	snap := timer.Snapshot{
+		State:    timer.StateFocus,
+		Phase:    timer.PhaseFocus,
+		Progress: 0.42,
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := renderTrayProgressIcon(snap, true); err != nil {
+			b.Fatalf("renderTrayProgressIcon: %v", err)
+		}
+	}
+}
+
+func BenchmarkRenderTrayProgressIcon_AllSteps(b *testing.B) {
+	snaps := make([]timer.Snapshot, 0, 21)
+	for step := 0; step <= 20; step++ {
+		snaps = append(snaps, timer.Snapshot{
+			State:    timer.StateFocus,
+			Phase:    timer.PhaseFocus,
+			Progress: float64(step) / 20.0,
+		})
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		snap := snaps[i%len(snaps)]
+		if _, err := renderTrayProgressIcon(snap, true); err != nil {
+			b.Fatalf("renderTrayProgressIcon: %v", err)
+		}
+	}
+}
+
+func BenchmarkRenderTrayProgressIcon_Cold(b *testing.B) {
+	key := trayIconCacheKey{
+		accent:      trayColorFocus,
+		taskbarDark: true,
+		paused:      false,
+		step:        8,
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := renderTrayProgressIconUncached(key); err != nil {
+			b.Fatalf("renderTrayProgressIconUncached: %v", err)
+		}
+	}
+}

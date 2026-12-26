@@ -217,8 +217,43 @@ type loadedTheme struct {
 	manifest          Manifest
 	dialogues         Dialogues
 	dialoguesByLocale map[string]Dialogues
+	base              *loadedTheme
+	hasRawDialogues   bool
 	fsys              fs.FS
 	source            string
+}
+
+func (th *loadedTheme) localeDialogues(loc string) Dialogues {
+	if th == nil || loc == "" {
+		return nil
+	}
+	if th.dialoguesByLocale != nil {
+		if dlg, loaded := th.dialoguesByLocale[loc]; loaded {
+			return dlg
+		}
+	}
+	if th.fsys == nil {
+		return nil
+	}
+	if th.dialoguesByLocale == nil {
+		th.dialoguesByLocale = make(map[string]Dialogues, 2)
+	}
+	var resolved Dialogues
+	var rawLoc Dialogues
+	fileName := "dialogues." + loc + ".json"
+	if data, ok := readFSFile(th.fsys, fileName); ok {
+		if err := json.Unmarshal(data, &rawLoc); err == nil && len(rawLoc) > 0 {
+			var baseLoc Dialogues
+			if th.base != nil {
+				baseLoc = th.base.localeDialogues(loc)
+			}
+			resolved = mergeDialoguesFromBase(rawLoc, baseLoc, th.dialogues)
+		}
+	} else if loc == i18n.ZhCN && th.hasRawDialogues {
+		resolved = th.dialogues
+	}
+	th.dialoguesByLocale[loc] = resolved
+	return resolved
 }
 
 // Options configures a theme Manager.
@@ -575,7 +610,7 @@ func (m *Manager) PickDialogueWithContext(themeID, trigger string, ctx DialogueC
 				continue
 			}
 			if resolvedLocale != "" {
-				if pool := lookupDialoguePool(src.dialoguesByLocale[resolvedLocale], key); len(pool) > 0 {
+				if pool := lookupDialoguePool(src.localeDialogues(resolvedLocale), key); len(pool) > 0 {
 					return pool
 				}
 			}
@@ -1368,29 +1403,13 @@ func loadSingleTheme(dirID string, fsys fs.FS, source string, base *loadedTheme)
 	}
 	dialogues := mergeDialogues(rawDialogues, base)
 
-	dialoguesByLocale := make(map[string]Dialogues)
-	for _, loc := range i18n.SupportedLocales {
-		var rawLoc Dialogues
-		fileName := fmt.Sprintf("dialogues.%s.json", loc)
-		if data, ok := readFSFile(fsys, fileName); ok {
-			if err := json.Unmarshal(data, &rawLoc); err == nil && len(rawLoc) > 0 {
-				var baseLoc Dialogues
-				if base != nil {
-					baseLoc = base.dialoguesByLocale[loc]
-				}
-				dialoguesByLocale[loc] = mergeDialoguesFromBase(rawLoc, baseLoc, dialogues)
-			}
-		} else if loc == i18n.ZhCN && len(rawDialogues) > 0 {
-			dialoguesByLocale[loc] = dialogues
-		}
-	}
-
 	return &loadedTheme{
-		manifest:          manifest,
-		dialogues:         dialogues,
-		dialoguesByLocale: dialoguesByLocale,
-		fsys:              fsys,
-		source:            source,
+		manifest:        manifest,
+		dialogues:       dialogues,
+		base:            base,
+		hasRawDialogues: len(rawDialogues) > 0,
+		fsys:            fsys,
+		source:          source,
 	}
 }
 

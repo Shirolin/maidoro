@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AddManualRecord,
   ApplyFocusProfile,
@@ -85,7 +85,9 @@ import {
 } from "../utils/format";
 import { copyTextToClipboard } from "../utils/clipboard";
 import { playThemeSound } from "../utils/sound";
-import { MotionDebugPanel } from "../components/MotionDebugPanel";
+const MotionDebugPanel = lazy(() =>
+  import("../components/MotionDebugPanel").then((m) => ({ default: m.MotionDebugPanel })),
+);
 import { buildAssetUrl, isVideoMedia } from "../utils/theme";
 import "../styles/settings.css";
 
@@ -4750,11 +4752,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
               <p className="dev-tool-desc">{t("settings.devTool.desc")}</p>
               {showMotionDebug && (
                 <div className="dev-tool-body">
-                  <MotionDebugPanel
-                    activeTheme={activeTheme}
-                    themeVersion={themeVersion}
-                    onToast={showToast}
-                  />
+                  <Suspense fallback={null}>
+                    <MotionDebugPanel
+                      activeTheme={activeTheme}
+                      themeVersion={themeVersion}
+                      onToast={showToast}
+                    />
+                  </Suspense>
                 </div>
               )}
             </section>

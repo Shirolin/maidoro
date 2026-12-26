@@ -218,14 +218,19 @@ func BuildFocusRhythm(records []Record, now time.Time, rangeKey, tag string) Foc
 	}
 
 	type wdAgg struct {
-		focus, sessions, rounds int
-		active                  map[int]struct{}
+		focus, sessions, rounds, activeDays int
 	}
 	var byWeekday [7]wdAgg
-	for i := range byWeekday {
-		byWeekday[i].active = make(map[int]struct{})
-	}
-	allActive := make(map[int]struct{})
+
+	// Fast stack-allocated bitset covering [todayNum-1023, todayNum] (~2.8 years)
+	// with lazy map fallback for dates outside that span.
+	const dayBitsetWords = 16
+	const dayBitsetSpan = dayBitsetWords * 64
+	var seenBits [dayBitsetWords]uint64
+	var seenOverflow map[int]struct{}
+	allActiveCount := 0
+
+	dayMapper := newFastDayMapper(now)
 	byTag := make(map[string]*TagSummary)
 
 	minDayNum, maxDayNum := 0, 0
@@ -247,20 +252,23 @@ func BuildFocusRhythm(records []Record, now time.Time, rangeKey, tag string) Foc
 			}
 		}
 
-		addTagStat(byTag, r)
+		normTag := addTagStat(byTag, r)
 
-		if !rhythmTagMatch(r.Tag, tag) {
-			continue
+		if tag != "" {
+			if tag == RhythmTagUntagged {
+				if normTag != "" {
+					continue
+				}
+			} else if normTag != tag {
+				continue
+			}
 		}
 
-		local := start.In(loc)
-		hour := local.Hour()
+		dayNum, hour := dayMapper.dayAndHour(start)
 		if hour < 0 || hour > 23 {
 			continue
 		}
-		wd := int(local.Weekday())
-		ly, lm, ld := local.Date()
-		dayNum := civilDayNumber(ly, int(lm), ld)
+		wd := weekdayOfDayNum(dayNum)
 
 		hours[hour].FocusSeconds += r.ActualSeconds
 		hours[hour].Sessions++
@@ -280,8 +288,29 @@ func BuildFocusRhythm(records []Record, now time.Time, rangeKey, tag string) Foc
 		if r.Completed {
 			byWeekday[wd].rounds++
 		}
-		byWeekday[wd].active[dayNum] = struct{}{}
-		allActive[dayNum] = struct{}{}
+
+		// Track unique active days once; dayNum uniquely determines weekday.
+		isNewDay := false
+		if off := todayNum - dayNum; off >= 0 && off < dayBitsetSpan {
+			word := off >> 6
+			mask := uint64(1) << (uint(off) & 63)
+			if seenBits[word]&mask == 0 {
+				seenBits[word] |= mask
+				isNewDay = true
+			}
+		} else {
+			if seenOverflow == nil {
+				seenOverflow = make(map[int]struct{})
+			}
+			if _, ok := seenOverflow[dayNum]; !ok {
+				seenOverflow[dayNum] = struct{}{}
+				isNewDay = true
+			}
+		}
+		if isNewDay {
+			allActiveCount++
+			byWeekday[wd].activeDays++
+		}
 
 		totalFocusSec += r.ActualSeconds
 		totalSessions++
@@ -320,7 +349,7 @@ func BuildFocusRhythm(records []Record, now time.Time, rangeKey, tag string) Foc
 			Weekday:         wd,
 			FocusSeconds:    agg.focus,
 			AvgFocusSeconds: avg,
-			ActiveDays:      len(agg.active),
+			ActiveDays:      agg.activeDays,
 			TotalDays:       totalDays,
 			Sessions:        agg.sessions,
 			CompletedRounds: agg.rounds,
@@ -333,7 +362,7 @@ func BuildFocusRhythm(records []Record, now time.Time, rangeKey, tag string) Foc
 		TotalFocusSec:   totalFocusSec,
 		TotalSessions:   totalSessions,
 		CompletedRounds: completedRounds,
-		ActiveDays:      len(allActive),
+		ActiveDays:      allActiveCount,
 		PeakHour:        -1,
 		PeakWeekday:     -1,
 		Hours:           hours,

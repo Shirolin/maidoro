@@ -1,22 +1,48 @@
-import React, { createContext, useContext, useEffect, useMemo } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { Phase, TimerMode } from "../types";
 import { en } from "./locales/en";
-import { ja } from "./locales/ja";
-import { ko } from "./locales/ko";
-import { zhCN } from "./locales/zh-CN";
-import { zhTW } from "./locales/zh-TW";
 import { SUPPORTED_LOCALES, type LanguageSetting, type Locale, type Messages } from "./types";
 
 export { SUPPORTED_LOCALES };
 export type { LanguageSetting, Locale, Messages };
 
-const DICTIONARIES: Record<Locale, Messages> = {
+const DICTIONARIES: Partial<Record<Locale, Messages>> = {
   en,
-  "zh-CN": zhCN,
-  "zh-TW": zhTW,
-  ja,
-  ko,
 };
+
+const LOCALE_LOADERS: Record<Locale, () => Promise<Messages>> = {
+  en: async () => en,
+  "zh-CN": () => import("./locales/zh-CN").then((m) => m.zhCN),
+  "zh-TW": () => import("./locales/zh-TW").then((m) => m.zhTW),
+  ja: () => import("./locales/ja").then((m) => m.ja),
+  ko: () => import("./locales/ko").then((m) => m.ko),
+};
+
+const pendingLoads = new Map<Locale, Promise<Messages>>();
+
+export function isLocaleLoaded(locale: Locale): boolean {
+  return Boolean(DICTIONARIES[locale]);
+}
+
+export function loadLocale(locale: Locale): Promise<Messages> {
+  const cached = DICTIONARIES[locale];
+  if (cached) return Promise.resolve(cached);
+  const inflight = pendingLoads.get(locale);
+  if (inflight) return inflight;
+  const p = LOCALE_LOADERS[locale]()
+    .then((dict) => {
+      DICTIONARIES[locale] = dict;
+      pendingLoads.delete(locale);
+      return dict;
+    })
+    .catch((err) => {
+      pendingLoads.delete(locale);
+      console.error(`[Maidoro] failed to load locale ${locale}:`, err);
+      return en;
+    });
+  pendingLoads.set(locale, p);
+  return p;
+}
 
 export function matchBrowserLocale(raw?: string | null): Locale {
   const s = (raw || (typeof navigator !== "undefined" ? navigator.language : "") || "")
@@ -136,9 +162,20 @@ export const I18nProvider: React.FC<{ locale: Locale; children: React.ReactNode 
   locale,
   children,
 }) => {
+  const [rev, setRev] = useState(0);
+
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.lang = locale;
+    }
+    if (!isLocaleLoaded(locale)) {
+      let active = true;
+      void loadLocale(locale).then(() => {
+        if (active) setRev((n) => n + 1);
+      });
+      return () => {
+        active = false;
+      };
     }
   }, [locale]);
 
@@ -152,7 +189,7 @@ export const I18nProvider: React.FC<{ locale: Locale; children: React.ReactNode 
       phaseLabel: (p, mode) => formatPhaseLabel(locale, p, mode),
       bondTitle: (lv) => formatBondTitle(locale, lv),
     }),
-    [locale],
+    [locale, rev],
   );
   return React.createElement(I18nContext.Provider, { value }, children);
 };

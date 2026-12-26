@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"sync"
 	"unicode/utf16"
 
 	"maidoro/internal/i18n"
@@ -54,32 +55,129 @@ func trayIconKey(activeTheme string, themeVer int64, taskbarDark bool, snap time
 	return fmt.Sprintf("dyn:%s:%s:%t:%t:%d", snap.State, snap.Phase, snap.Overtime, taskbarDark, trayProgressStep(snap))
 }
 
+type trayIconCacheKey struct {
+	accent      color.NRGBA
+	taskbarDark bool
+	paused      bool
+	step        int
+}
+
+type trayPNGBufferPool struct {
+	pool sync.Pool
+}
+
+func (p *trayPNGBufferPool) Get() *png.EncoderBuffer {
+	if v := p.pool.Get(); v != nil {
+		return v.(*png.EncoderBuffer)
+	}
+	return nil
+}
+
+func (p *trayPNGBufferPool) Put(b *png.EncoderBuffer) {
+	p.pool.Put(b)
+}
+
+var (
+	trayIconCacheMu sync.RWMutex
+	trayIconCache   = make(map[trayIconCacheKey][]byte, 32)
+	trayPNGEncoder  = png.Encoder{
+		CompressionLevel: png.BestSpeed,
+		BufferPool:       &trayPNGBufferPool{},
+	}
+	trayImgPool = sync.Pool{
+		New: func() any {
+			return image.NewNRGBA(image.Rect(0, 0, trayIconSize, trayIconSize))
+		},
+	}
+)
+
 func renderTrayProgressIcon(snap timer.Snapshot, taskbarDark bool) ([]byte, error) {
-	img := image.NewNRGBA(image.Rect(0, 0, trayIconSize, trayIconSize))
-	cx := float64(trayIconSize) / 2
-	cy := float64(trayIconSize) / 2
-	accent := trayAccentColor(snap)
+	key := trayIconCacheKey{
+		accent:      trayAccentColor(snap),
+		taskbarDark: taskbarDark,
+		paused:      snap.State == timer.StatePaused,
+		step:        trayProgressStep(snap),
+	}
+
+	trayIconCacheMu.RLock()
+	if cached, ok := trayIconCache[key]; ok {
+		trayIconCacheMu.RUnlock()
+		return cached, nil
+	}
+	trayIconCacheMu.RUnlock()
+
+	data, err := renderTrayProgressIconUncached(key)
+	if err != nil {
+		return nil, err
+	}
+
+	trayIconCacheMu.Lock()
+	if existing, ok := trayIconCache[key]; ok {
+		trayIconCacheMu.Unlock()
+		return existing, nil
+	}
+	trayIconCache[key] = data
+	trayIconCacheMu.Unlock()
+	return data, nil
+}
+
+func renderTrayProgressIconUncached(key trayIconCacheKey) ([]byte, error) {
+	img := trayImgPool.Get().(*image.NRGBA)
+	defer trayImgPool.Put(img)
+
+	const (
+		cx    = float64(trayIconSize) / 2
+		cy    = float64(trayIconSize) / 2
+		start = -math.Pi / 2
+	)
+	accent := key.accent
 	disc := trayDiscLight
 	track := trayTrackLight
-	if taskbarDark {
+	if key.taskbarDark {
 		disc = trayDiscDark
 		track = trayTrackDark
 	}
 
-	step := trayProgressStep(snap)
+	step := key.step
 	sweep := float64(step) / float64(trayProgressBuckets) * 2 * math.Pi
-	const start = -math.Pi / 2
-	paused := snap.State == timer.StatePaused
+	fullArc := sweep >= 2*math.Pi-1e-6
+	sx, sy := cx+trayRingRadius*math.Cos(start), cy+trayRingRadius*math.Sin(start)
+	ex, ey := cx+trayRingRadius*math.Cos(start+sweep), cy+trayRingRadius*math.Sin(start+sweep)
+	paused := key.paused
 
+	pixBuf := img.Pix
+	stride := img.Stride
 	for y := 0; y < trayIconSize; y++ {
 		py := float64(y) + 0.5
+		dy := py - cy
+		rowOff := y * stride
 		for x := 0; x < trayIconSize; x++ {
 			px := float64(x) + 0.5
-			r := math.Hypot(px-cx, py-cy)
+			dx := px - cx
+			r := math.Sqrt(dx*dx + dy*dy)
 			pix := overlayNRGBA(color.NRGBA{}, disc, coverage(r-trayDiscRadius))
 			pix = overlayNRGBA(pix, track, coverage(math.Abs(r-trayRingRadius)-trayRingHalfWidth))
 			if step > 0 {
-				pix = overlayNRGBA(pix, accent, coverage(sdfArc(px, py, cx, cy, r, trayRingRadius, trayRingHalfWidth, start, sweep)))
+				var dArc float64
+				if fullArc {
+					dArc = math.Abs(r-trayRingRadius) - trayRingHalfWidth
+				} else {
+					ang := math.Atan2(dy, dx) - start
+					if ang < 0 {
+						ang += 2 * math.Pi
+					} else if ang >= 2*math.Pi {
+						ang -= 2 * math.Pi
+					}
+					if ang <= sweep {
+						dArc = math.Abs(r-trayRingRadius) - trayRingHalfWidth
+					} else {
+						dArc = math.Min(
+							math.Sqrt((px-sx)*(px-sx)+(py-sy)*(py-sy))-trayRingHalfWidth,
+							math.Sqrt((px-ex)*(px-ex)+(py-ey)*(py-ey))-trayRingHalfWidth,
+						)
+					}
+				}
+				pix = overlayNRGBA(pix, accent, coverage(dArc))
 			}
 			if paused {
 				dL := sdfCapsule(px, py, cx-trayPauseBarOffset, cy-trayPauseBarHalfH, cx-trayPauseBarOffset, cy+trayPauseBarHalfH, trayPauseBarRadius)
@@ -88,12 +186,17 @@ func renderTrayProgressIcon(snap timer.Snapshot, taskbarDark bool) ([]byte, erro
 			} else {
 				pix = overlayNRGBA(pix, accent, coverage(r-trayDotRadius))
 			}
-			img.SetNRGBA(x, y, pix)
+			off := rowOff + x*4
+			pixBuf[off] = pix.R
+			pixBuf[off+1] = pix.G
+			pixBuf[off+2] = pix.B
+			pixBuf[off+3] = pix.A
 		}
 	}
 
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
+	buf.Grow(2048)
+	if err := trayPNGEncoder.Encode(&buf, img); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -171,25 +274,6 @@ func trayAccentColor(snap timer.Snapshot) color.NRGBA {
 	default:
 		return trayColorFocus
 	}
-}
-
-func sdfArc(px, py, cx, cy, r, radius, halfW, start, sweep float64) float64 {
-	if sweep >= 2*math.Pi-1e-6 {
-		return math.Abs(r-radius) - halfW
-	}
-	if sweep <= 0 {
-		return math.Hypot(px-(cx+radius*math.Cos(start)), py-(cy+radius*math.Sin(start))) - halfW
-	}
-	ang := math.Mod(math.Atan2(py-cy, px-cx)-start, 2*math.Pi)
-	if ang < 0 {
-		ang += 2 * math.Pi
-	}
-	if ang <= sweep {
-		return math.Abs(r-radius) - halfW
-	}
-	sx, sy := cx+radius*math.Cos(start), cy+radius*math.Sin(start)
-	ex, ey := cx+radius*math.Cos(start+sweep), cy+radius*math.Sin(start+sweep)
-	return math.Min(math.Hypot(px-sx, py-sy)-halfW, math.Hypot(px-ex, py-ey)-halfW)
 }
 
 func sdfCapsule(px, py, ax, ay, bx, by, radius float64) float64 {

@@ -83,22 +83,6 @@ func unlockedAchievementIDs(list []Achievement) []string {
 	return out
 }
 
-func chronologicalRecordIndices(records []Record) []int {
-	idx := make([]int, len(records))
-	for i := range records {
-		idx[i] = i
-	}
-	sort.SliceStable(idx, func(i, j int) bool {
-		ti := recordTime(&records[idx[i]])
-		tj := recordTime(&records[idx[j]])
-		if ti.Equal(tj) {
-			return idx[i] < idx[j]
-		}
-		return ti.Before(tj)
-	})
-	return idx
-}
-
 func makeAchievement(id string, progress, target int, unlockedAt string) Achievement {
 	a := Achievement{
 		ID:       id,
@@ -112,18 +96,49 @@ func makeAchievement(id string, progress, target int, unlockedAt string) Achieve
 	return a
 }
 
-type streakUnlock struct {
-	longest    int
-	unlockedAt string
+func civilDateFromDayNumber(z int) (int, time.Month, int) {
+	z += 719468
+	era := z / 146097
+	if z < 0 && z%146097 != 0 {
+		era--
+	}
+	doe := z - era*146097
+	yoe := (doe - doe/1460 + doe/36524 - doe/146096) / 365
+	y := yoe + era*400
+	doy := doe - (365*yoe + yoe/4 - yoe/100)
+	mp := (5*doy + 2) / 153
+	d := doy - (153*mp+2)/5 + 1
+	m := mp + 3
+	if mp >= 10 {
+		m = mp - 9
+	}
+	if m <= 2 {
+		y++
+	}
+	return y, time.Month(m), d
 }
 
-func firstStreak7Unlock(dayNums []int, dayDates map[int]string) streakUnlock {
+func formatDayNum(dayNum int) string {
+	y, m, d := civilDateFromDayNumber(dayNum)
+	return formatCivilDate(y, m, d)
+}
+
+type streakUnlock struct {
+	longest       int
+	unlockedDay   int
+	hasUnlockDay  bool
+}
+
+func firstStreak7Unlock(dayNums []int) streakUnlock {
 	if len(dayNums) == 0 {
 		return streakUnlock{}
 	}
 	longest, run := 1, 1
-	unlockedAt := ""
+	res := streakUnlock{longest: 1}
 	for i := 1; i < len(dayNums); i++ {
+		if dayNums[i] == dayNums[i-1] {
+			continue
+		}
 		if dayNums[i] == dayNums[i-1]+1 {
 			run++
 		} else {
@@ -132,89 +147,204 @@ func firstStreak7Unlock(dayNums []int, dayDates map[int]string) streakUnlock {
 		if run > longest {
 			longest = run
 		}
-		if run >= 7 && unlockedAt == "" {
-			unlockedAt = dayDates[dayNums[i]]
+		if run >= 7 && !res.hasUnlockDay {
+			res.unlockedDay = dayNums[i]
+			res.hasUnlockDay = true
 		}
 	}
-	return streakUnlock{longest: longest, unlockedAt: unlockedAt}
+	res.longest = longest
+	return res
+}
+
+type timedDay struct {
+	unixNano int64
+	idx      int
+	dayNum   int
+}
+
+func (a timedDay) before(b timedDay) bool {
+	if a.unixNano != b.unixNano {
+		return a.unixNano < b.unixNano
+	}
+	return a.idx < b.idx
+}
+
+// kthEarliest maintains the k smallest timedDay values in a fixed-size max-heap (0 heap allocs).
+// After pushing all items, when count >= k, buf[0] is the exact k-th earliest item.
+func pushMaxHeap(buf []timedDay, n *int, capK int, item timedDay) {
+	if *n < capK {
+		i := *n
+		buf[i] = item
+		*n = i + 1
+		for i > 0 {
+			p := (i - 1) >> 1
+			if !buf[p].before(buf[i]) {
+				break
+			}
+			buf[p], buf[i] = buf[i], buf[p]
+			i = p
+		}
+		return
+	}
+	if !item.before(buf[0]) {
+		return
+	}
+	buf[0] = item
+	i := 0
+	for {
+		l := (i << 1) + 1
+		if l >= capK {
+			break
+		}
+		largest := l
+		if r := l + 1; r < capK && buf[l].before(buf[r]) {
+			largest = r
+		}
+		if !buf[i].before(buf[largest]) {
+			break
+		}
+		buf[i], buf[largest] = buf[largest], buf[i]
+		i = largest
+	}
+}
+
+func firstStreak7FromActiveDays(s *activeDaySet) streakUnlock {
+	if s.overflow == nil {
+		longest, run := 0, 0
+		res := streakUnlock{}
+		for i := 0; i < activeDayBitsWords; i++ {
+			w := s.bits[i]
+			if w == 0 {
+				run = 0
+				continue
+			}
+			base := s.baseDayNum + i*64
+			for bit := 0; bit < 64; bit++ {
+				if (w & (1 << uint(bit))) != 0 {
+					run++
+					if run > longest {
+						longest = run
+					}
+					if run >= 7 && !res.hasUnlockDay {
+						res.unlockedDay = base + bit
+						res.hasUnlockDay = true
+					}
+				} else {
+					run = 0
+				}
+			}
+		}
+		res.longest = longest
+		return res
+	}
+
+	days := make([]int, 0, len(s.overflow)+64)
+	for i := 0; i < activeDayBitsWords; i++ {
+		w := s.bits[i]
+		if w == 0 {
+			continue
+		}
+		base := s.baseDayNum + i*64
+		for bit := 0; bit < 64; bit++ {
+			if (w & (1 << uint(bit))) != 0 {
+				days = append(days, base+bit)
+			}
+		}
+	}
+	for d := range s.overflow {
+		days = append(days, d)
+	}
+	sort.Ints(days)
+	return firstStreak7Unlock(days)
 }
 
 // SummarizeAchievements derives the six built-in badges from records using now's location
 // for local calendar dates and time-of-day slots. The caller's records slice is not mutated.
 func SummarizeAchievements(records []Record, now time.Time) []Achievement {
-	loc := now.Location()
-	idx := chronologicalRecordIndices(records)
+	dayMapper := newFastDayMapper(now)
+	todayNum := dayMapper.dayNumber(now)
+	activeDays := newActiveDaySet(todayNum)
 
 	completedFocus := 0
-	firstFocusAt := ""
-	centuryAt := ""
+	var firstFocus timedDay
+	var centuryHeap [100]timedDay
+	centuryN := 0
 
 	morningCount := 0
-	morningUnlockAt := ""
+	var morningHeap [5]timedDay
+	morningN := 0
 
 	nightCount := 0
-	nightUnlockAt := ""
+	var firstNight timedDay
 
 	maxStopwatchSec := 0
-	deepFlowAt := ""
+	hasDeepFlow := false
+	var firstDeepFlow timedDay
 
-	activeDays := make(map[int]string)
-	var dayNums []int
-
-	for _, i := range idx {
+	for i := range records {
 		r := &records[i]
-		t := recordTime(r).In(loc)
-		hour := t.Hour()
-		y, m, d := t.Date()
-		date := formatCivilDate(y, m, d)
+		if r.Phase != PhaseFocus {
+			continue
+		}
+		isCompleted := r.Completed
+		isActive := r.ActualSeconds >= 60
+		if !isCompleted && !isActive {
+			continue
+		}
 
-		if r.Phase == PhaseFocus && r.Completed {
+		t := recordTime(r)
+		dayNum, hour := dayMapper.dayAndHour(t)
+
+		if isCompleted {
+			td := timedDay{unixNano: t.UnixNano(), idx: i, dayNum: dayNum}
 			completedFocus++
-			if completedFocus == 1 {
-				firstFocusAt = date
+			if completedFocus == 1 || td.before(firstFocus) {
+				firstFocus = td
 			}
-			if completedFocus == 100 {
-				centuryAt = date
-			}
+			pushMaxHeap(centuryHeap[:], &centuryN, 100, td)
+
 			if hour >= 5 && hour <= 10 {
 				morningCount++
-				if morningCount == 5 {
-					morningUnlockAt = date
-				}
+				pushMaxHeap(morningHeap[:], &morningN, 5, td)
 			}
 			if hour >= 23 || hour < 5 {
 				nightCount++
-				if nightCount == 1 {
-					nightUnlockAt = date
+				if nightCount == 1 || td.before(firstNight) {
+					firstNight = td
 				}
 			}
 			if r.Mode == TimerModeStopwatch {
-				maxStopwatchSec = max(maxStopwatchSec, r.ActualSeconds)
-				if r.ActualSeconds >= deepFlowMinSeconds && deepFlowAt == "" {
-					deepFlowAt = date
+				if r.ActualSeconds > maxStopwatchSec {
+					maxStopwatchSec = r.ActualSeconds
+				}
+				if r.ActualSeconds >= deepFlowMinSeconds && (!hasDeepFlow || td.before(firstDeepFlow)) {
+					hasDeepFlow = true
+					firstDeepFlow = td
 				}
 			}
 		}
 
-		if r.Phase == PhaseFocus && r.ActualSeconds >= 60 {
-			n := civilDayNumber(y, int(m), d)
-			if _, ok := activeDays[n]; !ok {
-				activeDays[n] = date
-				dayNums = append(dayNums, n)
-			}
+		if isActive {
+			activeDays.add(dayNum)
 		}
 	}
 
-	sort.Ints(dayNums)
-	streak := firstStreak7Unlock(dayNums, activeDays)
+	streak := firstStreak7FromActiveDays(&activeDays)
+
+	optDate := func(ok bool, dayNum int) string {
+		if !ok {
+			return ""
+		}
+		return formatDayNum(dayNum)
+	}
 
 	return []Achievement{
-		makeAchievement(AchievementFirstFocus, completedFocus, 1, firstFocusAt),
-		makeAchievement(AchievementMorningReader, morningCount, 5, morningUnlockAt),
-		makeAchievement(AchievementNightOwl, nightCount, 1, nightUnlockAt),
-		makeAchievement(AchievementDeepFlow, maxStopwatchSec/60, deepFlowTargetMinutes, deepFlowAt),
-		makeAchievement(AchievementStreak7, streak.longest, 7, streak.unlockedAt),
-		makeAchievement(AchievementCenturyFocus, completedFocus, 100, centuryAt),
+		makeAchievement(AchievementFirstFocus, completedFocus, 1, optDate(completedFocus >= 1, firstFocus.dayNum)),
+		makeAchievement(AchievementMorningReader, morningCount, 5, optDate(morningCount >= 5, morningHeap[0].dayNum)),
+		makeAchievement(AchievementNightOwl, nightCount, 1, optDate(nightCount >= 1, firstNight.dayNum)),
+		makeAchievement(AchievementDeepFlow, maxStopwatchSec/60, deepFlowTargetMinutes, optDate(hasDeepFlow, firstDeepFlow.dayNum)),
+		makeAchievement(AchievementStreak7, streak.longest, 7, optDate(streak.hasUnlockDay, streak.unlockedDay)),
+		makeAchievement(AchievementCenturyFocus, completedFocus, 100, optDate(completedFocus >= 100, centuryHeap[0].dayNum)),
 	}
 }
 

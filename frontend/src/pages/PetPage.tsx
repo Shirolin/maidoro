@@ -27,12 +27,7 @@ import { useI18n } from "../i18n";
 import { clamp, formatMMSS } from "../utils/format";
 import { DEFAULT_AMBIENT_SETTINGS, ambientMixer } from "../utils/ambient";
 import { playThemeSound } from "../utils/sound";
-import {
-  MOTION_SCENARIOS,
-  createRuntimeProbe,
-  type MotionScenarioId,
-  type RuntimeProbeHandle,
-} from "../utils/transitionAudit";
+import type { MotionScenarioId, RuntimeProbeHandle } from "../utils/transitionAudit";
 import {
   buildAssetUrl,
   isVfxEnabled,
@@ -494,6 +489,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
 
   // Subscribe to motion:command from Settings panel / CLI audit harness
   useEffect(() => {
+    let mounted = true;
     const off = onMotionCommand((cmd) => {
       if (!cmd || !cmd.action) return;
       if (cmd.action === "abort") {
@@ -524,79 +520,83 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         return;
       }
 
-      const scenarioId = cmd.scenario;
-      const scenarioDef = scenarioId ? MOTION_SCENARIOS[scenarioId] : undefined;
-      if (!scenarioId || !scenarioDef || scenarioDef.steps.length === 0) {
-        void MotionDebugReport({
-          ok: false,
+      void import("../utils/transitionAudit").then(({ MOTION_SCENARIOS, createRuntimeProbe }) => {
+        if (!mounted) return;
+        const scenarioId = cmd.scenario;
+        const scenarioDef = scenarioId ? MOTION_SCENARIOS[scenarioId] : undefined;
+        if (!scenarioId || !scenarioDef || scenarioDef.steps.length === 0) {
+          void MotionDebugReport({
+            ok: false,
+            runId: cmd.runId,
+            scenario: scenarioId,
+            reason: tRef.current("pet.rehearsalUnknownScenario"),
+          }).catch(() => {});
+          return;
+        }
+
+        if (rehearsalActiveRef.current) {
+          finishRehearsal({ aborted: true, reason: "superseded" });
+        }
+
+        const dissolve: "staggered" | "linear" =
+          cmd.dissolve === "linear" ? "linear" : "staggered";
+        const blendMs =
+          typeof cmd.blendMs === "number" && Number.isFinite(cmd.blendMs) && cmd.blendMs >= 0
+            ? Math.round(cmd.blendMs)
+            : 75;
+
+        const stackEl = mediaStackRef.current;
+        const probe = stackEl
+          ? createRuntimeProbe(stackEl, {
+              scenarioId,
+              dissolve,
+              blendMs,
+            })
+          : null;
+
+        const timers: number[] = [];
+        rehearsalActiveRef.current = {
           runId: cmd.runId,
           scenario: scenarioId,
-          reason: tRef.current("pet.rehearsalUnknownScenario"),
-        }).catch(() => {});
-        return;
-      }
+          timers,
+          probe,
+        };
 
-      if (rehearsalActiveRef.current) {
-        finishRehearsal({ aborted: true, reason: "superseded" });
-      }
+        const firstStep = scenarioDef.steps[0];
+        const initialState: PetVisualState =
+          firstStep.delayMs <= 0 ? firstStep.state : visualStateRef.current;
 
-      const dissolve: "staggered" | "linear" =
-        cmd.dissolve === "linear" ? "linear" : "staggered";
-      const blendMs =
-        typeof cmd.blendMs === "number" && Number.isFinite(cmd.blendMs) && cmd.blendMs >= 0
-          ? Math.round(cmd.blendMs)
-          : 75;
+        setRehearsal({
+          runId: cmd.runId,
+          scenario: scenarioId,
+          state: initialState,
+          dissolve,
+          blendMs,
+        });
 
-      const stackEl = mediaStackRef.current;
-      const probe = stackEl
-        ? createRuntimeProbe(stackEl, {
-            scenarioId,
-            dissolve,
-            blendMs,
-          })
-        : null;
+        let elapsed = 0;
+        scenarioDef.steps.forEach((step, idx) => {
+          elapsed += Math.max(0, step.delayMs);
+          if (idx === 0 && step.delayMs <= 0) return;
+          const tid = window.setTimeout(() => {
+            if (rehearsalActiveRef.current?.runId !== cmd.runId) return;
+            setRehearsal((prev) =>
+              prev && prev.runId === cmd.runId ? { ...prev, state: step.state } : prev,
+            );
+          }, elapsed);
+          timers.push(tid);
+        });
 
-      const timers: number[] = [];
-      rehearsalActiveRef.current = {
-        runId: cmd.runId,
-        scenario: scenarioId,
-        timers,
-        probe,
-      };
-
-      const firstStep = scenarioDef.steps[0];
-      const initialState: PetVisualState =
-        firstStep.delayMs <= 0 ? firstStep.state : visualStateRef.current;
-
-      setRehearsal({
-        runId: cmd.runId,
-        scenario: scenarioId,
-        state: initialState,
-        dissolve,
-        blendMs,
-      });
-
-      let elapsed = 0;
-      scenarioDef.steps.forEach((step, idx) => {
-        elapsed += Math.max(0, step.delayMs);
-        if (idx === 0 && step.delayMs <= 0) return;
-        const tid = window.setTimeout(() => {
+        const doneTid = window.setTimeout(() => {
           if (rehearsalActiveRef.current?.runId !== cmd.runId) return;
-          setRehearsal((prev) =>
-            prev && prev.runId === cmd.runId ? { ...prev, state: step.state } : prev,
-          );
-        }, elapsed);
-        timers.push(tid);
+          finishRehearsal();
+        }, elapsed + 120);
+        timers.push(doneTid);
       });
-
-      const doneTid = window.setTimeout(() => {
-        if (rehearsalActiveRef.current?.runId !== cmd.runId) return;
-        finishRehearsal();
-      }, elapsed + 120);
-      timers.push(doneTid);
     });
 
     return () => {
+      mounted = false;
       off();
       finishRehearsal({ aborted: true, reason: "unmounted", silent: true });
     };
