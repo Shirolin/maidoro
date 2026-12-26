@@ -551,17 +551,16 @@ func TestBuiltinTransitionsAndCasualIsolation(t *testing.T) {
 		t.Fatalf("mutating returned manifest transitions leaked into manager")
 	}
 
-	// Verify pink-casual v0.4.6 has its own transitions (distinct from pink-maid).
+	// Verify pink-casual v0.4.7 has its own transitions (distinct from pink-maid).
 	pc := mgr.Get("pink-casual")
 	expectedCasual := map[string]TransitionsConfig{
-		"focus":      {Enter: "assets/focus-enter.webm", Exit: "assets/focus-exit.webm", EnterMs: 1625, ExitMs: 1208},
+		"focus":      {Enter: "assets/focus-enter.webm", Exit: "assets/focus-exit.webm", EnterMs: 1625, ExitMs: 2417},
 		"focus-end":  {Enter: "assets/focus-end-enter.webm", Exit: "assets/focus-end-exit.webm", EnterMs: 4000, ExitMs: 250},
-		"break":      {Enter: "assets/break-enter.webm", Exit: "assets/break-exit.webm", EnterMs: 1208, ExitMs: 1125},
-		"long-break": {Enter: "assets/long-break-enter.webm", Exit: "assets/long-break-exit.webm", EnterMs: 1042, ExitMs: 1042},
-		"paused":     {Enter: "assets/paused-enter.webm", Exit: "assets/paused-exit.webm", EnterMs: 1292, ExitMs: 750},
+		"break":      {Enter: "assets/break-enter.webm", Exit: "assets/break-exit.webm", EnterMs: 1208, ExitMs: 2833},
+		"long-break": {Enter: "assets/long-break-enter.webm", Exit: "assets/long-break-exit.webm", EnterMs: 1500, ExitMs: 2500},
+		"paused":     {Enter: "assets/paused-enter.webm", Exit: "assets/paused-exit.webm", EnterMs: 1292, ExitMs: 2750},
 		"celebrate":  {Enter: "assets/celebrate-enter.webm", Exit: "assets/celebrate-exit.webm", EnterMs: 4000, ExitMs: 250},
-		"drag":       {Enter: "assets/drag-enter.webm", Exit: "assets/drag-exit.webm", EnterMs: 1292, ExitMs: 1250},
-		"poke":       {Enter: "assets/poke-enter.webm", Exit: "assets/poke-exit.webm", EnterMs: 4000, ExitMs: 250},
+		"drag":       {Enter: "assets/drag-enter.webm", Exit: "assets/drag-exit.webm", EnterMs: 1333, ExitMs: 2708},
 	}
 	for state, want := range expectedCasual {
 		got := pc.States[state].Transitions
@@ -577,7 +576,7 @@ func TestBuiltinTransitionsAndCasualIsolation(t *testing.T) {
 			}
 		}
 	}
-	for _, state := range []string{"idle", "mini"} {
+	for _, state := range []string{"idle", "poke", "mini"} {
 		if pc.States[state].Transitions != nil {
 			t.Fatalf("pink-casual state %q: expected nil transitions, got %+v", state, pc.States[state].Transitions)
 		}
