@@ -85,6 +85,8 @@ function collectPreloadUrls(
   } else {
     // Settled: preload current state's exit + likely next states' enter clips
     pushExit(activeState);
+    pushEnter("paused");
+    pushEnter("poke");
     switch (activeState) {
       case "idle":
         pushEnter("focus");
@@ -189,9 +191,26 @@ export function usePetTransition(
     const version = versionRef.current;
 
     // 1. Hard interrupts: drag / poke -> zero-delay instant switch (§4)
+    //    If poke defines an enter transition (e.g. pink-casual puts the poke reaction in poke-enter.webm),
+    //    play poke.enter immediately without waiting for the previous state's exit.
     if (isHardInterrupt(visualState)) {
       if (!isHardInterrupt(cur.targetState) && cur.targetState !== "mini") {
         interruptedTargetRef.current = cur.targetState;
+      }
+      if (visualState === "poke") {
+        const pokeEnter = resolveStateTransitions(theme, "poke", version).enter;
+        if (pokeEnter) {
+          commitMachine({
+            phase: "entering",
+            activeState: "poke",
+            targetState: "poke",
+            clip: pokeEnter,
+            clipSeq: nextSeq(),
+            transitionMode: "blend",
+            fallbackSquashSeq: cur.fallbackSquashSeq,
+          });
+          return;
+        }
       }
       commitMachine({
         phase: "settled",
@@ -205,19 +224,23 @@ export function usePetTransition(
       return;
     }
 
-    // 2. Paused -> instant switch in, no exit clip (§4 & §6.3)
+    // 2. Paused -> use transition clips when theme provides them (e.g. pink-casual),
+    //    otherwise instant switch in with no exit clip (§4 & §6.3)
     if (visualState === "paused") {
-      interruptedTargetRef.current = null;
-      commitMachine({
-        phase: "settled",
-        activeState: "paused",
-        targetState: "paused",
-        clip: null,
-        clipSeq: nextSeq(),
-        transitionMode: "cut",
-        fallbackSquashSeq: cur.fallbackSquashSeq,
-      });
-      return;
+      const pausedEnter = resolveStateTransitions(theme, "paused", version).enter;
+      if (!pausedEnter) {
+        interruptedTargetRef.current = null;
+        commitMachine({
+          phase: "settled",
+          activeState: "paused",
+          targetState: "paused",
+          clip: null,
+          clipSeq: nextSeq(),
+          transitionMode: "cut",
+          fallbackSquashSeq: cur.fallbackSquashSeq,
+        });
+        return;
+      }
     }
 
     // 3. Mini mode -> crossfade/scale, no transition clip (§4)
@@ -248,6 +271,22 @@ export function usePetTransition(
     // 5. Mid-transition re-target while playing B.enter (§2.4):
     //    Immediately cancel B.enter and route to C (never flash B loop).
     if (cur.phase === "entering") {
+      if (cur.activeState === "poke") {
+        const savedTarget = interruptedTargetRef.current;
+        interruptedTargetRef.current = null;
+        if (savedTarget === visualState) {
+          commitMachine({
+            phase: "settled",
+            activeState: visualState,
+            targetState: visualState,
+            clip: null,
+            clipSeq: nextSeq(),
+            transitionMode: "blend",
+            fallbackSquashSeq: cur.fallbackSquashSeq,
+          });
+          return;
+        }
+      }
       if (visualState === "idle") {
         commitMachine({
           phase: "settled",
@@ -342,18 +381,21 @@ export function usePetTransition(
       return;
     }
 
-    // 6b. Resuming from paused -> instant switch out, NO enter clip (§4 & §6.3)
+    // 6b. Resuming from paused -> play paused.exit transition if available, otherwise instant switch out
     if (prev === "paused") {
-      commitMachine({
-        phase: "settled",
-        activeState: visualState,
-        targetState: visualState,
-        clip: null,
-        clipSeq: nextSeq(),
-        transitionMode: "cut",
-        fallbackSquashSeq: cur.fallbackSquashSeq,
-      });
-      return;
+      const pausedExit = resolveStateTransitions(theme, "paused", version).exit;
+      if (!pausedExit) {
+        commitMachine({
+          phase: "settled",
+          activeState: visualState,
+          targetState: visualState,
+          clip: null,
+          clipSeq: nextSeq(),
+          transitionMode: "cut",
+          fallbackSquashSeq: cur.fallbackSquashSeq,
+        });
+        return;
+      }
     }
 
     // 6c. Returning from mini mode -> crossfade, NO enter clip (§4)

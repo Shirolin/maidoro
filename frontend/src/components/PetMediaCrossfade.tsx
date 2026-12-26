@@ -319,11 +319,43 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
         };
 
         const rvfcVideo = video as VideoWithRVFC;
+        let onLoadedData: (() => void) | null = null;
+        const cleanupListeners = () => {
+          if (onLoadedData) {
+            video.removeEventListener("loadeddata", onLoadedData);
+            onLoadedData = null;
+          }
+        };
+
+        const scheduleFallback = () => {
+          rvfcFallbackTimerRef.current = window.setTimeout(() => {
+            rvfcFallbackTimerRef.current = null;
+            if (video.readyState >= 2) {
+              finish();
+              return;
+            }
+            // Do not drop the outgoing layer while incoming has not decoded frame 0 yet;
+            // wait for loadeddata with a hard upper bound so a broken clip can never stall.
+            onLoadedData = () => {
+              cleanupListeners();
+              finish();
+            };
+            video.addEventListener("loadeddata", onLoadedData, { once: true });
+            rvfcFallbackTimerRef.current = window.setTimeout(() => {
+              rvfcFallbackTimerRef.current = null;
+              cleanupListeners();
+              finish();
+            }, 400);
+          }, RVFC_FALLBACK_MS);
+        };
+
         if (typeof rvfcVideo.requestVideoFrameCallback === "function") {
           const handle = rvfcVideo.requestVideoFrameCallback(() => {
+            cleanupListeners();
             finish();
           });
           rvfcCleanupRef.current = () => {
+            cleanupListeners();
             if (typeof rvfcVideo.cancelVideoFrameCallback === "function") {
               try {
                 rvfcVideo.cancelVideoFrameCallback(handle);
@@ -332,12 +364,17 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
               }
             }
           };
-          rvfcFallbackTimerRef.current = window.setTimeout(finish, RVFC_FALLBACK_MS);
+          scheduleFallback();
         } else {
           const rafId = window.requestAnimationFrame(() => {
-            finish();
+            if (video.readyState >= 2) {
+              finish();
+            } else {
+              scheduleFallback();
+            }
           });
           rvfcCleanupRef.current = () => {
+            cleanupListeners();
             window.cancelAnimationFrame(rafId);
           };
         }
