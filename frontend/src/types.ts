@@ -277,7 +277,11 @@ export type VfxBadge =
   | "zzz"
   | "music"
   | "pause"
-  | "exclaim";
+  | "exclaim"
+  | "bell"
+  | "hourglass"
+  | "game"
+  | "book";
 
 export interface ThemeColors {
   primary: string;

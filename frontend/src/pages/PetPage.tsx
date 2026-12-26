@@ -23,7 +23,7 @@ import {
 import { OctopusMark } from "../components/OctopusMark";
 import { PetMediaCrossfade, type MediaDebugOptions } from "../components/PetMediaCrossfade";
 import { PetVfxLayer, type VfxBurstEvent, type VfxBurstKind } from "../components/PetVfxLayer";
-import type { AppearanceMode, AppStatePayload, InputRect, PetVisualState, ThemeVariant } from "../types";
+import type { AppearanceMode, AppStatePayload, InputRect, PetVisualState, ThemeVariant, VfxBadge } from "../types";
 import { useI18n } from "../i18n";
 import { clamp, formatMMSS } from "../utils/format";
 import { DEFAULT_AMBIENT_SETTINGS, ambientMixer } from "../utils/ambient";
@@ -448,10 +448,34 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     () => resolveStateConfig(activeTheme, visualState),
     [activeTheme, visualState],
   );
-  const stateBadge = useMemo(
-    () => resolveStateBadge(activeTheme, visualState),
-    [activeTheme, visualState],
-  );
+  const stateBadge = useMemo<VfxBadge>(() => {
+    if (!vfxEnabled) return "none";
+    const base = resolveStateBadge(activeTheme, visualState);
+    if (
+      isDistracted &&
+      visualState !== "poke" &&
+      visualState !== "drag" &&
+      visualState !== "celebrate" &&
+      visualState !== "paused"
+    ) {
+      return "bell";
+    }
+    if (visualState === "focus" && isOvertime) {
+      return "hourglass";
+    }
+    if (base === "none" && visualState === "idle" && shouldPlayAmbient && !state.autoMuteActive) {
+      return "music";
+    }
+    return base;
+  }, [
+    vfxEnabled,
+    activeTheme,
+    visualState,
+    isDistracted,
+    isOvertime,
+    shouldPlayAmbient,
+    state.autoMuteActive,
+  ]);
   const stateFilter = useMemo(
     () => resolveStateFilter(activeTheme, visualState),
     [activeTheme, visualState],
@@ -1517,6 +1541,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     "--pet-anchor": anchorOrigin,
     "--pet-anchor-y": String(anchorY),
     "--pet-opacity": String(effectiveOpacity),
+    "--pet-scale": String(scale),
   } as React.CSSProperties;
 
   const [systemDark, setSystemDark] = useState<boolean>(

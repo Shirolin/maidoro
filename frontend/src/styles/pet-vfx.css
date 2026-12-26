@@ -26,10 +26,10 @@
 /* focus: subtle slow-blinking sparkle at top-right */
 .vfx-sparkle {
   position: absolute;
-  top: 8%;
-  right: 11%;
-  width: 22px;
-  height: 22px;
+  top: 11%;
+  right: 14%;
+  width: calc(22px * var(--pet-scale, 1));
+  height: calc(22px * var(--pet-scale, 1));
   opacity: 0.4;
   animation: vfxSparkleGlow 3.6s ease-in-out infinite;
 }
@@ -46,13 +46,13 @@
   }
 }
 
-/* focus-end: anime light-blue sweat drop sliding down */
+/* focus-end: anime light-blue sweat drop sliding down near temple */
 .vfx-sweat {
   position: absolute;
-  top: 18%;
-  right: 14%;
-  width: 16px;
-  height: 22px;
+  top: 20%;
+  right: 20%;
+  width: calc(16px * var(--pet-scale, 1));
+  height: calc(22px * var(--pet-scale, 1));
   animation: vfxSweatSlide 1.7s cubic-bezier(0.32, 0, 0.25, 1) infinite;
 }
 
@@ -75,13 +75,13 @@
   }
 }
 
-/* break: side teacup + 2 rising steam curves */
+/* break: top-right teacup + 2 rising steam curves */
 .vfx-tea {
   position: absolute;
-  right: 2%;
-  bottom: 24%;
-  width: 34px;
-  height: 44px;
+  top: 7%;
+  right: 11%;
+  width: calc(28px * var(--pet-scale, 1));
+  height: calc(36px * var(--pet-scale, 1));
 }
 
 .vfx-tea-steam-1 {
@@ -114,10 +114,10 @@
 /* long-break: Z -> z -> z floating sleep bubbles */
 .vfx-zzz {
   position: absolute;
-  top: 4%;
-  right: 8%;
-  width: 38px;
-  height: 46px;
+  top: 8%;
+  right: 10%;
+  width: calc(38px * var(--pet-scale, 1));
+  height: calc(46px * var(--pet-scale, 1));
 }
 
 .vfx-zzz-char {
@@ -134,23 +134,23 @@
 }
 
 .vfx-zzz-1 {
-  left: 4px;
-  bottom: 4px;
-  font-size: 16px;
+  left: 10%;
+  bottom: 9%;
+  font-size: calc(16px * var(--pet-scale, 1));
   animation-delay: 0s;
 }
 
 .vfx-zzz-2 {
-  left: 14px;
-  bottom: 12px;
-  font-size: 13px;
+  left: 37%;
+  bottom: 26%;
+  font-size: calc(13px * var(--pet-scale, 1));
   animation-delay: 1.05s;
 }
 
 .vfx-zzz-3 {
-  left: 22px;
-  bottom: 18px;
-  font-size: 10.5px;
+  left: 58%;
+  bottom: 39%;
+  font-size: calc(10.5px * var(--pet-scale, 1));
   animation-delay: 2.1s;
 }
 
@@ -174,15 +174,15 @@
 /* optional music notes badge */
 .vfx-music {
   position: absolute;
-  top: 6%;
-  right: 8%;
-  width: 36px;
-  height: 40px;
+  top: 9%;
+  right: 10%;
+  width: calc(36px * var(--pet-scale, 1));
+  height: calc(40px * var(--pet-scale, 1));
 }
 
 .vfx-note {
   position: absolute;
-  font-size: 15px;
+  font-size: calc(15px * var(--pet-scale, 1));
   font-weight: 700;
   color: var(--pet-primary, #f27b9b);
   text-shadow: 0 1px 3px rgba(255, 255, 255, 0.9);
@@ -191,13 +191,13 @@
 }
 
 .vfx-note-1 {
-  left: 2px;
-  bottom: 4px;
+  left: 6%;
+  bottom: 10%;
 }
 
 .vfx-note-2 {
-  left: 17px;
-  bottom: 8px;
+  left: 47%;
+  bottom: 20%;
   color: var(--pet-accent, #49c6c6);
   animation-delay: 1.25s;
 }
@@ -222,11 +222,11 @@
 /* paused: translucent pause double-bar overhead badge */
 .vfx-pause {
   position: absolute;
-  top: 2%;
+  top: -5%;
   left: 50%;
   transform: translateX(-50%);
-  width: 28px;
-  height: 28px;
+  width: calc(28px * var(--pet-scale, 1));
+  height: calc(28px * var(--pet-scale, 1));
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.84);
   border: 1.5px solid rgba(38, 48, 86, 0.22);
@@ -235,6 +235,11 @@
   justify-content: center;
   box-shadow: 0 3px 10px rgba(38, 48, 86, 0.12);
   animation: vfxPauseDrift 3.6s ease-in-out infinite;
+}
+
+.vfx-pause-icon {
+  width: 44%;
+  height: 44%;
 }
 
 @keyframes vfxPauseDrift {
@@ -249,7 +254,7 @@
   }
 }
 
-/* poke: overhead comic ?! + bilateral blush puffs */
+/* poke: overhead comic ?! */
 .vfx-exclaim-wrap {
   position: absolute;
   inset: 0;
@@ -258,11 +263,11 @@
 
 .vfx-exclaim {
   position: absolute;
-  top: 2%;
+  top: -5%;
   left: 50%;
   transform: translateX(-50%);
-  width: 44px;
-  height: 30px;
+  width: calc(44px * var(--pet-scale, 1));
+  height: calc(30px * var(--pet-scale, 1));
   animation: vfxExclaimPop 1.2s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
 }
 
@@ -288,51 +293,134 @@
   }
 }
 
-.vfx-blush {
+/* distracted: gentle swinging reminder bell */
+.vfx-bell {
   position: absolute;
-  top: 44%;
-  width: 24px;
-  height: 13px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(242, 123, 155, 0.62) 0%, rgba(242, 123, 155, 0) 74%);
-  animation: vfxBlushPulse 1.2s ease-out forwards;
+  top: 11%;
+  right: 15%;
+  width: calc(26px * var(--pet-scale, 1));
+  height: calc(26px * var(--pet-scale, 1));
+  transform-origin: 50% 18%;
+  animation: vfxBellSwing 1.25s ease-in-out infinite;
 }
 
-.vfx-blush-left {
-  left: 16%;
+.vfx-bell-ring {
+  animation: vfxBellRingPulse 1.25s ease-in-out infinite;
 }
 
-.vfx-blush-right {
-  right: 16%;
-}
-
-@keyframes vfxBlushPulse {
-  0% {
-    opacity: 0;
-    transform: scale(0.75);
+@keyframes vfxBellSwing {
+  0%,
+  100% {
+    transform: rotate(0deg);
   }
-  20% {
-    opacity: 0.95;
-    transform: scale(1.08);
+  18% {
+    transform: rotate(-14deg);
+  }
+  38% {
+    transform: rotate(13deg);
+  }
+  56% {
+    transform: rotate(-8deg);
+  }
+  74% {
+    transform: rotate(5deg);
+  }
+  88% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes vfxBellRingPulse {
+  0%,
+  100% {
+    opacity: 0.28;
+  }
+  25%,
+  48% {
+    opacity: 0.92;
   }
   75% {
-    opacity: 0.78;
-    transform: scale(1);
+    opacity: 0.4;
   }
+}
+
+/* overtime focus: gentle floating hourglass */
+.vfx-hourglass {
+  position: absolute;
+  top: 11%;
+  right: 15%;
+  width: calc(21px * var(--pet-scale, 1));
+  height: calc(25px * var(--pet-scale, 1));
+  transform-origin: center center;
+  animation: vfxHourglassFloat 2.8s ease-in-out infinite;
+}
+
+@keyframes vfxHourglassFloat {
+  0%,
   100% {
-    opacity: 0;
-    transform: scale(0.9);
+    opacity: 0.9;
+    transform: translateY(0) rotate(-4deg);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-3px) rotate(4deg);
+  }
+}
+
+/* long-break (gaming): playful bouncing handheld console */
+.vfx-game {
+  position: absolute;
+  top: 11%;
+  right: 11%;
+  width: calc(30px * var(--pet-scale, 1));
+  height: calc(20px * var(--pet-scale, 1));
+  transform-origin: center center;
+  animation: vfxGameBounce 2.2s ease-in-out infinite;
+}
+
+@keyframes vfxGameBounce {
+  0%,
+  100% {
+    opacity: 0.92;
+    transform: translateY(0) rotate(-5deg);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-3.5px) rotate(5deg);
+  }
+}
+
+/* long-break (reading): gentle floating open book */
+.vfx-book {
+  position: absolute;
+  top: 11%;
+  right: 13%;
+  width: calc(26px * var(--pet-scale, 1));
+  height: calc(22px * var(--pet-scale, 1));
+  transform-origin: center center;
+  animation: vfxBookFloat 3s ease-in-out infinite;
+}
+
+@keyframes vfxBookFloat {
+  0%,
+  100% {
+    opacity: 0.9;
+    transform: translateY(0) rotate(-3deg);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-3px) rotate(3deg);
   }
 }
 
 /* celebrate overhead starlight */
 .vfx-celebrate-halo {
   position: absolute;
-  top: 0;
+  top: -6%;
   left: 50%;
   transform: translateX(-50%);
-  width: 56px;
-  height: 26px;
+  width: calc(56px * var(--pet-scale, 1));
+  height: calc(26px * var(--pet-scale, 1));
   animation: vfxHaloTwinkle 1.4s ease-in-out infinite;
 }
 

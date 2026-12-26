@@ -226,7 +226,7 @@ export const PetVfxLayer: React.FC<PetVfxLayerProps> = ({
 
       {badge === "pause" && (
         <div className="vfx-pause">
-          <svg width="12" height="12" viewBox="0 0 14 14" fill="var(--pet-secondary, #263056)">
+          <svg className="vfx-pause-icon" viewBox="0 0 14 14" fill="var(--pet-secondary, #263056)">
             <rect x="2.5" y="2" width="3.2" height="10" rx="1.2" />
             <rect x="8.3" y="2" width="3.2" height="10" rx="1.2" />
           </svg>
@@ -250,9 +250,160 @@ export const PetVfxLayer: React.FC<PetVfxLayerProps> = ({
               ?!
             </text>
           </svg>
-          <span className="vfx-blush vfx-blush-left" />
-          <span className="vfx-blush vfx-blush-right" />
         </div>
+      )}
+
+      {badge === "bell" && !clickThrough && (
+        <svg className="vfx-bell" viewBox="0 0 28 28">
+          <path
+            className="vfx-bell-ring"
+            d="M4.2 10.5 C3.1 12.6 3.1 15.1 4.4 17.1 M23.8 10.5 C24.9 12.6 24.9 15.1 23.6 17.1"
+            fill="none"
+            stroke="var(--pet-primary, #F27B9B)"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+          <circle
+            cx="14"
+            cy="5.2"
+            r="2.1"
+            fill="#FFFFFF"
+            stroke="var(--pet-secondary, #263056)"
+            strokeWidth="1.6"
+          />
+          <circle
+            cx="14"
+            cy="22.4"
+            r="2.3"
+            fill="var(--pet-primary, #F27B9B)"
+            stroke="var(--pet-secondary, #263056)"
+            strokeWidth="1.5"
+          />
+          <path
+            d="M14 6.6 C10.2 6.6 8.2 9.4 8.2 13.4 C8.2 16.4 7.1 18.2 6.1 19.6 C5.8 20.1 6.1 20.8 6.7 20.8 H21.3 C21.9 20.8 22.2 20.1 21.9 19.6 C20.9 18.2 19.8 16.4 19.8 13.4 C19.8 9.4 17.8 6.6 14 6.6 Z"
+            fill="#FFD166"
+            stroke="var(--pet-secondary, #263056)"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M11 10.2 C10.4 11.4 10.2 13 10.3 14.8"
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            opacity="0.88"
+          />
+        </svg>
+      )}
+
+      {badge === "hourglass" && (
+        <svg className="vfx-hourglass" viewBox="0 0 24 28">
+          <path
+            d="M6.5 5.2 H17.5 C17.5 9.8 14.3 12.2 13.1 14 C14.3 15.8 17.5 18.2 17.5 22.8 H6.5 C6.5 18.2 9.7 15.8 10.9 14 C9.7 12.2 6.5 9.8 6.5 5.2 Z"
+            fill="rgba(255, 255, 255, 0.92)"
+            stroke="var(--pet-secondary, #263056)"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+          />
+          <path d="M8.8 8.6 H15.2 C14.5 10.6 13.1 12 12 12.9 C10.9 12 9.5 10.6 8.8 8.6 Z" fill="#FFD166" />
+          <path d="M8.3 21.8 C9.1 19.4 10.6 18.2 12 17.6 C13.4 18.2 14.9 19.4 15.7 21.8 Z" fill="#F6B85C" />
+          <line
+            x1="12"
+            y1="14.2"
+            x2="12"
+            y2="17.2"
+            stroke="#F6B85C"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeDasharray="1.2 1.8"
+          />
+          <rect
+            x="4.8"
+            y="3"
+            width="14.4"
+            height="2.8"
+            rx="1.4"
+            fill="var(--pet-primary, #F27B9B)"
+            stroke="var(--pet-secondary, #263056)"
+            strokeWidth="1.5"
+          />
+          <rect
+            x="4.8"
+            y="22.2"
+            width="14.4"
+            height="2.8"
+            rx="1.4"
+            fill="var(--pet-primary, #F27B9B)"
+            stroke="var(--pet-secondary, #263056)"
+            strokeWidth="1.5"
+          />
+        </svg>
+      )}
+
+      {badge === "game" && (
+        <svg className="vfx-game" viewBox="0 0 34 22">
+          {/* Left Joy-Con (cyan/blue) */}
+          <path
+            d="M7.5 3.2 H10 V18.8 H7.5 C4.2 18.8 2.2 16.6 2.2 13.4 V8.6 C2.2 5.4 4.2 3.2 7.5 3.2 Z"
+            fill="var(--pet-accent, #49C6C6)"
+          />
+          {/* Right Joy-Con (pink/red) */}
+          <path
+            d="M24 3.2 H26.5 C29.8 3.2 31.8 5.4 31.8 8.6 V13.4 C31.8 16.6 29.8 18.8 26.5 18.8 H24 Z"
+            fill="var(--pet-primary, #F27B9B)"
+          />
+          {/* Center screen bezel */}
+          <rect x="10" y="3.2" width="14" height="15.6" fill="var(--pet-secondary, #263056)" />
+          {/* Lit inner screen */}
+          <rect x="11.6" y="5.1" width="10.8" height="11.8" rx="1.2" fill="#FFF7FA" />
+          {/* Sparkle inside screen */}
+          <path
+            d="M17 7.6 L17.9 10.1 L20.4 11 L17.9 11.9 L17 14.4 L16.1 11.9 L13.6 11 L16.1 10.1 Z"
+            fill="#FFD166"
+          />
+          {/* Joy-Con buttons */}
+          <circle cx="6.2" cy="8.4" r="1.4" fill="#FFFFFF" />
+          <circle cx="6.2" cy="13.4" r="1" fill="#FFFFFF" opacity="0.88" />
+          <circle cx="27.8" cy="8.4" r="1" fill="#FFFFFF" opacity="0.88" />
+          <circle cx="27.8" cy="13.4" r="1.4" fill="#FFFFFF" />
+          {/* Outer unified outline */}
+          <rect
+            x="2.2"
+            y="3.2"
+            width="29.6"
+            height="15.6"
+            rx="5.2"
+            fill="none"
+            stroke="var(--pet-secondary, #263056)"
+            strokeWidth="1.8"
+          />
+          <line x1="10" y1="3.4" x2="10" y2="18.6" stroke="var(--pet-secondary, #263056)" strokeWidth="1.5" />
+          <line x1="24" y1="3.4" x2="24" y2="18.6" stroke="var(--pet-secondary, #263056)" strokeWidth="1.5" />
+        </svg>
+      )}
+
+      {badge === "book" && (
+        <svg className="vfx-book" viewBox="0 0 30 24">
+          <path
+            d="M3.5 6.8 C6.8 5.2 11.8 5.4 15 7.4 C18.2 5.4 23.2 5.2 26.5 6.8 V19.6 C23.2 18 18.2 18.2 15 20.2 C11.8 18.2 6.8 18 3.5 19.6 Z"
+            fill="var(--pet-primary, #F27B9B)"
+            stroke="var(--pet-secondary, #263056)"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M5.2 5.4 C8.2 4.1 12.2 4.4 15 6.4 C17.8 4.4 21.8 4.1 24.8 5.4 V17.4 C21.8 16.1 17.8 16.4 15 18.4 C12.2 16.4 8.2 16.1 5.2 17.4 Z"
+            fill="#FFFFFF"
+            stroke="var(--pet-secondary, #263056)"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <line x1="15" y1="6.4" x2="15" y2="18.4" stroke="var(--pet-secondary, #263056)" strokeWidth="1.4" />
+          <path d="M8 9.4 H12.4 M8 12.2 H12.2" stroke="var(--pet-secondary, #263056)" strokeWidth="1.2" strokeLinecap="round" opacity="0.55" />
+          <path d="M17.6 9.4 H22 M17.6 12.2 H21.6" stroke="var(--pet-secondary, #263056)" strokeWidth="1.2" strokeLinecap="round" opacity="0.55" />
+          <path d="M19.8 5 V10.8 L21.2 9.6 L22.6 10.8 V5.3 Z" fill="#FFD166" />
+        </svg>
       )}
 
       {visualState === "celebrate" && !clickThrough && (

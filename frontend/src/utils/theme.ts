@@ -77,6 +77,10 @@ const VALID_BADGES = new Set<string>([
   "music",
   "pause",
   "exclaim",
+  "bell",
+  "hourglass",
+  "game",
+  "book",
 ]);
 
 export function resolveThemeColors(theme?: ThemeManifest | null): ResolvedThemeColors {
