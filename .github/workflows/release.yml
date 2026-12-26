@@ -31,8 +31,23 @@ jobs:
         working-directory: frontend
         run: bun install --frozen-lockfile
 
+      - name: Ensure ffmpeg is available
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --no-progress -y
+          }
+          ffmpeg -version | Select-Object -First 1
+
+      - name: Cache compressed builtin WebM assets
+        uses: actions/cache@v4
+        with:
+          path: .tmp/webm-cache
+          key: ${{ runner.os }}-webm-448-crf32-${{ hashFiles('internal/assets/builtin_themes/**/*.webm') }}
+          restore-keys: |
+            ${{ runner.os }}-webm-448-crf32-
+
       - name: Build & test release binary
-        run: pwsh -File scripts/build.ps1
+        run: pwsh -File scripts/build.ps1 -WebmSize 448 -WebmCrf 32
 
       - name: Generate SHA256 checksum
         run: |
