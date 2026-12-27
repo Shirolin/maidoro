@@ -83,6 +83,20 @@ func BenchmarkStoreStats_5000Records(b *testing.B) {
 	}
 }
 
+func BenchmarkStoreStatsReadOnly_5000Records(b *testing.B) {
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Date(2026, 12, 20, 22, 0, 0, 0, loc)
+	st, _ := setupBenchStore(b, 5000, now)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := st.StatsReadOnly(now, 30); err != nil {
+			b.Fatalf("StatsReadOnly: %v", err)
+		}
+	}
+}
+
 func BenchmarkStoreBondSummary_1000Records(b *testing.B) {
 	loc := time.FixedZone("CST", 8*3600)
 	now := time.Date(2026, 12, 20, 22, 0, 0, 0, loc)

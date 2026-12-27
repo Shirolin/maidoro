@@ -1259,12 +1259,12 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 	var tasks store.TaskQueue
 	if c.store != nil {
 		var err error
-		stats, err = c.store.Stats(now, 30)
+		stats, err = c.store.StatsReadOnly(now, 30)
 		if err != nil {
 			log.Printf("maidoro: load stats failed: %v", err)
 		}
 		stats.Bond.Title = i18n.BondTitle(locale, stats.Bond.Level)
-		tasks, err = c.store.LoadTasks()
+		tasks, err = c.store.LoadTasksReadOnly()
 		if err != nil {
 			log.Printf("maidoro: load tasks failed: %v", err)
 			tasks = store.TaskQueue{Tasks: []store.Task{}}

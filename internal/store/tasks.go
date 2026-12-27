@@ -136,6 +136,12 @@ func (s *Store) LoadTasks() (TaskQueue, error) {
 	return loadCached(s, &s.tasksLoaded, &s.tasks, cloneTaskQueue, s.loadTasksLocked)
 }
 
+// LoadTasksReadOnly returns the cached TaskQueue without cloning Tasks.
+// Callers must not mutate the returned slice.
+func (s *Store) LoadTasksReadOnly() (TaskQueue, error) {
+	return loadCached(s, &s.tasksLoaded, &s.tasks, nil, s.loadTasksLocked)
+}
+
 func (s *Store) loadTasksLocked() (TaskQueue, error) {
 	if s.tasksLoaded {
 		return s.tasks, nil

@@ -1468,8 +1468,18 @@ func (s *Store) WeeklySummary(now time.Time) ([]DaySummary, error) {
 
 // Stats returns today's summary, the 7-day breakdown, and up to recentLimit newest records.
 func (s *Store) Stats(now time.Time, recentLimit int) (StatsSummary, error) {
+	return s.statsQuery(now, recentLimit, cloneStatsSummary)
+}
+
+// StatsReadOnly returns the cached StatsSummary without cloning inner slices.
+// Callers must not mutate any returned slice (Daily, Heatmap, Tags, Recent, Achievements).
+func (s *Store) StatsReadOnly(now time.Time, recentLimit int) (StatsSummary, error) {
+	return s.statsQuery(now, recentLimit, nil)
+}
+
+func (s *Store) statsQuery(now time.Time, recentLimit int, cloneFn func(StatsSummary) StatsSummary) (StatsSummary, error) {
 	key := makeDayCacheKey(now, recentLimit)
-	return cachedQuery(s, &s.statsCache, dayKeyForGen(key), cloneStatsSummary, func(records []Record) StatsSummary {
+	return cachedQuery(s, &s.statsCache, dayKeyForGen(key), cloneFn, func(records []Record) StatsSummary {
 		res := buildStatsSummary(records, now, recentLimit)
 		bondKey := key
 		bondKey.gen = s.recordsGen

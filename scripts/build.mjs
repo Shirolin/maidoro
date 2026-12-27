@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { availableParallelism } from "node:os";
 import {
   chmodSync,
   copyFileSync,
@@ -26,6 +27,7 @@ function parseArgs(argv) {
     version: "",
     webmSize: 448,
     webmCrf: 32,
+    jobs: Math.max(2, Math.min(availableParallelism(), 8)),
     skipTests: false,
     skipFrontend: false,
     pkg: false,
@@ -44,6 +46,8 @@ function parseArgs(argv) {
       opts.webmSize = Number.parseInt(argv[++i], 10) || 0;
     } else if (a === "--webm-crf" && argv[i + 1]) {
       opts.webmCrf = Number.parseInt(argv[++i], 10) || 32;
+    } else if (a === "--jobs" && argv[i + 1]) {
+      opts.jobs = Math.max(1, Number.parseInt(argv[++i], 10) || 1);
     } else if (a === "--skip-tests") {
       opts.skipTests = true;
     } else if (a === "--skip-frontend") {
@@ -69,6 +73,32 @@ function run(cmd, args, options = {}) {
   if (res.status !== 0) {
     process.exit(res.status ?? 1);
   }
+}
+
+function runAsync(cmd, args, options = {}) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(cmd, args, { stdio: "inherit", ...options });
+    child.on("error", (err) => rejectPromise(new Error(`Failed to invoke ${cmd}: ${err.message}`)));
+    child.on("exit", (code) => {
+      if (code !== 0) {
+        rejectPromise(new Error(`${cmd} exited with code ${code ?? 1}`));
+      } else {
+        resolvePromise();
+      }
+    });
+  });
+}
+
+async function runPool(items, concurrency, worker) {
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= items.length) return;
+      await worker(items[idx]);
+    }
+  });
+  await Promise.all(workers);
 }
 
 function hasCommand(cmd) {
@@ -142,138 +172,140 @@ try {
     mkdirSync(backupRoot, { recursive: true });
 
     const nullSink = process.platform === "win32" ? "NUL" : "/dev/null";
-    let cacheHits = 0;
-    let encoded = 0;
     let origBytes = 0;
     let outBytes = 0;
 
+    const items = webmFiles.map((src) => {
+      const hash = sha256File(src);
+      const rel = relative(builtinRoot, src);
+      const cacheOut = join(cacheDir, `${hash}${useHevcAlpha ? ".mov" : ".webm"}`);
+      return { src, hash, rel, cacheOut, hit: existsSync(cacheOut) };
+    });
+    const toEncode = items.filter((it) => !it.hit);
+    const cacheHits = items.length - toEncode.length;
+    const encoded = toEncode.length;
+
     console.log(
-      `==> [3/4] Optimizing ${webmFiles.length} builtin animations for ${opts.os}/${opts.arch} (${useHevcAlpha ? "HEVC-Alpha .mov" : `VP9 .webm ${opts.webmSize}px CRF ${opts.webmCrf}`})...`,
+      `==> [3/4] Optimizing ${webmFiles.length} builtin animations for ${opts.os}/${opts.arch} (${useHevcAlpha ? "HEVC-Alpha .mov" : `VP9 .webm ${opts.webmSize}px CRF ${opts.webmCrf}`}, jobs=${opts.jobs})...`,
     );
 
     const passTmpRoot = join(root, ".tmp", `media-pass-${process.pid}`);
     mkdirSync(passTmpRoot, { recursive: true });
     try {
-      for (const src of webmFiles) {
-        const hash = sha256File(src);
-        const rel = relative(builtinRoot, src);
-        const cacheOut = join(cacheDir, `${hash}${useHevcAlpha ? ".mov" : ".webm"}`);
-        if (existsSync(cacheOut)) {
-          cacheHits++;
+      await runPool(toEncode, opts.jobs, async (item) => {
+        const tmpOut = `${item.cacheOut}.tmp.${process.pid}.${item.hash.slice(0, 8)}${useHevcAlpha ? ".mov" : ".webm"}`;
+        if (useHevcAlpha) {
+          await runAsync("ffmpeg", [
+            "-y",
+            "-v",
+            "error",
+            "-c:v",
+            "libvpx-vp9",
+            "-i",
+            item.src,
+            "-vf",
+            `scale=${opts.webmSize}:${opts.webmSize}:flags=lanczos`,
+            "-c:v",
+            "hevc_videotoolbox",
+            "-pix_fmt",
+            "yuva420p",
+            "-alpha_quality",
+            "0.8",
+            "-tag:v",
+            "hvc1",
+            "-an",
+            tmpOut,
+          ]);
         } else {
-          encoded++;
-          const tmpOut = `${cacheOut}.tmp.${process.pid}${useHevcAlpha ? ".mov" : ".webm"}`;
-          if (useHevcAlpha) {
-            run("ffmpeg", [
-              "-y",
-              "-v",
-              "error",
-              "-c:v",
-              "libvpx-vp9",
-              "-i",
-              src,
-              "-vf",
-              `scale=${opts.webmSize}:${opts.webmSize}:flags=lanczos`,
-              "-c:v",
-              "hevc_videotoolbox",
-              "-pix_fmt",
-              "yuva420p",
-              "-alpha_quality",
-              "0.8",
-              "-tag:v",
-              "hvc1",
-              "-an",
-              tmpOut,
-            ]);
-          } else {
-            const passLog = join(passTmpRoot, hash);
-            run("ffmpeg", [
-              "-y",
-              "-v",
-              "error",
-              "-c:v",
-              "libvpx-vp9",
-              "-i",
-              src,
-              "-vf",
-              `scale=${opts.webmSize}:${opts.webmSize}:flags=lanczos`,
-              "-c:v",
-              "libvpx-vp9",
-              "-pix_fmt",
-              "yuva420p",
-              "-auto-alt-ref",
-              "0",
-              "-b:v",
-              "0",
-              "-crf",
-              String(opts.webmCrf),
-              "-deadline",
-              "good",
-              "-cpu-used",
-              "2",
-              "-row-mt",
-              "1",
-              "-pass",
-              "1",
-              "-passlogfile",
-              passLog,
-              "-an",
-              "-f",
-              "null",
-              nullSink,
-            ]);
-            run("ffmpeg", [
-              "-y",
-              "-v",
-              "error",
-              "-c:v",
-              "libvpx-vp9",
-              "-i",
-              src,
-              "-vf",
-              `scale=${opts.webmSize}:${opts.webmSize}:flags=lanczos`,
-              "-c:v",
-              "libvpx-vp9",
-              "-pix_fmt",
-              "yuva420p",
-              "-auto-alt-ref",
-              "0",
-              "-b:v",
-              "0",
-              "-crf",
-              String(opts.webmCrf),
-              "-deadline",
-              "good",
-              "-cpu-used",
-              "2",
-              "-row-mt",
-              "1",
-              "-pass",
-              "2",
-              "-passlogfile",
-              passLog,
-              "-an",
-              tmpOut,
-            ]);
-          }
-          copyFileSync(tmpOut, cacheOut);
-          rmSync(tmpOut, { force: true });
+          const passLog = join(passTmpRoot, item.hash);
+          await runAsync("ffmpeg", [
+            "-y",
+            "-v",
+            "error",
+            "-c:v",
+            "libvpx-vp9",
+            "-i",
+            item.src,
+            "-vf",
+            `scale=${opts.webmSize}:${opts.webmSize}:flags=lanczos`,
+            "-c:v",
+            "libvpx-vp9",
+            "-pix_fmt",
+            "yuva420p",
+            "-auto-alt-ref",
+            "0",
+            "-b:v",
+            "0",
+            "-crf",
+            String(opts.webmCrf),
+            "-deadline",
+            "good",
+            "-cpu-used",
+            "2",
+            "-row-mt",
+            "1",
+            "-pass",
+            "1",
+            "-passlogfile",
+            passLog,
+            "-an",
+            "-f",
+            "null",
+            nullSink,
+          ]);
+          await runAsync("ffmpeg", [
+            "-y",
+            "-v",
+            "error",
+            "-c:v",
+            "libvpx-vp9",
+            "-i",
+            item.src,
+            "-vf",
+            `scale=${opts.webmSize}:${opts.webmSize}:flags=lanczos`,
+            "-c:v",
+            "libvpx-vp9",
+            "-pix_fmt",
+            "yuva420p",
+            "-auto-alt-ref",
+            "0",
+            "-b:v",
+            "0",
+            "-crf",
+            String(opts.webmCrf),
+            "-deadline",
+            "good",
+            "-cpu-used",
+            "2",
+            "-row-mt",
+            "1",
+            "-pass",
+            "2",
+            "-passlogfile",
+            passLog,
+            "-an",
+            tmpOut,
+          ]);
         }
+        copyFileSync(tmpOut, item.cacheOut);
+        rmSync(tmpOut, { force: true });
+      });
 
-        origBytes += statSync(src).size;
-        outBytes += statSync(cacheOut).size;
-        const backup = join(backupRoot, rel);
+      for (const item of items) {
+        origBytes += statSync(item.src).size;
+        outBytes += statSync(item.cacheOut).size;
+        const backup = join(backupRoot, item.rel);
         mkdirSync(dirname(backup), { recursive: true });
-        copyFileSync(src, backup);
-        swapped.push({ src, backup });
+        copyFileSync(item.src, backup);
+        swapped.push({ src: item.src, backup });
 
         if (useHevcAlpha) {
-          const movDst = src.replace(/\.webm$/i, ".mov");
-          copyFileSync(cacheOut, movDst);
+          const movDst = item.src.replace(/\.webm$/i, ".mov");
+          copyFileSync(item.cacheOut, movDst);
           tempCreated.push(movDst);
-          rmSync(src, { force: true });
+          rmSync(item.src, { force: true });
         } else {
-          copyFileSync(cacheOut, src);
+          copyFileSync(item.cacheOut, item.src);
         }
       }
     } finally {
