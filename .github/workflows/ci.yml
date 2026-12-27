@@ -65,6 +65,7 @@ jobs:
           fi
 
       - name: Build current-platform binaries
+        shell: bash
         run: |
           bun scripts/build.mjs \
             --os ${{ matrix.target_os }} \

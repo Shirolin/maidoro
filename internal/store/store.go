@@ -448,7 +448,11 @@ func normalizeCustomTrack(raw string) (path, name string) {
 	if path == "" || len(path) > maxCustomTrackPathLen || !IsAllowedCustomAudioExt(path) {
 		return "", ""
 	}
-	return path, filepath.Base(path)
+	name = path
+	if idx := strings.LastIndexAny(path, `/\`); idx >= 0 && idx+1 < len(path) {
+		name = path[idx+1:]
+	}
+	return path, name
 }
 
 func normalizeSoundFadeInSec(v float64) float64 {
