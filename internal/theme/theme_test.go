@@ -887,6 +887,30 @@ func TestAssetCacheHeadersAnd304(t *testing.T) {
 	}
 }
 
+func TestResolveFSAssetMovPreference(t *testing.T) {
+	bothDir := t.TempDir()
+	mustWriteFile(t, filepath.Join(bothDir, "assets", "idle.webm"), "WEBM")
+	mustWriteFile(t, filepath.Join(bothDir, "assets", "idle.mov"), "MOV")
+	bothFS := os.DirFS(bothDir)
+
+	if got, ok := resolveFSAssetForOS(bothFS, "assets/idle.webm", "darwin"); !ok || got != "assets/idle.mov" {
+		t.Fatalf("darwin should prefer .mov sibling, got (%q, %v)", got, ok)
+	}
+	if got, ok := resolveFSAssetForOS(bothFS, "assets/idle.webm", "linux"); !ok || got != "assets/idle.webm" {
+		t.Fatalf("linux should keep .webm when present, got (%q, %v)", got, ok)
+	}
+
+	movOnlyDir := t.TempDir()
+	mustWriteFile(t, filepath.Join(movOnlyDir, "assets", "focus-enter.mov"), "MOV")
+	movOnlyFS := os.DirFS(movOnlyDir)
+	if got, ok := resolveTransitionAssetForOS(movOnlyFS, "assets/focus-enter.webm", "darwin"); !ok || got != "assets/focus-enter.mov" {
+		t.Fatalf("transition should resolve .mov replacement, got (%q, %v)", got, ok)
+	}
+	if ct := contentTypeForName("assets/focus-enter.mov"); ct != "video/quicktime" {
+		t.Fatalf("expected video/quicktime, got %q", ct)
+	}
+}
+
 func createTestZip(t *testing.T, zipPath string, files map[string]string) {
 	t.Helper()
 	f, err := os.Create(zipPath)

@@ -100,8 +100,30 @@ export function isVfxEnabled(theme?: ThemeManifest | null): boolean {
   return theme?.vfxEnabled !== false;
 }
 
+let runtimePlatform = "";
+let runtimeMediaBaseUrl = "";
+
+export function configureMediaRuntime(platform?: string, mediaBaseUrl?: string): void {
+  runtimePlatform = (platform ?? "").trim().toLowerCase();
+  runtimeMediaBaseUrl = (mediaBaseUrl ?? "").trim().replace(/\/+$/, "");
+}
+
+export function getRuntimePlatform(): string {
+  return runtimePlatform;
+}
+
+export function getMediaBaseUrl(): string {
+  return runtimeMediaBaseUrl;
+}
+
 export function isVideoMedia(fileOrUrl: string): boolean {
   if (!fileOrUrl) return false;
+  const clean = fileOrUrl.split(/[?#]/)[0].toLowerCase();
+  return clean.endsWith(".webm") || clean.endsWith(".mov");
+}
+
+function isUnsupportedAlphaVideoOnCurrentPlatform(fileOrUrl: string): boolean {
+  if (runtimePlatform !== "darwin" || !fileOrUrl) return false;
   const clean = fileOrUrl.split(/[?#]/)[0].toLowerCase();
   return clean.endsWith(".webm");
 }
@@ -163,27 +185,29 @@ export function resolveStateTransitions(
   const enterFile = typeof tr.enter === "string" ? tr.enter.trim() : "";
   const exitFile = typeof tr.exit === "string" ? tr.exit.trim() : "";
 
-  const enter: ResolvedTransitionClip | null = enterFile
-    ? {
-        url: buildAssetUrl(themeId, enterFile, version),
-        durationMs:
-          typeof tr.enterMs === "number" && Number.isFinite(tr.enterMs) && tr.enterMs > 0
-            ? tr.enterMs
-            : DEFAULT_TRANSITION_DURATION_MS,
-        isVideo: isVideoMedia(enterFile),
-      }
-    : null;
+  const enter: ResolvedTransitionClip | null =
+    enterFile && !isUnsupportedAlphaVideoOnCurrentPlatform(enterFile)
+      ? {
+          url: buildAssetUrl(themeId, enterFile, version),
+          durationMs:
+            typeof tr.enterMs === "number" && Number.isFinite(tr.enterMs) && tr.enterMs > 0
+              ? tr.enterMs
+              : DEFAULT_TRANSITION_DURATION_MS,
+          isVideo: isVideoMedia(enterFile),
+        }
+      : null;
 
-  const exit: ResolvedTransitionClip | null = exitFile
-    ? {
-        url: buildAssetUrl(themeId, exitFile, version),
-        durationMs:
-          typeof tr.exitMs === "number" && Number.isFinite(tr.exitMs) && tr.exitMs > 0
-            ? tr.exitMs
-            : DEFAULT_TRANSITION_DURATION_MS,
-        isVideo: isVideoMedia(exitFile),
-      }
-    : null;
+  const exit: ResolvedTransitionClip | null =
+    exitFile && !isUnsupportedAlphaVideoOnCurrentPlatform(exitFile)
+      ? {
+          url: buildAssetUrl(themeId, exitFile, version),
+          durationMs:
+            typeof tr.exitMs === "number" && Number.isFinite(tr.exitMs) && tr.exitMs > 0
+              ? tr.exitMs
+              : DEFAULT_TRANSITION_DURATION_MS,
+          isVideo: isVideoMedia(exitFile),
+        }
+      : null;
 
   return { enter, exit };
 }
@@ -199,14 +223,16 @@ function deriveStaticFallbackFile(cfg: ThemeStateConfig): string {
     return cfg.static.trim();
   }
   if (isVideoMedia(cfg.image)) {
-    return cfg.image.replace(/\.webm$/i, ".png");
+    return cfg.image.replace(/\.(webm|mov)$/i, ".png");
   }
   return cfg.image;
 }
 
 /**
  * Resolves the active media (video or image), fallback static PNG, motionMode, and loop flag
- * for a given visual state, supporting v0.3.0 native WebM/WebP animation and v0.2.0 procedural PNGs.
+ * for a given visual state, supporting v0.3.0 native WebM/HEVC-Alpha/WebP animation and
+ * v0.2.0 procedural PNGs. On macOS WKWebView, third-party .webm-only packs without .mov
+ * siblings degrade gracefully to static artwork + procedural CSS motion instead of a black box.
  */
 export function resolveStateMedia(
   theme: ThemeManifest | null | undefined,
@@ -218,6 +244,16 @@ export function resolveStateMedia(
   const motionMode = resolveMotionMode(cfg);
   const fallbackFile = deriveStaticFallbackFile(cfg);
   const fallbackStaticUrl = buildAssetUrl(themeId, fallbackFile, version);
+
+  if (isUnsupportedAlphaVideoOnCurrentPlatform(cfg.image)) {
+    return {
+      url: fallbackStaticUrl,
+      fallbackStaticUrl,
+      isVideo: false,
+      motionMode: "procedural",
+      loop: true,
+    };
+  }
 
   // Native frame-by-frame video/animated image mode: use cfg.image directly
   if (motionMode === "native") {
@@ -362,21 +398,23 @@ export function buildAssetUrl(themeId: string, file: string, version: number): s
     file.startsWith("data:") ||
     file.startsWith("http://") ||
     file.startsWith("https://") ||
-    file.startsWith("blob:") ||
-    file.startsWith("/theme/")
+    file.startsWith("blob:")
   ) {
     return file;
   }
+  if (file.startsWith("/theme/")) {
+    return `${runtimeMediaBaseUrl}${file}`;
+  }
   const cleanFile = file.replace(/^\/+/, "").replace(/^assets\//, "");
-  return `/theme/${encodeURIComponent(themeId)}/assets/${cleanFile}?v=${version}`;
+  return `${runtimeMediaBaseUrl}/theme/${encodeURIComponent(themeId)}/assets/${cleanFile}?v=${version}`;
 }
 
 export function buildSoundUrl(themeId: string, name: string, version: number): string {
   const clean = name.replace(/^\/+/, "").replace(/^sounds\//, "");
-  return `/theme/${encodeURIComponent(themeId)}/sounds/${encodeURIComponent(clean)}?v=${version}`;
+  return `${runtimeMediaBaseUrl}/theme/${encodeURIComponent(themeId)}/sounds/${encodeURIComponent(clean)}?v=${version}`;
 }
 
 export function buildBuiltinSoundUrl(name: string, version: number): string {
   const clean = name.replace(/^\/+/, "").replace(/^sounds\//, "").replace(/\.wav$/i, "");
-  return `/theme/_builtin/sounds/${encodeURIComponent(clean)}.wav?v=${version}`;
+  return `${runtimeMediaBaseUrl}/theme/_builtin/sounds/${encodeURIComponent(clean)}.wav?v=${version}`;
 }

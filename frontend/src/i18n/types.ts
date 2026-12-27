@@ -934,6 +934,9 @@ export interface Messages {
   "motion.alignFailed": string;
   "motion.alignFootnote": string;
 
+  // Platform capability hints
+  "settings.platform.windowsOnlyHint": string;
+
   // Mock preview messages
   "mock.importTheme": string;
   "mock.exportCsv": string; // {count}

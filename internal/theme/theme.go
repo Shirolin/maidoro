@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -1014,15 +1015,52 @@ func webpPngFallbackPath(assetRel string) (string, bool) {
 	if strings.HasSuffix(lower, ".webp") || strings.HasSuffix(lower, ".webm") {
 		return assetRel[:len(assetRel)-5] + ".png", true
 	}
+	if strings.HasSuffix(lower, ".mov") {
+		return assetRel[:len(assetRel)-4] + ".png", true
+	}
+	return "", false
+}
+
+func movSiblingPath(assetRel string) (string, bool) {
+	if strings.HasSuffix(strings.ToLower(assetRel), ".webm") {
+		return assetRel[:len(assetRel)-5] + ".mov", true
+	}
 	return "", false
 }
 
 func resolveFSAsset(fsys fs.FS, assetRel string) (string, bool) {
+	return resolveFSAssetForOS(fsys, assetRel, runtime.GOOS)
+}
+
+func resolveFSAssetForOS(fsys fs.FS, assetRel, goos string) (string, bool) {
+	if goos == "darwin" {
+		if movRel, ok := movSiblingPath(assetRel); ok && fsFileExists(fsys, movRel) {
+			return movRel, true
+		}
+	}
 	if fsFileExists(fsys, assetRel) {
 		return assetRel, true
 	}
+	if movRel, ok := movSiblingPath(assetRel); ok && fsFileExists(fsys, movRel) {
+		return movRel, true
+	}
 	if pngRel, ok := webpPngFallbackPath(assetRel); ok && fsFileExists(fsys, pngRel) {
 		return pngRel, true
+	}
+	return "", false
+}
+
+func resolveTransitionAssetForOS(fsys fs.FS, assetRel, goos string) (string, bool) {
+	if goos == "darwin" {
+		if movRel, ok := movSiblingPath(assetRel); ok && fsFileExists(fsys, movRel) {
+			return movRel, true
+		}
+	}
+	if fsFileExists(fsys, assetRel) {
+		return assetRel, true
+	}
+	if movRel, ok := movSiblingPath(assetRel); ok && fsFileExists(fsys, movRel) {
+		return movRel, true
 	}
 	return "", false
 }
@@ -1045,8 +1083,20 @@ func openFSFile(fsys fs.FS, name string) (fs.File, fs.FileInfo, bool) {
 }
 
 func openAssetWithWebpFallback(fsys fs.FS, assetRel string) (string, fs.File, fs.FileInfo, bool) {
+	if runtime.GOOS == "darwin" {
+		if movRel, ok := movSiblingPath(assetRel); ok {
+			if f, info, ok := openFSFile(fsys, movRel); ok {
+				return movRel, f, info, true
+			}
+		}
+	}
 	if f, info, ok := openFSFile(fsys, assetRel); ok {
 		return assetRel, f, info, true
+	}
+	if movRel, ok := movSiblingPath(assetRel); ok {
+		if f, info, ok := openFSFile(fsys, movRel); ok {
+			return movRel, f, info, true
+		}
 	}
 	if pngRel, ok := webpPngFallbackPath(assetRel); ok {
 		if f, info, ok := openFSFile(fsys, pngRel); ok {
@@ -1179,6 +1229,8 @@ func contentTypeForName(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".webm":
 		return "video/webm"
+	case ".mov":
+		return "video/quicktime"
 	case ".png":
 		return "image/png"
 	case ".webp":
@@ -1553,12 +1605,12 @@ func mergeManifest(dirID string, raw rawManifest, parsed bool, fsys fs.FS, base 
 		if sc.Transitions != nil {
 			tc := TransitionsConfig{EnterMs: sc.Transitions.EnterMs, ExitMs: sc.Transitions.ExitMs}
 			if sc.Transitions.Enter != "" {
-				if p := normalizeAssetPath(sc.Transitions.Enter); fsFileExists(fsys, p) {
+				if p, ok := resolveTransitionAssetForOS(fsys, normalizeAssetPath(sc.Transitions.Enter), runtime.GOOS); ok {
 					tc.Enter = p
 				}
 			}
 			if sc.Transitions.Exit != "" {
-				if p := normalizeAssetPath(sc.Transitions.Exit); fsFileExists(fsys, p) {
+				if p, ok := resolveTransitionAssetForOS(fsys, normalizeAssetPath(sc.Transitions.Exit), runtime.GOOS); ok {
 					tc.Exit = p
 				}
 			}

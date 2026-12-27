@@ -924,6 +924,7 @@ export const zhCN: Messages = {
   "motion.alignFootnote":
     "浏览器端为近似采样，精确返修清单请运行 CLI：node scripts/audit-transitions.mjs（输出至 .tmp/transition-audit/asset-fix-list.md）。点击任意行可在单片段检视模式中打开对应片段并开启 idle 洋葱皮对比。",
 
+  "settings.platform.windowsOnlyHint": "该功能当前仅支持 Windows，当前系统暂不可用。",
   "mock.importTheme": "预览模式：已模拟导入主题包（pink-casual）",
   "mock.exportCsv": "预览模式：已模拟导出 CSV（共 {count} 条记录）",
   "mock.exportBackup": "预览模式：已模拟导出备份（含 {count} 条记录）",

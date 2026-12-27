@@ -3,7 +3,7 @@
 
   <h1>Maidoro</h1>
   <p>
-    <b>A gentle anime maid desktop companion Pomodoro timer for Windows — transparent floating pet, seamless VP9-Alpha transitions, 5-track ambient mixer, and zero-CGO single-file build</b>
+    <b>A gentle anime maid desktop companion Pomodoro timer for Windows, macOS, and Linux — transparent floating pet, seamless alpha transitions, 5-track ambient mixer, and zero-CGO native build</b>
   </p>
 
   <p>
@@ -13,7 +13,7 @@
   <p>
     <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
     <a href="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml"><img src="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-    <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
+    <img src="https://img.shields.io/badge/Platform-Windows_%7C_macOS_%7C_Linux-0078D6?logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27%2B_%C2%B7_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
   </p>
@@ -121,23 +121,37 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 
 ### Prerequisites
 
-- Windows 10/11 (with Microsoft Edge WebView2 Runtime — preinstalled on Windows 11)
-- Go 1.27+
-- [Bun](https://bun.sh/) (for building `frontend/`)
-- PowerShell 7 (`pwsh`)
-- *Optional (for CLI transition audit)*: Microsoft Edge + `ffmpeg` in `PATH`
+- **Windows 10/11**: Microsoft Edge WebView2 Runtime (preinstalled on Windows 11)
+- **macOS 13+** (`arm64` / `amd64`): System WKWebView (no extra runtime). CI `.dmg` artifacts use ad-hoc signing; on first launch remove the quarantine attribute if Gatekeeper blocks it:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/Maidoro.app
+  ```
+- **Linux** (`amd64` / `arm64`, X11 / XWayland): GTK 4.14+, WebKitGTK 6.0, and GStreamer VP9 alpha plugins:
+  ```bash
+  sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+  ```
+  *(Maidoro defaults to `GDK_BACKEND=x11` on Linux so global pet positioning and always-on-top work reliably under X11 and XWayland. Native Wayland without XWayland is not supported. Note: Focus Guard, Smart Auto-Hide, and System Media Sync are currently Windows-only.)*
+- **Build tools**: Go 1.27+, [Bun](https://bun.sh/), and optional `ffmpeg` (for builtin WebM / macOS HEVC-Alpha compression)
 
-### Single-file Production Build
+### Cross-Platform Production Build
 
-```powershell
-# Default: compresses embedded builtin WebM assets with ffmpeg (448px, CRF 32)
+```bash
+# Build for current OS/arch (compresses builtin media with ffmpeg; macOS encodes HEVC-Alpha .mov)
+bun scripts/build.mjs
+
+# Cross-compile for a specific target without ffmpeg compression
+bun scripts/build.mjs --os linux --arch amd64 --webm-size 0
+bun scripts/build.mjs --os darwin --arch arm64 --webm-size 0
+
+# Build + package (.dmg on macOS, .deb + .tar.gz on Linux) via mygo build
+bun scripts/build.mjs --package
+
+# Windows convenience wrapper (delegates to scripts/build.mjs)
 pwsh -File scripts/build.ps1
 
-# Without ffmpeg installed (embeds original unmodified repository WebM assets)
-pwsh -File scripts/build.ps1 -WebmSize 0
+# Verify Linux build from Windows via WSL (Xvfb headless smoke check, or --gui for WSLg)
+bun scripts/verify-linux-wsl.mjs
 ```
-
-Builds `frontend/dist/`, runs `go test ./...`, and compiles both the GUI binary `dist/maidoro.exe` and the standalone CLI `dist/maidoro-cli.exe`.
 
 ### Tests & Transition Audit
 

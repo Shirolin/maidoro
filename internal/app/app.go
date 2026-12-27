@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -162,6 +163,8 @@ type AppStatePayload struct {
 	Tasks              store.TaskQueue    `json:"tasks"`
 	BreakGuide         *BreakGuideState   `json:"breakGuide,omitempty"`
 	CustomAudioMissing bool               `json:"customAudioMissing,omitempty"`
+	Platform           string             `json:"platform"`
+	MediaBaseURL       string             `json:"mediaBaseUrl,omitempty"`
 }
 
 // Controller orchestrates Maidoro's windows, tray, timer, store, theme manager, and lifecycle.
@@ -175,6 +178,7 @@ type Controller struct {
 	bus            *events.Bus
 	webhook        *automation.Dispatcher
 	localAPI       *automation.Server
+	mediaServer    *mediaLoopbackServer
 	media          *media.Coordinator
 	plugins        *plugin.Manager
 
@@ -330,6 +334,13 @@ func (c *Controller) Start() {
 	c.createPetWindow()
 	c.createTray()
 	c.registerHotkeys()
+	if ms, err := startMediaLoopbackServer(c.themeMgr.Handler(), c.CustomAudioHandler()); err != nil {
+		log.Printf("maidoro: start media loopback server failed: %v", err)
+	} else {
+		c.mu.Lock()
+		c.mediaServer = ms
+		c.mu.Unlock()
+	}
 
 	c.refreshEffectiveDark()
 	c.addCleanup(mygo.Theme.OnUpdated(func() {
@@ -379,6 +390,8 @@ func (c *Controller) Shutdown() {
 	c.cleanups = nil
 	tray := c.tray
 	c.tray = nil
+	ms := c.mediaServer
+	c.mediaServer = nil
 	c.trayToggleItem = nil
 	c.traySkipItem = nil
 	c.trayVisibleItem = nil
@@ -387,6 +400,9 @@ func (c *Controller) Shutdown() {
 	c.traySettingsItem = nil
 	c.trayQuitItem = nil
 	c.mu.Unlock()
+	if ms != nil {
+		ms.Close()
+	}
 	for _, fn := range cleanups {
 		fn()
 	}
@@ -395,9 +411,111 @@ func (c *Controller) Shutdown() {
 	}
 }
 
-// OnSecondInstance brings the pet window back into view when launched again.
-func (c *Controller) OnSecondInstance() {
-	c.showPetWindow()
+// OnSecondInstance brings the pet window back into view when launched again,
+// honoring recovery flags (--settings, --disable-click-through) and helping
+// desktop environments without a system tray (such as vanilla GNOME) escape
+// click-through or hidden states.
+func (c *Controller) OnSecondInstance(args []string) {
+	openSettings := false
+	disableClickThrough := false
+	for _, arg := range args {
+		switch strings.TrimSpace(arg) {
+		case "--settings":
+			openSettings = true
+		case "--disable-click-through":
+			disableClickThrough = true
+		}
+	}
+	if disableClickThrough {
+		c.DisableClickThroughAndShow()
+	} else {
+		c.showPetWindow()
+		c.mu.Lock()
+		stuckWithoutTray := c.tray == nil && c.windowState.ClickThrough
+		c.mu.Unlock()
+		if stuckWithoutTray {
+			openSettings = true
+		}
+	}
+	if openSettings {
+		c.openSettings()
+	}
+}
+
+// DisableClickThroughAndShow turns off click-through and ensures the pet window is visible.
+func (c *Controller) DisableClickThroughAndShow() {
+	c.mu.Lock()
+	changed := c.windowState.ClickThrough
+	c.windowState.ClickThrough = false
+	ws := c.windowState
+	win := c.petWin
+	c.vis.SetUserHidden(false)
+	c.mu.Unlock()
+	if win != nil && !win.IsDestroyed() {
+		win.SetIgnoreMouseEvents(false)
+		win.Show()
+	}
+	if changed {
+		_ = c.store.SaveWindowState(ws)
+	}
+	c.refreshTray(c.engine.Snapshot())
+	c.broadcast(nil, nil)
+}
+
+// SmokeProbePayload is written when --smoke-probe is passed for CI and local Linux verification.
+type SmokeProbePayload struct {
+	Platform         string `json:"platform"`
+	Arch             string `json:"arch"`
+	Version          string `json:"version"`
+	PetWidth         int    `json:"petWidth"`
+	PetHeight        int    `json:"petHeight"`
+	TrayCreated      bool   `json:"trayCreated"`
+	MediaServerReady bool   `json:"mediaServerReady"`
+	MediaHTTPStatus  int    `json:"mediaHttpStatus"`
+}
+
+// ScheduleSmokeProbe writes a JSON diagnostic probe once the pet window and media loopback server are up.
+func (c *Controller) ScheduleSmokeProbe(outPath string) {
+	go func() {
+		// Give the WebView and window initialization a short window to settle.
+		time.Sleep(1500 * time.Millisecond)
+		mygo.RunOnMain(func() {
+			c.mu.Lock()
+			win := c.petWin
+			trayOK := c.tray != nil
+			ms := c.mediaServer
+			c.mu.Unlock()
+
+			payload := SmokeProbePayload{
+				Platform:         runtime.GOOS,
+				Arch:             runtime.GOARCH,
+				Version:          effectiveAppVersion(),
+				TrayCreated:      trayOK,
+				MediaServerReady: ms != nil && ms.BaseURL() != "",
+			}
+			if win != nil && !win.IsDestroyed() {
+				b := win.Bounds()
+				payload.PetWidth = b.Width
+				payload.PetHeight = b.Height
+			}
+			if ms != nil && ms.BaseURL() != "" {
+				req, err := http.NewRequest(http.MethodGet, ms.BaseURL()+"/theme/pink-maid/assets/idle.png", nil)
+				if err == nil {
+					req.Header.Set("Range", "bytes=0-15")
+					client := &http.Client{Timeout: 3 * time.Second}
+					if resp, err := client.Do(req); err == nil {
+						payload.MediaHTTPStatus = resp.StatusCode
+						_ = resp.Body.Close()
+					}
+				}
+			}
+			if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err == nil {
+				if data, err := json.MarshalIndent(payload, "", "  "); err == nil {
+					_ = os.WriteFile(outPath, append(data, '\n'), 0o644)
+				}
+			}
+		})
+	}()
 }
 
 func (c *Controller) createPetWindow() {
@@ -438,6 +556,21 @@ func (c *Controller) createPetWindow() {
 		IgnoreMouseEvents: ws.ClickThrough,
 	})
 	_ = win.SetIcon(assets.AppIcon)
+
+	win.OnMove(func() {
+		b := win.Bounds()
+		c.mu.Lock()
+		changed := !c.windowState.HasPosition || c.windowState.X != b.X || c.windowState.Y != b.Y
+		if changed {
+			c.windowState.X = b.X
+			c.windowState.Y = b.Y
+			c.windowState.HasPosition = true
+		}
+		c.mu.Unlock()
+		if changed {
+			c.scheduleWindowStateSave()
+		}
+	})
 
 	win.OnReadyToShow(func() {
 		c.mu.Lock()
@@ -1157,6 +1290,10 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 		guardSnoozed = c.guardEval.IsSnoozed()
 	}
 
+	c.mu.Lock()
+	mediaBaseURL := c.mediaServer.BaseURL()
+	c.mu.Unlock()
+
 	return AppStatePayload{
 		Timer:              snap,
 		Settings:           cfg,
@@ -1177,6 +1314,8 @@ func (c *Controller) buildPayload(dialogue *DialogueEvent, sound *SoundEvent) Ap
 		Tasks:              tasks,
 		BreakGuide:         breakGuide,
 		CustomAudioMissing: customAudioMissing(cfg.Ambient.CustomTrackPath),
+		Platform:           runtime.GOOS,
+		MediaBaseURL:       mediaBaseURL,
 	}
 }
 
@@ -1315,6 +1454,10 @@ func (c *Controller) openSettingsTarget(target string) {
 	c.mu.Unlock()
 
 	if win != nil && !win.IsDestroyed() {
+		if runtime.GOOS == "darwin" {
+			mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
+			mygo.App.Focus()
+		}
 		win.Show()
 		win.Focus()
 		c.broadcast(nil, nil)
@@ -1343,6 +1486,10 @@ func (c *Controller) openSettingsTarget(target string) {
 	_ = win.SetIcon(assets.AppIcon)
 
 	win.OnReadyToShow(func() {
+		if runtime.GOOS == "darwin" {
+			mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
+			mygo.App.Focus()
+		}
 		win.Show()
 		win.Focus()
 		c.broadcast(nil, nil)
@@ -1351,6 +1498,9 @@ func (c *Controller) openSettingsTarget(target string) {
 		if !e.Quitting {
 			e.PreventDefault()
 			win.Hide()
+			if runtime.GOOS == "darwin" {
+				mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+			}
 		}
 	})
 
@@ -2098,7 +2248,14 @@ func (a *AppRPC) SetScale(scale float64) {
 func (a *AppRPC) SetInputRegions(rects []InputRect) {
 	a.c.mu.Lock()
 	win := a.c.petWin
+	skip := a.c.windowState.ClickThrough || !a.c.vis.EffectiveVisible()
 	a.c.mu.Unlock()
+	if skip {
+		if runtime.GOOS == "darwin" && win != nil && !win.IsDestroyed() {
+			win.SetInputRegion(nil)
+		}
+		return
+	}
 	setWindowInputRegions(win, rects)
 }
 

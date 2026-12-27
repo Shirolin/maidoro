@@ -1,5 +1,6 @@
 import type { AmbientSettings, AmbientTrackId } from "../types";
 import { clamp } from "./format";
+import { getMediaBaseUrl } from "./theme";
 
 export interface AmbientTrackMeta {
   id: AmbientTrackId;
@@ -433,7 +434,7 @@ class AmbientMixerEngine {
     if (!trimmed) return "";
     if (this.customPreviewUrl) return this.customPreviewUrl;
     if (isObjectAudioUrl(trimmed)) return trimmed;
-    return `/audio/custom?v=${encodeURIComponent(trimmed)}`;
+    return `${getMediaBaseUrl()}/audio/custom?v=${encodeURIComponent(trimmed)}`;
   }
 
   private syncCustomTrack(cfg: AmbientSettings, ambientActive: boolean): void {

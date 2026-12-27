@@ -924,6 +924,7 @@ export const zhTW: Messages = {
   "motion.alignFootnote":
     "瀏覽器端為近似取樣，精確返修清單請執行 CLI：node scripts/audit-transitions.mjs（輸出至 .tmp/transition-audit/asset-fix-list.md）。點擊任意列可在單片段檢視模式中開啟對應片段並開啟 idle 洋蔥皮對比。",
 
+  "settings.platform.windowsOnlyHint": "此功能目前僅支援 Windows，目前系統暫不可用。",
   "mock.importTheme": "預覽模式：已模擬匯入主題包（pink-casual）",
   "mock.exportCsv": "預覽模式：已模擬匯出 CSV（共 {count} 筆紀錄）",
   "mock.exportBackup": "預覽模式：已模擬匯出備份（含 {count} 筆紀錄）",

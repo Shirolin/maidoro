@@ -1,0 +1,27 @@
+{
+  "name": "Maidoro",
+  "slug": "maidoro",
+  "identifier": "app.maidoro.desktop",
+  "version": "0.9.0",
+  "license": "MIT",
+  "icon": "themes/pink-maid/icons/maidoro-icon-1024.png",
+  "out": "dist/packages",
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "LSUIElement": true
+    }
+  },
+  "windows": {
+    "icon": "themes/pink-maid/icons/maidoro.ico"
+  },
+  "linux": {
+    "comment": "Desktop pet Pomodoro companion",
+    "categories": ["Utility"],
+    "command": "maidoro",
+    "formats": ["deb"],
+    "depends": {
+      "deb": ["gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad"]
+    }
+  }
+}

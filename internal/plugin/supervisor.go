@@ -388,6 +388,7 @@ func (m *Manager) startPlugin(id string) error {
 	}
 
 	cmd := exec.Command(exe, args...)
+	prepareCommand(cmd)
 	cmd.Dir = man.Dir
 	cmd.Env = pluginEnv(man, m.locale, m.appVersion, apiURL, token)
 	stdin, err := cmd.StdinPipe()
@@ -521,9 +522,7 @@ func (m *Manager) stopPlugin(id string) {
 	select {
 	case <-inst.done:
 	case <-time.After(stopTimeout):
-		if inst.cmd.Process != nil {
-			_ = inst.cmd.Process.Kill()
-		}
+		terminateProcessTree(inst.cmd)
 		<-inst.done
 	}
 	if inst.job != nil {

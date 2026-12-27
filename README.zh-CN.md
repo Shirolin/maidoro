@@ -3,7 +3,7 @@
 
   <h1>Maidoro</h1>
   <p>
-    <b>Windows 温柔陪伴型二次元女仆桌宠番茄钟 — 透明悬浮窗、VP9 透明通道丝滑过渡动画、5 轨白噪音与零 CGO 单文件构建</b>
+    <b>跨平台温柔陪伴型二次元女仆桌宠番茄钟（Windows / macOS / Linux）— 透明悬浮窗、无黑底透明通道过渡动画、5 轨白噪音与零 CGO 原生构建</b>
   </p>
 
   <p>
@@ -13,7 +13,7 @@
   <p>
     <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
     <a href="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml"><img src="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-    <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
+    <img src="https://img.shields.io/badge/Platform-Windows_%7C_macOS_%7C_Linux-0078D6?logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27%2B_%C2%B7_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
   </p>
@@ -121,23 +121,37 @@
 
 ### 环境要求
 
-- Windows 10/11（需安装 Microsoft Edge WebView2 Runtime，Windows 11 默认内置）
-- Go 1.27+
-- [Bun](https://bun.sh/)（用于构建 `frontend/`）
-- PowerShell 7 (`pwsh`)
-- *可选（用于 CLI 过渡审计）*：Microsoft Edge 与 `ffmpeg`
+- **Windows 10/11**：Microsoft Edge WebView2 Runtime（Windows 11 默认内置）
+- **macOS 13+**（`arm64` / `amd64`）：系统自带 WKWebView，无需额外运行时。CI 构建的 `.dmg` 使用 ad-hoc 签名，首次打开若被 Gatekeeper 拦截可执行：
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/Maidoro.app
+  ```
+- **Linux**（`amd64` / `arm64`，正式支持 X11 / XWayland）：需安装 GTK 4.14+、WebKitGTK 6.0 及 GStreamer VP9 透明通道解码插件：
+  ```bash
+  sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+  ```
+  *（Linux 启动时未显式指定 `GDK_BACKEND` 会默认设为 `x11` 以保证全局拖拽与置顶；原生 Wayland 暂不支持。若在原生 GNOME 等无托盘桌面开启了点击穿透，可用 `maidoro --disable-click-through` 或 `maidoro --settings` 唤回。注：专注守护前台检测、全屏/会议自动避让与系统媒体联动当前仅支持 Windows。）*
+- **构建依赖**：Go 1.27+、[Bun](https://bun.sh/)，以及可选 `ffmpeg`（用于压缩内置 WebM 或在 macOS 上编码 HEVC Alpha `.mov`）
 
-### 一键构建单文件（推荐）
+### 跨平台一键构建
 
-```powershell
-# 默认使用 ffmpeg 压缩内嵌 WebM（448px, CRF 32，带本地缓存）
+```bash
+# 构建当前平台（默认通过 ffmpeg 优化内置动画；macOS 自动转为 HEVC-Alpha .mov）
+bun scripts/build.mjs
+
+# 跳过 ffmpeg 压缩并交叉编译指定平台
+bun scripts/build.mjs --os linux --arch amd64 --webm-size 0
+bun scripts/build.mjs --os darwin --arch arm64 --webm-size 0
+
+# 构建并通过 mygo build 打包（macOS .dmg / Linux .deb + .tar.gz）
+bun scripts/build.mjs --package
+
+# Windows 快捷入口（内部委托至 scripts/build.mjs）
 pwsh -File scripts/build.ps1
 
-# 未安装 ffmpeg 时跳过压缩，直接内嵌仓库原始 WebM 素材
-pwsh -File scripts/build.ps1 -WebmSize 0
+# 在 Windows 开发机通过 WSL 验证 Linux 版（默认 Xvfb 无头探针，加 --gui 走 WSLg 真窗口）
+bun scripts/verify-linux-wsl.mjs
 ```
-
-依次执行前端构建（`frontend/dist/`）、`go test ./...` 与发布编译，最终产出无黑框主程序 `dist/maidoro.exe` 与独立命令行工具 `dist/maidoro-cli.exe`。
 
 ### 运行测试与过渡审计
 

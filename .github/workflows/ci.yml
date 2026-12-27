@@ -13,11 +13,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: pwsh
+  verify:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, target_os: windows, target_arch: amd64 }
+          - { name: macOS, os: macos-latest, target_os: darwin, target_arch: arm64 }
+          - { name: Linux, os: ubuntu-latest, target_os: linux, target_arch: amd64 }
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,6 +36,18 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
+      - name: Install Linux GTK4, WebKitGTK 6.0, GStreamer and Xvfb runtime
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-4-1 \
+            libwebkitgtk-6.0-4 \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            xvfb \
+            dbus-x11
+
       - name: Install frontend dependencies & build
         working-directory: frontend
         run: |
@@ -38,11 +55,51 @@ jobs:
           bun run build
 
       - name: Run Go tests
-        run: go test -v -count=1 ./...
-
-      - name: Build binaries
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          go build -trimpath -ldflags "-s -w -H windowsgui" -o dist/maidoro.exe .
-          go build -trimpath -ldflags "-s -w" -o dist/maidoro-cli.exe ./cmd/maidoro-cli
-          Get-Item dist/maidoro.exe, dist/maidoro-cli.exe | Select-Object Name, Length
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a -s "-screen 0 1920x1080x24" \
+              go test -count=1 ./...
+          else
+            go test -count=1 ./...
+          fi
+
+      - name: Build current-platform binaries
+        run: |
+          bun scripts/build.mjs \
+            --os ${{ matrix.target_os }} \
+            --arch ${{ matrix.target_arch }} \
+            --webm-size 0 \
+            --skip-frontend \
+            --skip-tests
+
+      - name: Verify macOS ad-hoc signature
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --strict dist/maidoro-darwin-${{ matrix.target_arch }}
+          codesign --verify --strict dist/maidoro-cli-darwin-${{ matrix.target_arch }}
+
+      - name: Smoke probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-artifacts
+          ext=""
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            ext=".exe"
+          fi
+          bin="dist/maidoro-${{ matrix.target_os }}-${{ matrix.target_arch }}${ext}"
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a -s "-screen 0 1920x1080x24" \
+              "$bin" --smoke-probe smoke-artifacts/probe.json --auto-exit 6
+          else
+            "$bin" --smoke-probe smoke-artifacts/probe.json --auto-exit 6
+          fi
+          cat smoke-artifacts/probe.json
+          bun -e '
+            const p = await Bun.file("smoke-artifacts/probe.json").json();
+            if (!(p.petWidth > 0) || !(p.petHeight > 0) || !p.mediaServerReady || (p.mediaHttpStatus !== 200 && p.mediaHttpStatus !== 206)) {
+              console.error("Invalid smoke probe payload:", p);
+              process.exit(1);
+            }
+          '

@@ -11,6 +11,16 @@
   background: transparent;
 }
 
+.pet-viewport[data-native-drag="true"] .pet-stage,
+.pet-viewport[data-native-drag="true"] .pet-capsule,
+.pet-viewport[data-native-drag="true"] .mini-capsule {
+  --app-region: drag;
+}
+
+.pet-viewport[data-native-drag="true"] button {
+  --app-region: no-drag;
+}
+
 .pet-root {
   --pet-primary: #f27b9b;
   --pet-secondary: #263056;

@@ -9,6 +9,7 @@ import {
   translate,
 } from "./i18n";
 import type { AppStatePayload } from "./types";
+import { configureMediaRuntime } from "./utils/theme";
 
 const BreakGuidePage = lazy(() =>
   import("./pages/BreakGuidePage").then((m) => ({ default: m.BreakGuidePage })),
@@ -92,6 +93,7 @@ export const App: React.FC = () => {
 
     const unsubscribe = onStateUpdate((payload) => {
       if (!active || !payload) return;
+      configureMediaRuntime(payload.platform, payload.mediaBaseUrl);
       setState(payload);
     });
 
@@ -103,6 +105,7 @@ export const App: React.FC = () => {
     void GetBootstrap()
       .then((initial) => {
         if (active && initial) {
+          configureMediaRuntime(initial.platform, initial.mediaBaseUrl);
           setState(initial);
         }
       })

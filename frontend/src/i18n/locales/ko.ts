@@ -925,6 +925,7 @@ export const ko: Messages = {
   "motion.alignFootnote":
     "브라우저 스캔은 근사치입니다. 정확한 수정 목록은 CLI `node scripts/audit-transitions.mjs`(.tmp/transition-audit/asset-fix-list.md)를 실행하세요. 행을 클릭하면 단일 클립 검사로 열립니다.",
 
+  "settings.platform.windowsOnlyHint": "이 기능은 현재 Windows에서만 지원되며 현재 OS에서는 사용할 수 없습니다.",
   "mock.importTheme": "미리보기 모드: 테마 팩(pink-casual) 가져오기 시뮬레이션",
   "mock.exportCsv": "미리보기 모드: CSV 내보내기 시뮬레이션 (기록 {count}건)",
   "mock.exportBackup": "미리보기 모드: 백업 내보내기 시뮬레이션 (기록 {count}건)",

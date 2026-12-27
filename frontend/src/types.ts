@@ -610,6 +610,8 @@ export interface AppStatePayload {
   tasks?: TaskQueue;
   breakGuide?: BreakGuideState | null;
   customAudioMissing?: boolean;
+  platform?: string;
+  mediaBaseUrl?: string;
 }
 
 export interface MyGoRuntime {

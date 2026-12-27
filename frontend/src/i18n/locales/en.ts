@@ -940,6 +940,7 @@ export const en: Messages = {
   "motion.alignFootnote":
     "Browser scan is approximate; run CLI `node scripts/audit-transitions.mjs` for the exact fix list (.tmp/transition-audit/asset-fix-list.md). Click any row to inspect with idle onion skin.",
 
+  "settings.platform.windowsOnlyHint": "Currently supported on Windows only; unavailable on this OS.",
   "mock.importTheme": "Preview mode: simulated importing theme pack (pink-casual)",
   "mock.exportCsv": "Preview mode: simulated CSV export ({count} records)",
   "mock.exportBackup": "Preview mode: simulated backup export ({count} records)",

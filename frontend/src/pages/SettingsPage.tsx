@@ -2466,6 +2466,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
   const autoPauseEnabled = autoPause.pauseOnLock || autoPause.pauseOnIdle;
 
+  const isWindowsPlatform = !state.platform || state.platform === "windows";
+  const formatHotkeyLabel = (accelerator: string): string => {
+    if (!accelerator) return "";
+    if (state.platform !== "darwin") return accelerator;
+    return accelerator
+      .split("+")
+      .map((part) => {
+        const key = part.trim().toLowerCase();
+        if (key === "ctrl" || key === "control") return "⌃";
+        if (key === "alt" || key === "option") return "⌥";
+        if (key === "shift") return "⇧";
+        if (key === "cmd" || key === "command" || key === "meta" || key === "super") return "⌘";
+        return part.trim();
+      })
+      .join("");
+  };
+
   const renderHotkeyRow = (row: {
     field: HotkeyField;
     name: string;
@@ -2480,7 +2497,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
           <span className="setting-name">{row.name}</span>
           <span className="setting-desc">
             {row.desc}
-            {t("settings.hotkeys.defaultSuffix", { val: row.defaultVal })}
+            {t("settings.hotkeys.defaultSuffix", { val: formatHotkeyLabel(row.defaultVal) })}
           </span>
         </div>
         <div className="hotkey-group">
@@ -2489,7 +2506,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             className={`hotkey-btn${isRecording ? " is-recording" : ""}${!val && !isRecording ? " is-empty" : ""}`}
             onClick={() => setRecordingField(isRecording ? null : row.field)}
           >
-            {isRecording ? t("settings.hotkeys.recording") : val || t("settings.hotkeys.unset")}
+            {isRecording ? t("settings.hotkeys.recording") : formatHotkeyLabel(val) || t("settings.hotkeys.unset")}
           </button>
           {val && (
             <button
@@ -4076,11 +4093,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <div className="setting-row">
                       <div className="setting-info">
                         <span className="setting-name">{t("settings.media.enabledName")}</span>
-                        <span className="setting-desc">{t("settings.media.enabledDesc")}</span>
+                        <span className="setting-desc">
+                          {isWindowsPlatform
+                            ? t("settings.media.enabledDesc")
+                            : t("settings.platform.windowsOnlyHint")}
+                        </span>
                       </div>
                       <Switch
                         label={t("settings.media.enabledName")}
-                        checked={mediaSync.enabled}
+                        checked={isWindowsPlatform && mediaSync.enabled}
+                        disabled={!isWindowsPlatform}
                         onChange={(v) =>
                           patchSettings({
                             mediaSync: {
@@ -4147,17 +4169,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <div className="setting-row">
                       <div className="setting-info">
                         <span className="setting-name">{t("settings.guard.enableName")}</span>
-                        <span className="setting-desc">{t("settings.guard.enableDesc")}</span>
+                        <span className="setting-desc">
+                          {isWindowsPlatform
+                            ? t("settings.guard.enableDesc")
+                            : t("settings.platform.windowsOnlyHint")}
+                        </span>
                       </div>
                       <Switch
                         label={t("settings.guard.enableName")}
-                        checked={focusGuard.enabled}
+                        checked={isWindowsPlatform && focusGuard.enabled}
+                        disabled={!isWindowsPlatform}
                         onChange={(v) => patchFocusGuard({ enabled: v })}
                       />
                     </div>
                   </div>
 
-                  {focusGuard.enabled && (
+                  {isWindowsPlatform && focusGuard.enabled && (
                     <>
                       <div className="guard-picker-bar">
                         <span className="guard-section-label">{t("settings.guard.pickerHint")}</span>
@@ -4409,28 +4436,38 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <div className="setting-row">
                       <div className="setting-info">
                         <span className="setting-name">{t("settings.autoHide.hidePetName")}</span>
-                        <span className="setting-desc">{t("settings.autoHide.hidePetDesc")}</span>
+                        <span className="setting-desc">
+                          {isWindowsPlatform
+                            ? t("settings.autoHide.hidePetDesc")
+                            : t("settings.platform.windowsOnlyHint")}
+                        </span>
                       </div>
                       <Switch
                         label={t("settings.autoHide.hidePetName")}
-                        checked={autoHide.hidePet}
+                        checked={isWindowsPlatform && autoHide.hidePet}
+                        disabled={!isWindowsPlatform}
                         onChange={(v) => patchAutoHide({ hidePet: v })}
                       />
                     </div>
                     <div className="setting-row">
                       <div className="setting-info">
                         <span className="setting-name">{t("settings.autoHide.muteName")}</span>
-                        <span className="setting-desc">{t("settings.autoHide.muteDesc")}</span>
+                        <span className="setting-desc">
+                          {isWindowsPlatform
+                            ? t("settings.autoHide.muteDesc")
+                            : t("settings.platform.windowsOnlyHint")}
+                        </span>
                       </div>
                       <Switch
                         label={t("settings.autoHide.muteName")}
-                        checked={autoHide.muteSound}
+                        checked={isWindowsPlatform && autoHide.muteSound}
+                        disabled={!isWindowsPlatform}
                         onChange={(v) => patchAutoHide({ muteSound: v })}
                       />
                     </div>
                   </div>
 
-                  {(autoHide.hidePet || autoHide.muteSound) && (
+                  {isWindowsPlatform && (autoHide.hidePet || autoHide.muteSound) && (
                     <>
                       <div className="guard-picker-bar">
                         <span className="guard-section-label">{t("settings.autoHide.pickerHint")}</span>

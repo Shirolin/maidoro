@@ -1322,29 +1322,57 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   );
 
   // Pointer drag / poke handlers
-  const handlePointerDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest("button")) return;
+  const useNativeWindowDrag = state.platform === "linux";
 
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = {
-      pointerId: e.pointerId,
-      startX: e.screenX,
-      startY: e.screenY,
-      lastX: e.screenX,
-      lastY: e.screenY,
-      moved: false,
-      pendingDx: 0,
-      pendingDy: 0,
-      rafId: null,
-    };
-  }, []);
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0) return;
+      if ((e.target as HTMLElement).closest("button")) return;
+
+      if (useNativeWindowDrag) {
+        dragRef.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          lastX: e.clientX,
+          lastY: e.clientY,
+          moved: false,
+          pendingDx: 0,
+          pendingDy: 0,
+          rafId: null,
+        };
+        return;
+      }
+
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragRef.current = {
+        pointerId: e.pointerId,
+        startX: e.screenX,
+        startY: e.screenY,
+        lastX: e.screenX,
+        lastY: e.screenY,
+        moved: false,
+        pendingDx: 0,
+        pendingDy: 0,
+        rafId: null,
+      };
+    },
+    [useNativeWindowDrag, windowState.locked],
+  );
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== e.pointerId) return;
       if (windowState.locked) return;
+
+      if (useNativeWindowDrag) {
+        const totalDist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+        if (!drag.moved && totalDist > DRAG_THRESHOLD_PX) {
+          drag.moved = true;
+        }
+        return;
+      }
 
       const totalDist = Math.hypot(e.screenX - drag.startX, e.screenY - drag.startY);
       if (!drag.moved && totalDist > DRAG_THRESHOLD_PX) {
@@ -1387,7 +1415,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         }
       }
     },
-    [finishRehearsal, windowState.locked, windowState.miniMode, triggerBurst],
+    [finishRehearsal, useNativeWindowDrag, windowState.locked, windowState.miniMode, triggerBurst],
   );
 
   const finishPointer = useCallback(
@@ -1576,6 +1604,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       className="pet-viewport"
       ref={viewportRef}
       data-appearance={effectiveDark ? "dark" : "light"}
+      data-native-drag={useNativeWindowDrag && !windowState.locked ? "true" : undefined}
     >
       <div
         className={`pet-root${windowState.clickThrough ? " is-click-through" : ""}`}

@@ -925,6 +925,7 @@ export const ja: Messages = {
   "motion.alignFootnote":
     "ブラウザ計測は近似値です。正確な修正リストは CLI `node scripts/audit-transitions.mjs`（.tmp/transition-audit/asset-fix-list.md）を実行してください。行をクリックすると単体検査で開きます。",
 
+  "settings.platform.windowsOnlyHint": "この機能は現在 Windows のみ対応しており、現在の OS では利用できません。",
   "mock.importTheme": "プレビューモード：テーマパック（pink-casual）のインポートをシミュレート",
   "mock.exportCsv": "プレビューモード：CSV エクスポートをシミュレート（{count} 件）",
   "mock.exportBackup": "プレビューモード：バックアップ出力をシミュレート（{count} 件）",

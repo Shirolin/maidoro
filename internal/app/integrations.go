@@ -5,8 +5,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"maidoro/internal/automation"
 	"maidoro/internal/i18n"
 	"maidoro/internal/media"
@@ -16,9 +18,17 @@ import (
 
 var appVersion = "0.9.0"
 
+func effectiveAppVersion() string {
+	if v := strings.TrimSpace(mygo.App.Version()); v != "" {
+		return v
+	}
+	return appVersion
+}
+
 func (c *Controller) startIntegrations() {
-	c.webhook = automation.NewDispatcher(automation.DispatcherOptions{Version: appVersion})
-	c.localAPI = automation.NewServer(c, c.bus, appVersion)
+	ver := effectiveAppVersion()
+	c.webhook = automation.NewDispatcher(automation.DispatcherOptions{Version: ver})
+	c.localAPI = automation.NewServer(c, c.bus, ver)
 	c.media = media.NewCoordinator(media.NewPlatformBackend())
 	c.mu.Lock()
 	auto := c.settings.Automation
@@ -51,7 +61,7 @@ func (c *Controller) startPlugins() {
 		API:        c.localAPI,
 		Bus:        c.bus,
 		Locale:     locale,
-		AppVersion: appVersion,
+		AppVersion: effectiveAppVersion(),
 	})
 	if c.localAPI != nil {
 		c.localAPI.SetPluginStore(c.plugins)

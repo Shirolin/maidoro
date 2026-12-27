@@ -4,10 +4,19 @@ package plugin
 
 import (
 	"fmt"
+	"os/exec"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+func prepareCommand(_ *exec.Cmd) {}
+
+func terminateProcessTree(cmd *exec.Cmd) {
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+}
 
 type jobObject struct {
 	handle windows.Handle
