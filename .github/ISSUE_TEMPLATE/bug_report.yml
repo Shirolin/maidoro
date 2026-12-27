@@ -1,0 +1,68 @@
+name: Bug Report / 问题反馈
+description: Report a bug or unexpected behavior in Maidoro / 报告 Maidoro 中的缺陷或异常行为
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! Please do **not** paste personal focus backups, private file paths, API tokens, or sensitive window titles.
+        感谢反馈问题！请**不要**粘贴个人记录备份、隐私路径、API Token 或敏感窗口标题。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / 问题描述
+      description: A clear and concise description of the bug. / 简洁描述遇到了什么问题。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      placeholder: |
+        1. Open Settings -> ...
+        2. Start a focus round...
+        3. Observe...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior / 预期与实际行为
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Maidoro Version / 版本号或提交号
+      placeholder: "e.g. v0.9.0 or commit hash"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Windows & WebView2 Version / 系统环境
+      placeholder: "e.g. Windows 11 24H2"
+    validations:
+      required: true
+
+  - type: input
+    id: theme
+    attributes:
+      label: Theme & Motion Mode (if relevant) / 主题与动画模式（如相关）
+      placeholder: "e.g. pink-maid (native) / custom theme (procedural)"
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots / Logs / 截图或日志
+      description: Attach screenshots or relevant diagnostic output (optional).
+    validations:
+      required: false

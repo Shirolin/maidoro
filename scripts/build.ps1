@@ -7,6 +7,8 @@ param(
     [int]$WebmCrf = 32,
     # Parallel ffmpeg workers on cache miss.
     [int]$WebmJobs = 4,
+    # Optional app version injected into maidoro/internal/app.appVersion (e.g. v0.9.0 or 0.9.0).
+    [string]$Version = "",
     # Skip `go test ./...` when doing quick local packaging iterations.
     [switch]$SkipTests
 )
@@ -119,7 +121,15 @@ try {
             New-Item -ItemType Directory -Path $distDir | Out-Null
         }
         $outExe = Join-Path $distDir "maidoro.exe"
-        go build -trimpath -ldflags "-s -w -H windowsgui" -o $outExe .
+        $guiLdflags = "-s -w -H windowsgui"
+        if (-not [string]::IsNullOrWhiteSpace($Version)) {
+            $cleanVer = $Version.Trim().TrimStart('v', 'V')
+            if ($cleanVer) {
+                $guiLdflags += " -X maidoro/internal/app.appVersion=$cleanVer"
+                Write-Host "    Injecting app version: $cleanVer" -ForegroundColor DarkCyan
+            }
+        }
+        go build -trimpath -ldflags $guiLdflags -o $outExe .
         $cliExe = Join-Path $distDir "maidoro-cli.exe"
         go build -trimpath -ldflags "-s -w" -o $cliExe ./cmd/maidoro-cli
 

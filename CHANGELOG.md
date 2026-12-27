@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### 新增与优化
+- **桌宠状态徽章与过渡体验**：优化桌宠徽章布局并同步缩放，新增铃铛、沙漏、游戏与书本徽章；支持 `poke` / `paused` 过渡片段与慢解码防空帧保护，修复专注结束覆盖心流超时视觉状态与沙漏徽章的问题。
+- **内置主题资产同步**：同步 `pink-maid` v0.3.18（对齐 `celebrate` 过渡）与 `pink-casual` v0.4.8（补齐过渡片段与动态迷你头像预览）。
+- **设置页信息架构与搜索**：精简设置页信息架构，新增同义词搜索并优化菜单自解释文案。
+- **性能优化**：主题资产改为 `io.ReadSeeker` 流式传输并支持缓冲区复用、`ETag` 与不可变缓存；缓存托盘图标、优化统计聚合，并对主题台词与前端分包做按需懒加载。
+- **构建与打包**：`scripts/build.ps1` 与 Release CI 支持可配置 WebM 压缩、本地缓存与 `-Version` 自动版本注入，并新增 `.github/dependabot.yml` 自动跟踪依赖更新。
+- **开源治理与文档**：补齐 `LICENSE-ASSETS.md`（内置原创角色资产独立采用 CC BY-NC-SA 4.0）、`THIRD_PARTY_NOTICES.md`（含 Nunito 字体 SIL OFL 1.1 许可全文及主题/插件许可边界）、`CODE_OF_CONDUCT.md`、`.github/FUNDING.yml`、Issue/PR 模板与 `docs/automation-and-plugins.md`，将 `CONTRIBUTING.md` 与 `SECURITY.md` 升级为中英双语，并同步 5 语 README 与版本号元数据。
+
 ## v0.9.0 (2026-12-24)
 
 ### 新增功能

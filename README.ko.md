@@ -82,6 +82,11 @@
   - 제로 CGO Windows API로 전면 창을 메모리 내에서만 비교(기본 꺼짐, 저장·전송 없음). 유예 시간 초과 시 가볍게 알려주며 「이번 라운드 허용」을 지원합니다.
 - **통합 설정 & 통계 창**(`#/settings`)
   - 4개 그룹 구성(집중 리듬 / 사운드 및 집중 가드 / 외관 및 펫 / 단축키 및 고급), 라이트 / 다크 / 시스템 연동, 크기(60%–180%)·불투명도(60%–100%), 기본값 표시 및 초기화, 분리된 유지관리·위험 작업 영역(2단계 확인), 90일 히트맵, 주간 회고(전주 대비), 일보/주보 Markdown 복사, UTF-8 BOM CSV, JSON 백업/복원(병합/덮어쓰기).
+- **로컬 제어 API · CLI · Webhook · SMTC · Sidecar 플러그인** (기본 꺼짐, 상세: [docs/automation-and-plugins.md](docs/automation-and-plugins.md))
+  - `127.0.0.1` 전용 HTTP + SSE 제어 API(Host 검증 + Bearer Token) 및 독립 CLI `maidoro-cli`.
+  - 이벤트 필터링·HMAC-SHA256 서명·재시도를 지원하는 아웃바운드 Webhook.
+  - Windows SMTC 기반 외부 미디어 플레이어 자동 재생/일시정지 연동.
+  - 독립 프로세스 Sidecar 플러그인 호스트(권한 범위 임시 토큰, `settingsSchema` 자동 폼, 프라이빗 KV, Windows Job Object 정리, 예제: `plugins/example-hello/`).
 - **핫 리로드 `.zip` 테마 팩**
   - `%APPDATA%\Maidoro\themes\` → 실행 파일 옆 `themes/` → 내장 테마 순으로 우선 로드하며 변경 사항을 자동 반영합니다. `theme.json`의 `transitions` 스키마와 Zip Slip 방지(최대 256 MiB)를 지원합니다.
 
@@ -98,8 +103,11 @@
 - 선택: Microsoft Edge, `ffmpeg` (CLI 애니메이션 감사 실행 시)
 
 ```powershell
-# 단일 실행 파일 빌드 (프론트엔드 → go test → dist/maidoro.exe)
+# 단일 실행 파일 빌드 (프론트엔드 → go test → dist/maidoro.exe & dist/maidoro-cli.exe)
 pwsh -File scripts/build.ps1
+
+# ffmpeg가 없는 환경에서 빌드 (내장 WebM 압축 생략)
+pwsh -File scripts/build.ps1 -WebmSize 0
 
 # Go 단위 테스트만 실행
 go test -v ./...
@@ -137,5 +145,9 @@ Issue와 Pull Request도 언제든 환영합니다! 제출 전에 [CONTRIBUTING.
 ## 기여 · 보안 · 라이선스
 
 - 개발 가이드 및 PR 규칙: [CONTRIBUTING.md](CONTRIBUTING.md)
+- 행동 강령: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - 취약점 제보 및 보안 경계: [SECURITY.md](SECURITY.md)
-- 라이선스: **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`) — 자세한 내용은 [LICENSE](LICENSE)를 참조하세요.
+- 로컬 API 및 플러그인 문서: [docs/automation-and-plugins.md](docs/automation-and-plugins.md)
+- 변경 이력: [CHANGELOG.md](CHANGELOG.md)
+- 서드파티 라이선스(Nunito SIL OFL 1.1 등): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- 라이선스: 소스 코드는 **GNU General Public License v3.0 or later**(`GPL-3.0-or-later`, [LICENSE](LICENSE)), 내장 오리지널 캐릭터 에셋(`pink-maid` / `pink-casual`)은 **CC BY-NC-SA 4.0**([LICENSE-ASSETS.md](LICENSE-ASSETS.md))으로 별도 라이선스됩니다.

@@ -1,10 +1,68 @@
-# 安全策略
+# Security Policy / 安全策略
 
-## 支持范围
+[English](#english) | [简体中文](#简体中文)
+
+---
+
+<a id="english"></a>
+
+## English
+
+### Supported Versions
+
+Only the **latest commit** on `main` (HEAD) is actively maintained. There are no long-term support release branches; fixes are merged into `main` and shipped in subsequent builds.
+
+### Reporting a Vulnerability
+
+**Please do not disclose security vulnerability details in public issues.** Use GitHub's private vulnerability reporting form:
+
+- <https://github.com/Shirolin/maidoro/security/advisories/new> (under the repository **Security** tab → **Report a vulnerability**)
+
+If that channel is unavailable, open a public issue **without any exploit or vulnerability details** requesting a private contact channel.
+
+Please include where possible:
+- Affected version or commit hash
+- Windows version and WebView2 Runtime version
+- Minimal reproduction steps and impact scope (read/write/execute boundary)
+
+### Security & Privacy Boundaries
+
+- **100% local desktop application**: No cloud backend, no account system, no telemetry, and no remote script/config delivery. All user data resides in `%APPDATA%\Maidoro\`.
+- **Gentle Focus Guard (off by default)** (`internal/guard`): Reads the foreground window process name and title via zero-CGO Windows APIs **strictly in memory** for local keyword matching; never persisted to disk or sent over the network.
+- **`.zip` theme import protection** (`internal/theme/import.go`): Validates archive entries against Zip Slip path traversal and enforces a **`256 MiB`** total extraction cap (`maxImportTotalBytes`).
+- **JSON backup restore protection** (`internal/store/store.go`): Enforces a **`32 MiB`** single-file cap (`maxBackupBytes`) and validates `format`, `version`, and schema integrity.
+- **Local theme handler** (`internal/theme`): Sanitizes request path segments to prevent reading files outside theme directories.
+- **Local Control API & Webhooks (off by default)** (`internal/automation`): Loopback-only (`127.0.0.1`), validates `Host` header against DNS Rebinding, requires `Authorization: Bearer <token>` on all endpoints except `/v1/health` (`api_token` is excluded from JSON backups). Webhook secrets are cleared on backup export.
+- **Sidecar plugin trust boundary (off by default)** (`internal/plugin`): Newly discovered plugins start disabled and require explicit user opt-in. Plugins authenticate with per-instance ephemeral scoped tokens over the loopback HTTP + SSE API. Plugins execute as child processes under the **current OS user's privileges**; manifest `permissions` only gate Maidoro API endpoints and are **not an OS-level sandbox**. Only enable plugins from trusted sources. Plugin KV and settings (including `secret` fields) live in `plugin_data/` and are excluded from JSON backups.
+
+#### High-Priority Report Categories
+
+- Path traversal or arbitrary file read/write bypassing `.zip` import or `/theme/` boundaries
+- Resource exhaustion or malformed input bypassing the `256 MiB` theme cap or `32 MiB` backup cap
+- Unexpected outbound network traffic or unintended persistence of window titles, notes, or records
+- Supply-chain discrepancies or undeclared remote requests in release binaries
+
+#### Known Non-Vulnerabilities
+
+- **Windows SmartScreen warning on unsigned binaries**: Local and community builds of `maidoro.exe` are not signed with a commercial Authenticode certificate.
+- **User-imported untrusted theme packs**: Maidoro defends against path traversal and decompression bombs, not the licensing or content of third-party media files.
+- **Global hotkey conflicts or missing WebView2 Runtime**: Please file a normal bug report.
+
+### Response Process
+
+Maintainers will triage and fix confirmed issues on a best-effort basis, commit fixes to `main` without exploit details, and credit reporters in release notes upon consent.
+
+---
+
+<a id="简体中文"></a>
+
+## 简体中文
+
+### 支持范围
 
 仅维护**最新提交**（`main` 分支 HEAD）。本项目暂无长期维护的历史发布分支，修复会直接合入 `main` 并在后续构建中提供。
 
-## 报告方式
+### 报告方式
 
 **请不要通过公开 issue 披露安全漏洞细节。** 请使用 GitHub 的私密漏洞报告入口提交：
 
@@ -18,7 +76,7 @@
 - Windows 版本与 WebView2 Runtime 版本
 - 最小复现步骤与影响范围（读/写/执行边界）
 
-## Maidoro 的安全与隐私边界
+### Maidoro 的安全与隐私边界
 
 先明确本程序的权限与数据边界，有助于判断问题是否属于安全漏洞：
 
@@ -37,12 +95,12 @@
 - **意外外联或隐私落盘**：导致前台窗口标题、专注小记或历史记录在未经用户操作下被写入日志或发往外部网络的行为
 - **供应链问题**：构建产物与源码不一致或被注入未声明的远程请求
 
-## 已知但**不属于**安全漏洞的情况
+### 已知但**不属于**安全漏洞的情况
 
 - **未签名二进制触发 Windows SmartScreen 提示**：本地构建的 `maidoro.exe` 未购买商业代码签名证书，首次运行可能提示未知发布者，属 Windows 默认行为。
 - **用户主动导入来源不明的主题包**：主题包属于用户自行挑选的本地静态/媒体资产，Maidoro 仅防护目录穿越与解压炸弹，不对第三方图片/音视频内容本身的来源或授权负责。
 - **全局快捷键冲突或 WebView2 缺失**：属于环境兼容性问题，请提交普通 issue。
 
-## 处理流程
+### 处理流程
 
 维护者会在尽力而为的前提下尽快确认与修复，并在 `main` 提交不含利用细节的修复说明；如报告者同意，将在发布说明中致谢。

@@ -82,6 +82,11 @@
   - ゼロ CGO の Windows API で前面ウィンドウをメモリ内照合（初期設定オフ、保存・送信なし）。猶予時間超過時に穏やかに通知し、「このラウンドは免除」にも対応。
 - **統合設定 & 統計ウィンドウ**（`#/settings`）
   - 4 カテゴリ構成（集中リズム / サウンドと集中ガード / 外観とマスコット / ショートカットと詳細）、ライト / ダーク / システム連動、サイズ（60%–180%）・不透明度（60%–100%）、既定値表示とリセット、独立したメンテナンス・危険操作エリア（2 段階確認付き）、90 日ヒートマップ、週次レビュー（前週比）、日報 / 週報 Markdown コピー、UTF-8 BOM CSV、JSON バックアップ / 復元（マージ / 上書き）。
+- **ローカル制御 API・CLI・Webhook・SMTC・Sidecar プラグイン**（初期設定オフ、詳細：[docs/automation-and-plugins.md](docs/automation-and-plugins.md)）
+  - `127.0.0.1` 限定 HTTP + SSE 制御 API（Host 検証 + Bearer Token）および独立 CLI `maidoro-cli`。
+  - イベント絞り込み・HMAC-SHA256 署名・リトライ対応のアウトバウンド Webhook。
+  - Windows SMTC による外部メディアプレーヤーの自動再生・一時停止連携。
+  - 独立プロセス Sidecar プラグイン宿主（最小権限トークン、`settingsSchema` 自動フォーム、プライベート KV、Windows Job Object 終了管理、サンプル：`plugins/example-hello/`）。
 - **ホットリロード対応 `.zip` テーマパック**
   - `%APPDATA%\Maidoro\themes\` 優先（次に実行ファイル同階層の `themes/`、最後に内蔵テーマ）で読み込み、ファイル変更を自動検知。`theme.json` の `transitions` スキーマと Zip Slip 防止（上限 256 MiB）に対応。
 
@@ -98,8 +103,11 @@
 - 任意：Microsoft Edge・`ffmpeg`（CLI アニメーション監査を実行する場合）
 
 ```powershell
-# 単一実行ファイルのビルド（フロントエンド → go test → dist/maidoro.exe）
+# 単一実行ファイルのビルド（フロントエンド → go test → dist/maidoro.exe & dist/maidoro-cli.exe）
 pwsh -File scripts/build.ps1
+
+# ffmpeg 未導入の場合（内蔵 WebM の圧縮をスキップ）
+pwsh -File scripts/build.ps1 -WebmSize 0
 
 # Go ユニットテストのみ実行
 go test -v ./...
@@ -137,5 +145,9 @@ Issue や Pull Request も歓迎しています！送信前に [CONTRIBUTING.md]
 ## コントリビュート・セキュリティ・ライセンス
 
 - 開発ガイドと PR 規約：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 行動規範：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - 脆弱性報告とセキュリティ境界：[SECURITY.md](SECURITY.md)
-- ライセンス：**GNU General Public License v3.0 or later**（`GPL-3.0-or-later`）— 詳細は [LICENSE](LICENSE) を参照してください。
+- ローカル API・プラグイン開発ドキュメント：[docs/automation-and-plugins.md](docs/automation-and-plugins.md)
+- 変更履歴：[CHANGELOG.md](CHANGELOG.md)
+- サードパーティライセンス（Nunito SIL OFL 1.1 等）：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- ライセンス：ソースコードは **GNU General Public License v3.0 or later**（`GPL-3.0-or-later`、[LICENSE](LICENSE)）、内蔵オリジナルキャラクター素材（`pink-maid` / `pink-casual`）は **CC BY-NC-SA 4.0**（[LICENSE-ASSETS.md](LICENSE-ASSETS.md)）で提供されます。

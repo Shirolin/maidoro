@@ -86,6 +86,12 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 - **Bond Lv.1–5, Streak & Time-of-Day Dialogues**: Derived from local history, unlocking morning/afternoon/evening/late-night greetings, bond-level lines, and gentle break wellness reminders (20-20-20 eye rest, water, stretch).
 - **Gentle Focus Guard** (`internal/guard`): Zero-CGO Windows foreground window check (**off by default**, strictly in-memory, never persisted or uploaded). Includes grace/cooldown timers, "skip this round" exemption, and a live open-window picker.
 
+#### 🔌 Automation, Media Sync & Sidecar Plugins
+- **Local Control API & `maidoro-cli`**: Loopback-only (`127.0.0.1`) HTTP + SSE API with Host-header DNS-rebinding guard and Bearer Token auth (off by default), paired with a standalone console binary `maidoro-cli` (`status|start|pause|toggle|skip|reset|task`).
+- **Outbound Webhooks**: Event-filtered HTTP callbacks with optional HMAC-SHA256 signing and exponential backoff retries; secrets are automatically stripped on JSON backup export.
+- **System Media Sync (Windows SMTC, off by default)**: Controls your existing desktop media player via Windows SMTC—plays on focus start, pauses on break/pause, and resumes only the player Maidoro paused.
+- **Sidecar Plugin Host (off by default)**: Discovers standalone sidecar plugins in `<exe dir>\plugins\` and `%APPDATA%\Maidoro\plugins\`, sharing the unified `127.0.0.1` HTTP + SSE API with per-plugin scoped ephemeral tokens, declarative `settingsSchema` forms, private KV store, log viewer, crash backoff, and Windows Job Object cleanup. See [`docs/automation-and-plugins.md`](docs/automation-and-plugins.md) and [`plugins/example-hello/`](plugins/example-hello/).
+
 #### 🖥️ Frameless Pet, Unified Settings & Stats
 - **Pet Window (`#/pet`)**: Transparent always-on-top overlay, foot-anchor switching, drag/poke physics, wheel scaling (`0.6x–1.8x` with `Ctrl + Wheel` default), **opacity slider (`60%–100%`)**, one-click **reset position** (tray, right-click menu, Settings), mini capsule mode, lock, click-through, and dynamic DIP input-region sync.
 - **Settings & Stats Window (`#/settings`)**: Streamlined into 4 clear sections (*Focus Rhythm*, *Sound & Focus Guard*, *Appearance & Pet*, *Hotkeys & Advanced*) with custom frameless titlebar, light/dark/system sync, theme card picker, default value hints & reset actions, Snackbar feedback, isolated **Maintenance & Danger Zone** (2-step confirmation for full reset and overwrite restore), **portable JSON backup & restore** (merge/replace, ≤ 32 MB validation), daily goal ring, 7-day bar chart, **weekly WoW review** (Mon–Sun with full notes), **90-day heatmap**, tag-linked record filtering, **Markdown daily/weekly report copy**, and **UTF-8 BOM CSV** export.
@@ -101,6 +107,9 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
   - `window_state.json` — Position, scale, lock, mini, and click-through state
   - `tasks.json` — Today's task queue (legacy backup compatible)
   - `achievements.json` — IDs of achievements already congratulated
+  - `api_token` — Local Control API Bearer Token (excluded from JSON backups)
+  - `plugin_data/` — Per-plugin private KV and settings (excluded from JSON backups)
+  - `plugins/` — User-installed sidecar plugins (disabled by default)
 - **Theme load priority** (higher overrides lower with matching ID):
   1. `%APPDATA%\Maidoro\themes\<theme-id>\` (user theme packs, hot-reloaded on file changes)
   2. `<maidoro.exe directory>\themes\<theme-id>\`
@@ -121,10 +130,14 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 ### Single-file Production Build
 
 ```powershell
+# Default: compresses embedded builtin WebM assets with ffmpeg (448px, CRF 32)
 pwsh -File scripts/build.ps1
+
+# Without ffmpeg installed (embeds original unmodified repository WebM assets)
+pwsh -File scripts/build.ps1 -WebmSize 0
 ```
 
-Builds `frontend/dist/`, runs `go test ./...`, and compiles the GUI binary to `dist/maidoro.exe`.
+Builds `frontend/dist/`, runs `go test ./...`, and compiles both the GUI binary `dist/maidoro.exe` and the standalone CLI `dist/maidoro-cli.exe`.
 
 ### Tests & Transition Audit
 
@@ -208,9 +221,12 @@ Issues and Pull Requests are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING
 ## Contributing, Security & License
 
 - **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md) for dev setup, coding rules, and PR checklist.
+- **Code of Conduct**: See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - **Security**: See [SECURITY.md](SECURITY.md) for privacy boundaries and private vulnerability reporting.
+- **Automation & Plugin Docs**: See [docs/automation-and-plugins.md](docs/automation-and-plugins.md).
 - **Changelog**: See [CHANGELOG.md](CHANGELOG.md) for release notes.
-- **License**: Released under **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for full terms.
+- **Third-Party Notices**: See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled font (Nunito, SIL OFL 1.1), dependency licenses, and theme/plugin license boundaries.
+- **License**: Source code is released under **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`, see [LICENSE](LICENSE)). Built-in original character assets (`pink-maid`, `pink-casual`) are licensed separately under **CC BY-NC-SA 4.0** (see [LICENSE-ASSETS.md](LICENSE-ASSETS.md)).
 
 ```text
 Copyright (C) 2026 Shirolin

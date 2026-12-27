@@ -14,7 +14,7 @@ import (
 	"maidoro/internal/store"
 )
 
-const appVersion = "0.8.0"
+var appVersion = "0.9.0"
 
 func (c *Controller) startIntegrations() {
 	c.webhook = automation.NewDispatcher(automation.DispatcherOptions{Version: appVersion})

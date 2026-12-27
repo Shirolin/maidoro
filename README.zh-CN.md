@@ -86,6 +86,12 @@
 - **羁绊 Lv.1–5、连续专注与时段台词**：从本地记录推导羁绊等级与连续天数（Streak），解锁早/午/晚/深夜问候、羁绊彩蛋台词与休息期健康微提醒（护眼/喝水/拉伸）。
 - **温和防分心**（`internal/guard`）：零 CGO Windows 前台窗口感知（**默认关闭**，仅内存比对绝不落盘或上传），支持宽限/冷却时间、「本轮放过我」豁免及「读取当前窗口」搜索添加。
 
+#### 🔌 自动化集成、系统媒体联动与 Sidecar 插件
+- **本地控制 API 与 `maidoro-cli`**：仅绑定 `127.0.0.1` 的 HTTP + SSE 控制接口（默认关闭，强制 Host 校验防 DNS Rebinding + Bearer Token 鉴权），配套提供独立命令行工具 `maidoro-cli`（`status|start|pause|toggle|skip|reset|task`）。
+- **出站 Webhook**：支持按事件筛选、可选 HMAC-SHA256 签名与失败退避重试，导出 JSON 备份时自动脱敏密钥。
+- **系统媒体联动（Windows SMTC，默认关闭）**：通过 Windows 原生 SMTC 控制已打开的外部播放器，支持专注开始播放、进入休息/暂停时暂停以及仅恢复由 Maidoro 暂停的同一播放器。
+- **Sidecar 插件宿主（默认关闭）**：自动发现 `<exe 同级目录>\plugins\` 与 `%APPDATA%\Maidoro\plugins\` 下的独立进程插件，统一复用 `127.0.0.1` HTTP + SSE 协议，按实例签发最小权限临时 Token，支持 `settingsSchema` 自动表单、私有 KV、日志查看、崩溃退避与 Windows Job Object 进程清理。详见 [`docs/automation-and-plugins.md`](docs/automation-and-plugins.md) 与示例 [`plugins/example-hello/`](plugins/example-hello/)。
+
 #### 🖥️ 透明桌宠、一体化设置与统计
 - **桌宠悬浮窗（`#/pet`）**：透明置顶、脚底锚点换图不跳位、拖拽/戳一戳回弹、滚轮缩放（`0.6x–1.8x`，默认 `Ctrl + 滚轮` 防误触）、**不透明度调节（`60%–100%`）**、**一键重置位置**（托盘/右键/设置页三入口）、迷你胶囊、锁定、点击穿透与精确 DIP 输入区域同步。
 - **一体化设置与统计（`#/settings`）**：精简为 **专注节奏 / 声音与防分心 / 外观与桌宠 / 快捷键与高级** 4 大分区，支持无边框自定义顶栏、深浅色与系统实时同步、可视化主题卡片选择、默认值标注与恢复默认、底部 Snackbar 反馈、独立沉底的**维护与危险操作区**（恢复默认与覆盖恢复均带二次确认）、**JSON 便携备份与恢复**（合并/覆盖，≤ 32 MB 校验）、今日目标环、7 天柱状图、**自然周复盘（周一~周日环比与全量小记）**、**近 90 天热力图**、标签联动筛选、**日报/周报 Markdown 复制**与 **UTF-8 BOM CSV** 导出。
@@ -99,6 +105,11 @@
   - `settings.json`：用户设置（原子写）
   - `records.json`：历史专注记录（原子写）
   - `window_state.json`：位置、缩放、锁定、迷你与穿透状态
+  - `tasks.json`：今日待办任务队列（兼容旧版备份）
+  - `achievements.json`：已触发祝贺的本地成就 ID
+  - `api_token`：本地控制 API 令牌（不进入 JSON 备份）
+  - `plugin_data/`：插件私有 KV 与配置（不进入 JSON 备份）
+  - `plugins/`：用户安装的 Sidecar 插件目录（默认禁用）
 - **主题加载优先级（高优先级覆盖同名低优先级）**：
   1. `%APPDATA%\Maidoro\themes\<theme-id>\`（用户主题目录，修改后自动防抖热加载）
   2. `<maidoro.exe 同级目录>\themes\<theme-id>\`
@@ -119,10 +130,14 @@
 ### 一键构建单文件（推荐）
 
 ```powershell
+# 默认使用 ffmpeg 压缩内嵌 WebM（448px, CRF 32，带本地缓存）
 pwsh -File scripts/build.ps1
+
+# 未安装 ffmpeg 时跳过压缩，直接内嵌仓库原始 WebM 素材
+pwsh -File scripts/build.ps1 -WebmSize 0
 ```
 
-依次执行前端构建（`frontend/dist/`）、`go test ./...` 与无黑框发布编译，最终产出 `dist/maidoro.exe`。
+依次执行前端构建（`frontend/dist/`）、`go test ./...` 与发布编译，最终产出无黑框主程序 `dist/maidoro.exe` 与独立命令行工具 `dist/maidoro-cli.exe`。
 
 ### 运行测试与过渡审计
 
@@ -206,9 +221,12 @@ my-theme/
 ## 参与贡献、安全与许可
 
 - **贡献指南**：请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- **行为准则**：请参阅 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
 - **安全策略**：隐私边界与漏洞私密报告渠道请参阅 [SECURITY.md](SECURITY.md)。
+- **本地 API 与插件文档**：请参阅 [docs/automation-and-plugins.md](docs/automation-and-plugins.md)。
 - **变更记录**：请参阅 [CHANGELOG.md](CHANGELOG.md)。
-- **开源许可**：本项目基于 **GNU General Public License v3.0 or later**（`GPL-3.0-or-later`）发布，完整条款见 [LICENSE](LICENSE)。
+- **第三方许可与生态边界**：内嵌字体（Nunito，SIL OFL 1.1）、依赖许可及第三方主题/插件许可边界详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- **开源许可**：源代码基于 **GNU General Public License v3.0 or later**（`GPL-3.0-or-later`，详见 [LICENSE](LICENSE)）；内置原创角色美术资产（`pink-maid`、`pink-casual`）单独采用 **CC BY-NC-SA 4.0** 授权（详见 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)）。
 
 ```text
 Copyright (C) 2026 Shirolin

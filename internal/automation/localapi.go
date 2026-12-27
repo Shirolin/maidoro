@@ -101,7 +101,7 @@ type Server struct {
 // NewServer constructs a stopped local API server.
 func NewServer(host Host, bus *events.Bus, version string) *Server {
 	if version == "" {
-		version = "0.8.0"
+		version = "0.9.0"
 	}
 	return &Server{
 		host:         host,

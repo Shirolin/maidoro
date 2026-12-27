@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability (Private Report) / 安全漏洞私密报告
+    url: https://github.com/Shirolin/maidoro/security/advisories/new
+    about: Please report security issues privately instead of opening a public issue. / 请通过私密通道报告安全问题，切勿公开披露漏洞细节。
+  - name: Local API, Webhook & Plugin Docs / 本地 API 与插件开发文档
+    url: https://github.com/Shirolin/maidoro/blob/main/docs/automation-and-plugins.md
+    about: Reference for Local API endpoints, maidoro-cli, webhooks, and sidecar plugins.

@@ -7,4 +7,4 @@ assets/ 10 个状态（idle/focus/focus-end/break/long-break/paused/celebrate/dr
 - 旧程序化 WebP 动图（idle/focus/focus-end/break/long-break/celebrate/mini）保留作兼容回退，不再是主力。
 theme.json v0.4.8：states.<state>.image 指向 .webm、static 指向 .png、motionMode=native（前端不要再叠加整图浮动/呼吸，避免双重晃动；仅叠拖拽钟摆、戳波纹、庆祝粒子与状态间交叉叠化），poke 带 loop=false。vfxEnabled 与 floatAmp 等字段保留兼容。
 dialogues.json 为日常装台词组；icons/ 为应用与托盘图标。
-celebrate 已在素材侧按头部/本体尺寸等比放大 ×1.14 与 idle 对齐（锚点不变），前端不要再做缩放补偿。过渡片段未做，状态切换走前端 180ms 叠化 + squash 回退。
+celebrate 已在素材侧按头部/本体尺寸等比放大 ×1.14 与 idle 对齐（锚点不变），前端不要再做缩放补偿。已同步 focus/focus-end/break/long-break/celebrate/drag/paused 的 enter/exit 过渡 WebM（theme.json states.<state>.transitions 登记）。

@@ -47,7 +47,7 @@ jobs:
             ${{ runner.os }}-webm-448-crf32-
 
       - name: Build & test release binary
-        run: pwsh -File scripts/build.ps1 -WebmSize 448 -WebmCrf 32
+        run: pwsh -File scripts/build.ps1 -WebmSize 448 -WebmCrf 32 -Version ${{ github.ref_name }}
 
       - name: Generate SHA256 checksum
         run: |

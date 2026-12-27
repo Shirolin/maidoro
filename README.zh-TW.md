@@ -86,6 +86,12 @@
 - **羈絆 Lv.1–5、連續專注與時段台詞**：從本機紀錄推導羈絆等級與連續天數（Streak），解鎖早/午/晚/深夜問候、羈絆彩蛋台詞與休息期健康微提醒（護眼/喝水/伸展）。
 - **溫和防分心**（`internal/guard`）：零 CGO Windows 前景視窗感知（**預設關閉**，僅記憶體比對絕不落盤或上傳），支援寬限/冷卻時間、「本輪放過我」豁免及「讀取目前視窗」搜尋加入。
 
+#### 🔌 自動化整合、系統媒體聯動與 Sidecar 外掛
+- **本機控制 API 與 `maidoro-cli`**：僅繫結 `127.0.0.1` 的 HTTP + SSE 控制介面（預設關閉，強制 Host 校驗防 DNS Rebinding + Bearer Token 驗證），配套提供獨立命令列工具 `maidoro-cli`（`status|start|pause|toggle|skip|reset|task`）。
+- **出站 Webhook**：支援依事件篩選、選用 HMAC-SHA256 簽章與失敗退避重試，匯出 JSON 備份時自動脫敏金鑰。
+- **系統媒體聯動（Windows SMTC，預設關閉）**：透過 Windows 原生 SMTC 控制已開啟的外部播放器，支援專注開始播放、進入休息/暫停時暫停以及僅恢復由 Maidoro 暫停的同一播放器。
+- **Sidecar 外掛宿主（預設關閉）**：自動偵測 `<exe 同層目錄>\plugins\` 與 `%APPDATA%\Maidoro\plugins\` 下的獨立程序外掛，統一複用 `127.0.0.1` HTTP + SSE 協定，按實例簽發最小權限臨時 Token，支援 `settingsSchema` 自動表單、私有 KV、日誌檢視、崩潰退避與 Windows Job Object 程序清理。詳見 [`docs/automation-and-plugins.md`](docs/automation-and-plugins.md) 與範例 [`plugins/example-hello/`](plugins/example-hello/)。
+
 #### 🖥️ 透明桌寵、一體化設定與統計
 - **桌寵懸浮窗（`#/pet`）**：透明置頂、腳底錨點換圖不跳位、拖曳/戳一下回彈、滾輪縮放（`0.6x–1.8x`，預設 `Ctrl + 滾輪` 防誤觸）、**不透明度調整（`60%–100%`）**、**一鍵重設位置**（系統匣/右鍵/設定頁三入口）、迷你膠囊、鎖定、點擊穿透與精準 DIP 輸入區域同步。
 - **一體化設定與統計（`#/settings`）**：精簡為 **專注節奏 / 聲音與防分心 / 外觀與桌寵 / 快捷鍵與進階** 4 大分區，支援無邊框自訂頂列、深淺色與系統即時同步、視覺化主題卡片選擇、預設值標註與恢復預設、底部 Snackbar 儲存回饋、獨立沉底的**維護與危險操作區**（恢復預設與覆蓋還原皆具二次確認）、**JSON 便攜備份與還原**（合併/覆蓋，≤ 32 MB 校驗）、今日目標環、7 天長條圖、**自然週複盤（週一~週日環比與全量小記）**、**近 90 天熱力圖**、標籤連動篩選、**日報/週報 Markdown 複製**與 **UTF-8 BOM CSV** 匯出。
@@ -101,6 +107,9 @@
   - `window_state.json`：位置、縮放、鎖定、迷你與穿透狀態
   - `tasks.json`：今日待辦佇列（相容舊版備份）
   - `achievements.json`：已祝賀成就 ID 清單
+  - `api_token`：本機控制 API 權杖（不進入 JSON 備份）
+  - `plugin_data/`：外掛私有 KV 與設定（不進入 JSON 備份）
+  - `plugins/`：使用者安裝的 Sidecar 外掛目錄（預設停用）
 - **主題載入優先序（高優先序覆蓋同名低優先序）**：
   1. `%APPDATA%\Maidoro\themes\<theme-id>\`（使用者主題目錄，修改後自動防抖熱載入）
   2. `<maidoro.exe 同層目錄>\themes\<theme-id>\`
@@ -121,10 +130,14 @@
 ### 一鍵建置單檔（推薦）
 
 ```powershell
+# 預設使用 ffmpeg 壓縮內嵌 WebM（448px, CRF 32，含本機快取）
 pwsh -File scripts/build.ps1
+
+# 未安裝 ffmpeg 時略過壓縮，直接內嵌原始 WebM 素材
+pwsh -File scripts/build.ps1 -WebmSize 0
 ```
 
-依序執行前端建置（`frontend/dist/`）、`go test ./...` 與無黑框發布編譯，最終產出 `dist/maidoro.exe`。
+依序執行前端建置（`frontend/dist/`）、`go test ./...` 與發布編譯，最終產出無黑框主程式 `dist/maidoro.exe` 與獨立命令列工具 `dist/maidoro-cli.exe`。
 
 ### 執行測試與過渡審計
 
@@ -208,9 +221,12 @@ my-theme/
 ## 參與貢獻、安全與授權
 
 - **貢獻指南**：請參閱 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- **行為準則**：請參閱 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
 - **安全政策**：隱私邊界與漏洞私密回報管道請參閱 [SECURITY.md](SECURITY.md)。
+- **本機 API 與外掛文件**：請參閱 [docs/automation-and-plugins.md](docs/automation-and-plugins.md)。
 - **變更紀錄**：請參閱 [CHANGELOG.md](CHANGELOG.md)。
-- **開源授權**：本專案基於 **GNU General Public License v3.0 or later**（`GPL-3.0-or-later`）發布，完整條款見 [LICENSE](LICENSE)。
+- **第三方授權與生態邊界**：內嵌字體（Nunito，SIL OFL 1.1）、相依套件授權及第三方主題/外掛授權邊界詳見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- **開源授權**：原始碼基於 **GNU General Public License v3.0 or later**（`GPL-3.0-or-later`，詳見 [LICENSE](LICENSE)）；內建原創角色美術資產（`pink-maid`、`pink-casual`）單獨採用 **CC BY-NC-SA 4.0** 授權（詳見 [LICENSE-ASSETS.md](LICENSE-ASSETS.md)）。
 
 ```text
 Copyright (C) 2026 Shirolin
