@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### 新增与优化
+- **Linux 与 macOS 跨平台支持**：新增带随机密钥路径的 `127.0.0.1:0` 环回媒体服务（规避 Linux WebKitGTK 自定义协议音视频限制）；Linux 入口默认 `GDK_BACKEND=x11` 走 X11/XWayland 并改用 `mygo` 原生 `--app-region: drag` 全向拖拽与 `win.OnMove` 位置持久化，支持 `--settings` / `--disable-click-through` 防止无托盘桌面交互死锁；macOS 构建期通过 `hevc_videotoolbox` 将内置 WebM 转为原生透明 HEVC-Alpha `.mov`（第三方纯 WebM 主题自动降级为静态立绘 + CSS 动效杜绝黑底），并适配 `ActivationPolicyAccessory` 菜单栏常驻、快捷键符号与 `SetInputRegion` 后台节电；Unix 插件补齐 `Setpgid` 进程组超时清理；设置页对仅支持 Windows 的模块提供五语种置灰提示。
+- **跨平台构建、打包与三端 CI/Release**：接入 `mygo.json`、`scripts/build.mjs`（含 WebM `-auto-alt-ref 0` 压制与 macOS HEVC-Alpha 转码缓存）及 `scripts/verify-linux-wsl.mjs`；升级 CI 为 Windows / macOS / Linux 三端矩阵（含 `--smoke-probe` 烟雾探针与 macOS `codesign` 校验），Release 流水线自动产出 Windows 便携单文件、macOS `arm64`/`amd64` `.dmg`、Linux `amd64`/`arm64` `.deb` + `.tar.gz` 及统一 `SHA256SUMS.txt`。
 - **桌宠状态徽章与过渡体验**：优化桌宠徽章布局并同步缩放，新增铃铛、沙漏、游戏与书本徽章；支持 `poke` / `paused` 过渡片段与慢解码防空帧保护，修复专注结束覆盖心流超时视觉状态与沙漏徽章的问题。
 - **内置主题资产同步**：同步 `pink-maid` v0.3.18（对齐 `celebrate` 过渡）与 `pink-casual` v0.4.8（补齐过渡片段与动态迷你头像预览）。
 - **设置页信息架构与搜索**：精简设置页信息架构，新增同义词搜索并优化菜单自解释文案。

@@ -3,7 +3,7 @@
 
   <h1>Maidoro</h1>
   <p>
-    <b>Windows 溫柔陪伴型二次元女僕桌寵番茄鐘 — 透明懸浮窗、VP9 透明通道滑順過渡動畫、5 軌白噪音與零 CGO 單檔建置</b>
+    <b>跨平台溫柔陪伴型二次元女僕桌寵番茄鐘（Windows / macOS / Linux）— 透明懸浮窗、無黑底透明通道滑順過渡動畫、5 軌白噪音與零 CGO 原生建置</b>
   </p>
 
   <p>
@@ -13,7 +13,7 @@
   <p>
     <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
     <a href="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml"><img src="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-    <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
+    <img src="https://img.shields.io/badge/Platform-Windows_%7C_macOS_%7C_Linux-0078D6?logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27%2B_%C2%B7_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
   </p>
@@ -101,7 +101,7 @@
 
 ## 資料與主題路徑
 
-- **設定與紀錄目錄**：`%APPDATA%\Maidoro\`
+- **設定與紀錄目錄**：`%APPDATA%\Maidoro\`（Windows）· `~/Library/Application Support/Maidoro/`（macOS）· `~/.config/Maidoro/`（Linux）
   - `settings.json`：使用者設定（原子寫入）
   - `records.json`：歷史專注紀錄（原子寫入）
   - `window_state.json`：位置、縮放、鎖定、迷你與穿透狀態
@@ -121,23 +121,23 @@
 
 ### 環境需求
 
-- Windows 10/11（需安裝 Microsoft Edge WebView2 Runtime，Windows 11 預設內建）
-- Go 1.27+
-- [Bun](https://bun.sh/)（用於建置 `frontend/`）
-- PowerShell 7 (`pwsh`)
-- *選用（用於 CLI 過渡審計）*：Microsoft Edge 與 `ffmpeg`
+- **Windows 10/11**：Microsoft Edge WebView2 Runtime（Windows 11 預設內建）
+- **macOS 13+**（`arm64` / `amd64`）：系統內建 WKWebView。CI 產出的 `.dmg` 為 ad-hoc 簽章，首次開啟若遭 Gatekeeper 攔截可執行 `xattr -dr com.apple.quarantine /Applications/Maidoro.app`
+- **Linux**（`amd64` / `arm64`，正式支援 X11 / XWayland）：需安裝 `libgtk-4-1`、`libwebkitgtk-6.0-4`、`gstreamer1.0-plugins-good`、`gstreamer1.0-plugins-bad`（專注守護、自動避讓與媒體聯動目前僅支援 Windows）
+- **建置工具**：Go 1.27+、[Bun](https://bun.sh/)，以及選用 `ffmpeg`
 
-### 一鍵建置單檔（推薦）
+### 跨平台建置
 
-```powershell
-# 預設使用 ffmpeg 壓縮內嵌 WebM（448px, CRF 32，含本機快取）
+```bash
+# 建置目前平台（預設以 ffmpeg 壓縮內嵌動畫；macOS 自動轉為 HEVC-Alpha .mov）
+bun scripts/build.mjs
+
+# 建置並透過 mygo build 打包（macOS .dmg / Linux .deb + .tar.gz）
+bun scripts/build.mjs --package
+
+# Windows 快捷入口（內部委派至 scripts/build.mjs）
 pwsh -File scripts/build.ps1
-
-# 未安裝 ffmpeg 時略過壓縮，直接內嵌原始 WebM 素材
-pwsh -File scripts/build.ps1 -WebmSize 0
 ```
-
-依序執行前端建置（`frontend/dist/`）、`go test ./...` 與發布編譯，最終產出無黑框主程式 `dist/maidoro.exe` 與獨立命令列工具 `dist/maidoro-cli.exe`。
 
 ### 執行測試與過渡審計
 

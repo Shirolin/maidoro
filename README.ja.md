@@ -3,7 +3,7 @@
 
   <h1>Maidoro</h1>
   <p>
-    <b>Windows 向けアニメ調メイドのデスクトップマスコット型ポモドーロタイマー — 透過オーバーレイ、VP9 アルファ遷移アニメーション、ゼロ CGO 単一実行ファイル</b>
+    <b>Windows / macOS / Linux 対応アニメ調メイドのデスクトップマスコット型ポモドーロタイマー — 透過オーバーレイ、アルファ遷移アニメーション、ゼロ CGO ネイティブビルド</b>
   </p>
 
   <p>
@@ -13,7 +13,7 @@
   <p>
     <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
     <a href="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml"><img src="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-    <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
+    <img src="https://img.shields.io/badge/Platform-Windows_%7C_macOS_%7C_Linux-0078D6?logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27%2B_%C2%B7_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
   </p>
@@ -96,24 +96,23 @@
 
 ### 必要環境
 
-- Windows 10 / 11（Microsoft Edge WebView2 Runtime が必要。Windows 11 は標準搭載）
-- Go **1.27+**
-- [Bun](https://bun.sh/)（`frontend/` のビルド用）
-- PowerShell 7（`pwsh`）
-- 任意：Microsoft Edge・`ffmpeg`（CLI アニメーション監査を実行する場合）
+- **Windows 10 / 11**：Microsoft Edge WebView2 Runtime（Windows 11 は標準搭載）
+- **macOS 13+**（`arm64` / `amd64`）：システム内蔵 WKWebView。CI 生成 `.dmg` は ad-hoc 署名のため、初回起動時にブロックされた場合は `xattr -dr com.apple.quarantine /Applications/Maidoro.app` を実行してください
+- **Linux**（`amd64` / `arm64`、X11 / XWayland 対応）：`libgtk-4-1`、`libwebkitgtk-6.0-4`、`gstreamer1.0-plugins-good`、`gstreamer1.0-plugins-bad` が必要（集中ガード・自動非表示・システムメディア連携は現在 Windows 専用）
+- **ビルド環境**：Go **1.27+**、[Bun](https://bun.sh/)、任意で `ffmpeg`
 
-```powershell
-# 単一実行ファイルのビルド（フロントエンド → go test → dist/maidoro.exe & dist/maidoro-cli.exe）
+```bash
+# 現在のプラットフォーム向けにビルド（macOS は自動的に HEVC-Alpha .mov へ変換）
+bun scripts/build.mjs
+
+# mygo build でパッケージ生成（macOS .dmg / Linux .deb + .tar.gz）
+bun scripts/build.mjs --package
+
+# Windows 向けラッパー（scripts/build.mjs を呼び出し）
 pwsh -File scripts/build.ps1
-
-# ffmpeg 未導入の場合（内蔵 WebM の圧縮をスキップ）
-pwsh -File scripts/build.ps1 -WebmSize 0
 
 # Go ユニットテストのみ実行
 go test -v ./...
-
-# CLI 遷移アニメーション監査（ffmpeg + ヘッドレス Edge CDP）
-node scripts/audit-transitions.mjs
 
 # フロントエンド単体プレビュー（内蔵 Mock）
 cd frontend && bun install && bun run dev

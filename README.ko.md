@@ -3,7 +3,7 @@
 
   <h1>Maidoro</h1>
   <p>
-    <b>Windows용 애니메이션 메이드 데스크톱 펫 뽀모도로 타이머 — 투명 오버레이, VP9 알파 전환 애니메이션, 제로 CGO 단일 실행 파일</b>
+    <b>Windows / macOS / Linux용 애니메이션 메이드 데스크톱 펫 뽀모도로 타이머 — 투명 오버레이, 알파 전환 애니메이션, 제로 CGO 네이티브 빌드</b>
   </p>
 
   <p>
@@ -13,7 +13,7 @@
   <p>
     <a href="https://github.com/Shirolin/maidoro/releases/latest"><img src="https://img.shields.io/github/v/release/Shirolin/maidoro?color=success&label=Release" alt="Release" /></a>
     <a href="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml"><img src="https://github.com/Shirolin/maidoro/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-    <img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Platform" />
+    <img src="https://img.shields.io/badge/Platform-Windows_%7C_macOS_%7C_Linux-0078D6?logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Go-1.27%2B_%C2%B7_Zero_CGO-00ADD8?logo=go&logoColor=white" alt="Go + MyGo" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" /></a>
   </p>
@@ -96,24 +96,23 @@
 
 ### 요구 사항
 
-- Windows 10 / 11 (Microsoft Edge WebView2 Runtime 필요, Windows 11 기본 포함)
-- Go **1.27+**
-- [Bun](https://bun.sh/) (`frontend/` 빌드용)
-- PowerShell 7 (`pwsh`)
-- 선택: Microsoft Edge, `ffmpeg` (CLI 애니메이션 감사 실행 시)
+- **Windows 10 / 11**: Microsoft Edge WebView2 Runtime (Windows 11 기본 포함)
+- **macOS 13+** (`arm64` / `amd64`): 시스템 내장 WKWebView. CI `.dmg`는 ad-hoc 서명이므로 첫 실행 시 Gatekeeper 경고가 뜨면 `xattr -dr com.apple.quarantine /Applications/Maidoro.app`을 실행하세요
+- **Linux** (`amd64` / `arm64`, X11 / XWayland 지원): `libgtk-4-1`, `libwebkitgtk-6.0-4`, `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad` 필요 (집중 가드·자동 숨김·시스템 미디어 연동은 현재 Windows 전용)
+- **빌드 도구**: Go **1.27+**, [Bun](https://bun.sh/), 선택 사항 `ffmpeg`
 
-```powershell
-# 단일 실행 파일 빌드 (프론트엔드 → go test → dist/maidoro.exe & dist/maidoro-cli.exe)
+```bash
+# 현재 플랫폼 빌드 (macOS는 HEVC-Alpha .mov로 자동 변환)
+bun scripts/build.mjs
+
+# mygo build로 패키지 생성 (macOS .dmg / Linux .deb + .tar.gz)
+bun scripts/build.mjs --package
+
+# Windows 래퍼 (scripts/build.mjs 호출)
 pwsh -File scripts/build.ps1
-
-# ffmpeg가 없는 환경에서 빌드 (내장 WebM 압축 생략)
-pwsh -File scripts/build.ps1 -WebmSize 0
 
 # Go 단위 테스트만 실행
 go test -v ./...
-
-# CLI 전환 애니메이션 감사 (ffmpeg + 헤드리스 Edge CDP)
-node scripts/audit-transitions.mjs
 
 # 프론트엔드 단독 미리보기 (내장 Mock)
 cd frontend && bun install && bun run dev

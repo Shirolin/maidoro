@@ -27,7 +27,7 @@
 
 ## Overview
 
-**Maidoro** is a lightweight, 100% local desktop pet Pomodoro timer built for Windows 10/11 with **Go**, **`github.com/egoist/mygo`**, **React + TypeScript**, and the system **WebView2** runtime.
+**Maidoro** is a lightweight, 100% local desktop pet Pomodoro timer built for **Windows 10/11, macOS 13+, and Linux (X11 / XWayland)** with **Go**, **`github.com/egoist/mygo`**, **React + TypeScript**, and each OS's native webview (**WebView2 / WKWebView / WebKitGTK 6.0**).
 
 No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a single `dist/maidoro.exe` featuring a frameless transparent companion, click-through input-region syncing, seamless VP9-Alpha WebM state transition animations, a built-in Motion & Animation Inspector, gentle focus guard, and hot-reloadable `.zip` theme packs.
 
@@ -101,7 +101,7 @@ No bundled Chromium, no MSVC/CGO toolchain, no account or cloud backend—just a
 
 ## Data & Theme Paths
 
-- **User data**: `%APPDATA%\Maidoro\`
+- **User data**: `%APPDATA%\Maidoro\` (Windows) · `~/Library/Application Support/Maidoro/` (macOS) · `~/.config/Maidoro/` (Linux)
   - `settings.json` — Preferences (atomic writes)
   - `records.json` — Focus history (atomic writes)
   - `window_state.json` — Position, scale, lock, mini, and click-through state

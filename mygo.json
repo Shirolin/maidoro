@@ -3,7 +3,7 @@
   "slug": "maidoro",
   "identifier": "app.maidoro.desktop",
   "version": "0.9.0",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "icon": "themes/pink-maid/icons/maidoro-icon-1024.png",
   "out": "dist/packages",
   "macos": {

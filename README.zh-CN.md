@@ -27,7 +27,7 @@
 
 ## 项目概述
 
-**Maidoro** 是一款基于 **Go**、**`github.com/egoist/mygo`**、**React + TypeScript** 与系统 **WebView2** 运行时打造的 Windows 桌面女仆番茄钟。
+**Maidoro** 是一款基于 **Go**、**`github.com/egoist/mygo`**、**React + TypeScript** 与各系统原生 WebView（Windows **WebView2** / macOS **WKWebView** / Linux **WebKitGTK 6.0**）打造的跨平台桌面女仆番茄钟。
 
 不捆绑 Chromium，无需安装 MSVC/CGO 工具链，不依赖账号与云端服务——直接编译为单个 `dist/maidoro.exe`，提供透明悬浮窗、精确异形点击区域与点击穿透、VP9 透明通道状态过渡动画、内置「动作与动画」调试面板、温和防分心以及可热加载的 `.zip` 主题包系统。
 
@@ -101,7 +101,7 @@
 
 ## 数据与主题路径
 
-- **配置与记录目录**：`%APPDATA%\Maidoro\`
+- **配置与记录目录**：`%APPDATA%\Maidoro\`（Windows）· `~/Library/Application Support/Maidoro/`（macOS）· `~/.config/Maidoro/`（Linux）
   - `settings.json`：用户设置（原子写）
   - `records.json`：历史专注记录（原子写）
   - `window_state.json`：位置、缩放、锁定、迷你与穿透状态

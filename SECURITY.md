@@ -22,12 +22,12 @@ If that channel is unavailable, open a public issue **without any exploit or vul
 
 Please include where possible:
 - Affected version or commit hash
-- Windows version and WebView2 Runtime version
+- OS version (Windows / macOS / Linux) and WebView runtime (WebView2 / WKWebView / WebKitGTK)
 - Minimal reproduction steps and impact scope (read/write/execute boundary)
 
 ### Security & Privacy Boundaries
 
-- **100% local desktop application**: No cloud backend, no account system, no telemetry, and no remote script/config delivery. All user data resides in `%APPDATA%\Maidoro\`.
+- **100% local desktop application**: No cloud backend, no account system, no telemetry, and no remote script/config delivery. All user data resides in `%APPDATA%\Maidoro\` (Windows), `~/Library/Application Support/Maidoro/` (macOS), or `~/.config/Maidoro/` (Linux).
 - **Gentle Focus Guard (off by default)** (`internal/guard`): Reads the foreground window process name and title via zero-CGO Windows APIs **strictly in memory** for local keyword matching; never persisted to disk or sent over the network.
 - **`.zip` theme import protection** (`internal/theme/import.go`): Validates archive entries against Zip Slip path traversal and enforces a **`256 MiB`** total extraction cap (`maxImportTotalBytes`).
 - **JSON backup restore protection** (`internal/store/store.go`): Enforces a **`32 MiB`** single-file cap (`maxBackupBytes`) and validates `format`, `version`, and schema integrity.
@@ -44,7 +44,7 @@ Please include where possible:
 
 #### Known Non-Vulnerabilities
 
-- **Windows SmartScreen warning on unsigned binaries**: Local and community builds of `maidoro.exe` are not signed with a commercial Authenticode certificate.
+- **Windows SmartScreen / macOS Gatekeeper warnings on community builds**: Release binaries are not signed with commercial Authenticode or Apple Developer ID certificates (macOS CI builds use ad-hoc signing).
 - **User-imported untrusted theme packs**: Maidoro defends against path traversal and decompression bombs, not the licensing or content of third-party media files.
 - **Global hotkey conflicts or missing WebView2 Runtime**: Please file a normal bug report.
 
@@ -73,14 +73,14 @@ Maintainers will triage and fix confirmed issues on a best-effort basis, commit 
 报告中请尽量包含：
 
 - 受影响的版本号或提交号
-- Windows 版本与 WebView2 Runtime 版本
+- 操作系统版本（Windows / macOS / Linux）与 WebView 运行时版本（WebView2 / WKWebView / WebKitGTK）
 - 最小复现步骤与影响范围（读/写/执行边界）
 
 ### Maidoro 的安全与隐私边界
 
 先明确本程序的权限与数据边界，有助于判断问题是否属于安全漏洞：
 
-- **100% 本地桌面应用**：无云端后端、无账号体系、无遥测统计、无远程动态脚本或配置下发。所有用户数据均保存在本机 `%APPDATA%\Maidoro\`。
+- **100% 本地桌面应用**：无云端后端、无账号体系、无遥测统计、无远程动态脚本或配置下发。所有用户数据均保存在本机数据目录：`%APPDATA%\Maidoro\`（Windows）、`~/Library/Application Support/Maidoro/`（macOS）或 `~/.config/Maidoro/`（Linux）。
 - **温和防分心（默认关闭）**：`internal/guard` 通过 Windows 原生 API（零 CGO）读取前台窗口进程名与标题，**仅在内存中做本地关键词比对**，绝不落盘、绝不上传、不记录浏览历史或键盘输入。
 - **`.zip` 主题包导入保护**（`internal/theme/import.go`）：强制校验压缩包内路径以防 Zip Slip 目录穿越，并设总解压体积上限 **`256 MiB`**（`maxImportTotalBytes`）。
 - **JSON 备份恢复保护**（`internal/store/store.go`）：限制单文件大小不超过 **`32 MiB`**（`maxBackupBytes`），并校验 `format` 与 `version` 字段及数据合法性。
@@ -97,7 +97,7 @@ Maintainers will triage and fix confirmed issues on a best-effort basis, commit 
 
 ### 已知但**不属于**安全漏洞的情况
 
-- **未签名二进制触发 Windows SmartScreen 提示**：本地构建的 `maidoro.exe` 未购买商业代码签名证书，首次运行可能提示未知发布者，属 Windows 默认行为。
+- **未签名/临时签名构建触发 Windows SmartScreen 或 macOS Gatekeeper 提示**：社区发布产物未购买商业 Authenticode / Apple Developer ID 证书（macOS CI 产物采用 ad-hoc 签名），首次运行触发系统提示属平台默认行为。
 - **用户主动导入来源不明的主题包**：主题包属于用户自行挑选的本地静态/媒体资产，Maidoro 仅防护目录穿越与解压炸弹，不对第三方图片/音视频内容本身的来源或授权负责。
 - **全局快捷键冲突或 WebView2 缺失**：属于环境兼容性问题，请提交普通 issue。
 
