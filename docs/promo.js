@@ -4,6 +4,10 @@
   const I18N = {
     "zh-CN": {
       pageTitle: "Maidoro — 治愈系桌面陪伴番茄钟",
+      pageDescription:
+        "Maidoro 是一款跨平台温柔陪伴型二次元章鱼小女仆桌宠番茄钟（Windows / macOS / Linux），透明悬浮不挡视线、VP9 透明通道过渡动画、白噪音混音器与 100% 本地开源运行。",
+      ogTitle: "Maidoro — 治愈系桌面陪伴番茄钟",
+      ogDescription: "无边框透明住进电脑一角，章鱼小女仆陪你把每一段专注都过成温暖日常。跨平台开源桌宠番茄钟，100% 本地运行。",
       nav: {
         hero: "桌角陪伴",
         physics: "桌宠物理",
@@ -192,6 +196,11 @@
     },
     en: {
       pageTitle: "Maidoro — Cozy Desktop Pomodoro Companion",
+      pageDescription:
+        "Maidoro is a cozy cross-platform octopus maid desktop pet pomodoro timer (Windows / macOS / Linux) with a frameless transparent overlay, VP9 alpha transitions, ambient sound mixer and 100% local open-source runtime.",
+      ogTitle: "Maidoro — Cozy Desktop Pomodoro Companion",
+      ogDescription:
+        "A frameless transparent maid living in the corner of your screen, turning every focus round into a warm daily ritual. Open-source desktop pet pomodoro, 100% local.",
       nav: {
         hero: "Companion",
         physics: "Pet Physics",
@@ -453,10 +462,21 @@
   /* ==========================================================================
      1. Language Switcher
      ========================================================================== */
+  function setMeta(selector, value) {
+    const el = document.querySelector(selector);
+    if (el && typeof value === "string") el.setAttribute("content", value);
+  }
+
   function applyLocale() {
     const dict = I18N[state.locale];
     document.documentElement.lang = state.locale;
     document.title = dict.pageTitle;
+    setMeta('meta[name="description"]', dict.pageDescription);
+    setMeta('meta[property="og:title"]', dict.ogTitle);
+    setMeta('meta[property="og:description"]', dict.ogDescription);
+    setMeta('meta[name="twitter:title"]', dict.ogTitle);
+    setMeta('meta[name="twitter:description"]', dict.ogDescription);
+    setMeta('meta[property="og:locale"]', state.locale === "zh-CN" ? "zh_CN" : "en_US");
 
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const key = el.getAttribute("data-i18n");
