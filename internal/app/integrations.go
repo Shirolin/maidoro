@@ -16,7 +16,7 @@ import (
 	"maidoro/internal/store"
 )
 
-var appVersion = "0.9.0"
+var appVersion = "0.10.0"
 
 func effectiveAppVersion() string {
 	if v := strings.TrimSpace(mygo.App.Version()); v != "" {
