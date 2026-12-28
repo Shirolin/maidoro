@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maidoro — 治愈系桌面陪伴番茄钟 | Cozy Desktop Pomodoro Companion</title>
+  <meta
+    name="description"
+    content="Maidoro 是一款跨平台温柔陪伴型二次元章鱼小女仆桌宠番茄钟（Windows / macOS / Linux），透明悬浮不挡视线、VP9 透明通道过渡动画、白噪音混音器与 100% 本地开源运行。"
+  />
+  <meta property="og:title" content="Maidoro — 治愈系桌面陪伴番茄钟" />
+  <meta
+    property="og:description"
+    content="无边框透明住进电脑一角，陪你把每一段专注都过成温暖日常。"
+  />
+  <meta property="og:image" content="assets/promo-poster.webp" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="stylesheet" href="promo.css" />
+</head>
+<body>
+  <!-- Shared SVG Symbols -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="icon-octopus" viewBox="0 0 100 100">
+        <mask id="octo-mask-shared">
+          <rect width="100" height="100" fill="#fff" />
+          <rect x="0" y="37.8" width="100" height="6.9" fill="#000" />
+          <ellipse cx="36.7" cy="42.2" rx="6.6" ry="8.1" fill="#fff" />
+          <ellipse cx="63.3" cy="42.2" rx="6.6" ry="8.1" fill="#fff" />
+          <ellipse cx="36.7" cy="42.2" rx="4.6" ry="6.1" fill="#000" />
+          <ellipse cx="63.3" cy="42.2" rx="4.6" ry="6.1" fill="#000" />
+        </mask>
+        <g mask="url(#octo-mask-shared)">
+          <circle cx="50" cy="39.5" r="35.4" fill="currentColor" />
+          <path d="M 30.7 64.8 Q 28.7 79.8 16.1 76.8 M 69.3 64.8 Q 71.3 79.8 83.9 76.8" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" />
+          <path d="M 43 67.3 Q 42.6 90.7 34.2 90 M 57 67.3 Q 57.4 90.7 65.8 90" fill="none" stroke="currentColor" stroke-width="11.6" stroke-linecap="round" />
+        </g>
+      </symbol>
+      <symbol id="icon-sparkle" viewBox="0 0 24 24">
+        <path d="M12 1.8C12.9 7.8 16.2 11.1 22.2 12C16.2 12.9 12.9 16.2 12 22.2C11.1 16.2 7.8 12.9 1.8 12C7.8 11.1 11.1 7.8 12 1.8Z" fill="currentColor" />
+      </symbol>
+      <symbol id="icon-heart" viewBox="0 0 24 24">
+        <path d="M12 20.6l-1.45-1.32C5.4 14.6 2 11.5 2 7.7 2 4.6 4.4 2.2 7.5 2.2c1.74 0 3.41.81 4.5 2.09C13.09 3.01 14.76 2.2 16.5 2.2 19.6 2.2 22 4.6 22 7.7c0 3.8-3.4 6.9-8.55 11.58L12 20.6z" fill="currentColor" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round" />
+        <ellipse cx="7.6" cy="7.2" rx="1.6" ry="1.1" transform="rotate(-25 7.6 7.2)" fill="#FFFFFF" opacity="0.65" />
+      </symbol>
+      <symbol id="icon-tomato" viewBox="0 0 24 24">
+        <ellipse cx="12" cy="13.5" rx="8.4" ry="7.4" fill="#FF6B8B" stroke="#FFFFFF" stroke-width="1.8" />
+        <path d="M12 6.2V3.3M8.6 5.6c1.1.5 2.2.9 3.4 1.3 1.2-.4 2.3-.8 3.4-1.3" fill="none" stroke="#49C6C6" stroke-width="2.1" stroke-linecap="round" />
+        <ellipse cx="8.8" cy="11.2" rx="1.8" ry="1.1" transform="rotate(-24 8.8 11.2)" fill="#FFF" opacity="0.65" />
+      </symbol>
+      <symbol id="icon-tomato-empty" viewBox="0 0 24 24">
+        <ellipse cx="12" cy="13.5" rx="8.4" ry="7.4" fill="rgba(255,107,139,0.16)" stroke="rgba(246,166,188,0.52)" stroke-width="1.8" />
+        <path d="M12 6.2V3.3M8.6 5.6c1.1.5 2.2.9 3.4 1.3 1.2-.4 2.3-.8 3.4-1.3" fill="none" stroke="rgba(139,226,226,0.5)" stroke-width="2.1" stroke-linecap="round" />
+      </symbol>
+      <symbol id="icon-github" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+      </symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24">
+        <path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" />
+      </symbol>
+    </defs>
+  </svg>
+
+  <!-- Sticky Top Navigation -->
+  <header class="site-nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="#hero">
+        <img class="nav-brand-icon" src="assets/maidoro-icon.png" alt="Maidoro" width="34" height="34" />
+        <span>Maidoro</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main navigation">
+        <a class="nav-link" href="#hero" data-i18n="nav.hero">桌角陪伴</a>
+        <a class="nav-link" href="#physics" data-i18n="nav.physics">桌宠物理</a>
+        <a class="nav-link" href="#wardrobe" data-i18n="nav.wardrobe">换装衣橱</a>
+        <a class="nav-link" href="#night-nook" data-i18n="nav.night">雨夜小窝</a>
+        <a class="nav-link" href="#bond" data-i18n="nav.bond">羁绊图鉴</a>
+        <a class="nav-link" href="#screenshots" data-i18n="nav.shots">实机截图</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="langToggle" class="lang-toggle" type="button" aria-label="Switch language">
+          <span class="lang-opt is-active" data-lang="zh-CN">中文</span>
+          <span aria-hidden="true">/</span>
+          <span class="lang-opt" data-lang="en">EN</span>
+        </button>
+        <a
+          class="btn-nav-gh"
+          href="https://github.com/Shirolin/maidoro"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <svg width="16" height="16" aria-hidden="true"><use href="#icon-github" /></svg>
+          <span>GitHub</span>
+        </a>
+        <a
+          class="btn-nav-dl"
+          href="https://github.com/Shirolin/maidoro/releases/latest"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <svg width="15" height="15" aria-hidden="true"><use href="#icon-download" /></svg>
+          <span data-i18n="nav.download">免费下载</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ====================================================================
+         ACT 1: HERO (Desk Corner Summon)
+         ==================================================================== -->
+    <section id="hero" class="promo-section hero-section">
+      <div class="bg-layer bg-daylight"></div>
+      <div class="bg-layer bg-dot-pattern"></div>
+      <div class="bg-layer bg-sunbeams"></div>
+      <div class="scrapbook-frame"></div>
+
+      <div class="section-inner hero-grid">
+        <!-- Left Copy Column -->
+        <div class="hero-copy">
+          <div class="chapter-pill" style="transform: rotate(-1.2deg)">
+            <svg width="18" height="18" aria-hidden="true"><use href="#icon-octopus" /></svg>
+            <span data-i18n="act1.badge">桌角治愈陪伴</span>
+          </div>
+
+          <h1 class="sugar-title">
+            <span data-i18n="act1.titleTop">叮咚！你的专属</span><br />
+            <span class="hl" data-i18n="act1.titleHighlight">章鱼小女仆已上线</span>
+          </h1>
+
+          <p class="hero-subtitle" data-i18n="act1.subtitle">
+            无边框透明住进电脑一角，陪你把每一段专注都过成温暖日常。
+          </p>
+
+          <div class="hero-pills">
+            <div class="kawaii-chip">
+              <svg width="18" height="18" style="color:#f27b9b" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+              <span data-i18n="act1.pill1">透明悬浮不挡视线</span>
+            </div>
+            <div class="kawaii-chip is-mint">
+              <svg width="18" height="18" aria-hidden="true"><use href="#icon-tomato" /></svg>
+              <span data-i18n="act1.pill2">轻点开启 25 分钟陪伴</span>
+            </div>
+          </div>
+
+          <div class="hero-cta-row">
+            <a
+              class="btn-candy glossy-crest"
+              href="https://github.com/Shirolin/maidoro/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <svg width="20" height="20" style="color:#ffd166" aria-hidden="true"><use href="#icon-heart" /></svg>
+              <span data-i18n="act6.ctaPrimary">Windows 免费开源下载</span>
+            </a>
+            <a
+              class="btn-frost"
+              href="https://github.com/Shirolin/maidoro"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <svg width="18" height="18" aria-hidden="true"><use href="#icon-github" /></svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+
+          <div class="frosting-card hero-ritual-card">
+            <div class="hero-ritual-head">
+              <div style="display:flex;align-items:center;gap:7px">
+                <svg width="18" height="18" style="color:#f27b9b" aria-hidden="true"><use href="#icon-heart" /></svg>
+                <span data-i18n="act1.ritualTitle">今日桌角治愈节奏</span>
+              </div>
+              <span class="hero-ritual-badge" data-i18n="act1.ritualBadge">透明无边框 · 零打扰</span>
+            </div>
+            <div class="hero-ritual-grid">
+              <div class="ritual-stat is-pink">
+                <span class="stat-val tabular-nums">25m</span>
+                <span class="stat-lbl" data-i18n="act1.stat1">一轮番茄专注</span>
+              </div>
+              <div class="ritual-stat is-mint">
+                <span class="stat-val tabular-nums">5m</span>
+                <span class="stat-lbl" data-i18n="act1.stat2">奉茶远眺休息</span>
+              </div>
+              <div class="ritual-stat is-gold">
+                <span class="stat-val tabular-nums">100%</span>
+                <span class="stat-lbl" data-i18n="act1.stat3">本地离线守护</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Interactive Desk Stage -->
+        <div class="hero-stage">
+          <div class="frosting-card desk-window">
+            <div class="desk-titlebar">
+              <div style="display:flex;align-items:center">
+                <div class="win-dots">
+                  <span class="win-dot" style="background:#f486a5"></span>
+                  <span class="win-dot" style="background:#ffd166"></span>
+                  <span class="win-dot" style="background:#78dada"></span>
+                </div>
+                <span class="desk-filename" data-i18n="act1.deskWindowTitle">我的午后灵感手账.md</span>
+              </div>
+              <span class="desk-clock">14:30 PM</span>
+            </div>
+
+            <div class="desk-body">
+              <div class="desk-heading">
+                <svg width="18" height="18" style="color:#f27b9b" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+                <span data-i18n="act1.deskHeading">今日小目标与灵感速写</span>
+              </div>
+
+              <div class="swatch-strip">
+                <span class="swatch-dot" style="background:#f27b9b"></span>
+                <span class="swatch-dot" style="background:#f6a6bc"></span>
+                <span class="swatch-dot" style="background:#ffd166"></span>
+                <span class="swatch-dot" style="background:#49c6c6"></span>
+                <span class="swatch-dot" style="background:#263056"></span>
+                <span class="swatch-label">Palette v2</span>
+              </div>
+
+              <ul class="desk-notes">
+                <li data-i18n="act1.deskLine1">把草莓牛奶配色整理进角色设定集</li>
+                <li data-i18n="act1.deskLine2">下午泡一杯热红茶，专注完成两轮线稿</li>
+                <li data-i18n="act1.deskLine3">休息时记得跟着小女仆做一次远眺放松~</li>
+              </ul>
+
+              <div class="desk-todos">
+                <button type="button" class="desk-todo is-done" data-desk-todo>
+                  <span class="todo-box">✓</span>
+                  <span class="todo-text" data-i18n="act1.deskTodoDone">整理色彩参考卡</span>
+                </button>
+                <button type="button" class="desk-todo" data-desk-todo>
+                  <span class="todo-box"></span>
+                  <span class="todo-text" data-i18n="act1.deskTodoActive">绘制小章鱼贴纸表情包</span>
+                </button>
+              </div>
+
+              <div class="desk-memo-row">
+                <div class="desk-sticky">
+                  <div class="desk-sticky-title">
+                    <svg width="13" height="13" style="color:#efa335" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+                    <span data-i18n="act1.memoTitle">午后小便签</span>
+                  </div>
+                  <div class="desk-sticky-body" data-i18n="act1.memoBody">
+                    画完这轮线稿去泡杯草莓红茶，记得眺望远方 ♪
+                  </div>
+                </div>
+                <div class="desk-doodle">
+                  <div style="display:flex;align-items:center;gap:6px;color:#f27b9b">
+                    <svg width="24" height="24" aria-hidden="true"><use href="#icon-octopus" /></svg>
+                    <svg width="18" height="18" style="color:#ffd166" aria-hidden="true"><use href="#icon-heart" /></svg>
+                  </div>
+                  <span data-i18n="act1.doodleLabel">小章鱼草稿 #04</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="desk-taskbar">
+              <div class="taskbar-icons">
+                <span style="background:#dce6f7"></span>
+                <span style="background:#f9d6e3"></span>
+                <span style="background:#d7f4f4"></span>
+              </div>
+              <div class="tray-pill">
+                <svg width="14" height="14" style="color:#f27b9b" aria-hidden="true"><use href="#icon-octopus" /></svg>
+                <span>25m</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Floating Transparent Pet + Interactive Timer Capsule -->
+          <div class="hero-pet-anchor">
+            <div class="kawaii-bubble hero-bubble" id="heroBubble">
+              <span id="heroBubbleText" data-i18n="act1.bubble">主人，这一轮专注我陪你一起~</span>
+              <svg class="kawaii-bubble-tail" viewBox="0 0 24 15" aria-hidden="true">
+                <path d="M2 0 L12 13 L22 0 Z" fill="#F49AB6" />
+                <path d="M5 0 L12 9.2 L19 0 Z" fill="#FFFFFF" />
+              </svg>
+            </div>
+
+            <button
+              type="button"
+              id="heroPetBtn"
+              class="hero-pet-btn"
+              aria-label="Poke Maidoro"
+            >
+              <span class="hero-pet-shadow"></span>
+              <img
+                id="heroPetImg"
+                class="sprite-img hero-pet-img"
+                src="assets/sprites/pink-maid/focus.webp"
+                alt="Maidoro Octopus Maid"
+              />
+              <span class="hero-pet-hint" data-i18n="act1.pokeHint">戳我试试 ✦</span>
+            </button>
+
+            <button
+              type="button"
+              id="heroTimerBtn"
+              class="pv-timer-capsule"
+              aria-label="Toggle Pomodoro timer"
+            >
+              <span class="timer-ring-wrap">
+                <svg width="48" height="48" viewBox="0 0 58 58" aria-hidden="true">
+                  <circle cx="29" cy="29" r="24" fill="none" stroke="#EFE6EC" stroke-width="5.5" />
+                  <circle
+                    id="heroTimerRing"
+                    cx="29"
+                    cy="29"
+                    r="24"
+                    fill="none"
+                    stroke="#F27B9B"
+                    stroke-width="5.5"
+                    stroke-linecap="round"
+                    stroke-dasharray="150.8"
+                    stroke-dashoffset="36"
+                    transform="rotate(-90 29 29)"
+                  />
+                </svg>
+                <span class="timer-ring-icon">
+                  <svg width="22" height="22" aria-hidden="true"><use href="#icon-octopus" /></svg>
+                </span>
+              </span>
+              <span class="timer-meta">
+                <span class="timer-row-top">
+                  <span id="heroTimerDigits" class="timer-digits tabular-nums">24:58</span>
+                  <span id="heroTimerPhase" class="timer-phase-badge" data-i18n="act1.phaseBadge">专注</span>
+                </span>
+                <span class="timer-row-bot">
+                  <span class="timer-dots" aria-hidden="true">
+                    <span class="is-filled"></span>
+                    <span class="is-filled"></span>
+                    <span></span>
+                    <span></span>
+                  </span>
+                  <span class="timer-tag-badge" data-i18n="act1.tagBadge">#画画创作</span>
+                </span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         ACT 2: LIVELY PET PHYSICS
+         ==================================================================== -->
+    <section id="physics" class="promo-section">
+      <div class="bg-layer bg-daylight"></div>
+      <div class="bg-layer bg-gingham-soft"></div>
+      <div class="bg-layer bg-sunbeams"></div>
+      <div class="scrapbook-frame"></div>
+
+      <div class="section-inner">
+        <div class="section-header reveal-on-scroll">
+          <div class="chapter-pill">
+            <svg width="17" height="17" style="color:#ffffff" aria-hidden="true"><use href="#icon-heart" /></svg>
+            <span data-i18n="act2.badge">鲜活桌宠物理</span>
+          </div>
+          <h2 class="sugar-title">
+            <span data-i18n="act2.titleTop">戳一戳会害羞，</span>
+            <span class="hl" data-i18n="act2.titleHighlight">拎起来晕乎乎~</span>
+          </h2>
+        </div>
+
+        <div class="physics-grid">
+          <!-- Card 1: Cheek Poke Combo -->
+          <article class="frosting-card physics-card reveal-on-scroll">
+            <div class="physics-card-head">
+              <span class="tag-pill-pink" data-i18n="act2.card1Tag">连戳脸颊 · 爱心暴击</span>
+              <span id="pokeComboBadge" class="combo-badge">连戳 ×3!</span>
+            </div>
+
+            <div class="physics-stage stage-backdrop-pink">
+              <div class="stage-floor-arc"></div>
+              <button type="button" id="pokeDemoBtn" class="poke-interactive-btn" aria-label="Poke Maidoro cheek">
+                <span class="poke-exclaim">?!</span>
+                <img
+                  id="pokeDemoImg"
+                  class="sprite-img"
+                  src="assets/sprites/pink-maid/poke.webp"
+                  alt="Maidoro blushing poke"
+                />
+              </button>
+            </div>
+
+            <div id="pokeDemoBubble" class="poke-bubble-box">
+              “<span data-i18n="act2.card1Bubble">呀，会痒的啦~ 我在认真帮你看时间呢！</span>”
+            </div>
+          </article>
+
+          <!-- Card 2: Free Drag & Bouncy Drop -->
+          <article class="frosting-card-mint physics-card reveal-on-scroll">
+            <div class="physics-card-head">
+              <span class="tag-pill-mint" data-i18n="act2.card2Tag">拖拽悬浮 · 自由摆位</span>
+            </div>
+
+            <div class="physics-stage stage-backdrop-mint" id="dragDemoStage">
+              <div class="stage-floor-arc is-mint"></div>
+              <div id="dragSpriteWrap" class="drag-sprite-wrap is-lifted">
+                <img
+                  id="dragDemoImg"
+                  class="sprite-img"
+                  src="assets/sprites/pink-maid/drag.webp"
+                  alt="Maidoro dragged dizzy"
+                />
+              </div>
+              <button type="button" id="dragToggleBtn" class="stage-action-btn" data-i18n="act2.dragDropAction">
+                松手看 Q 弹落地 ↓
+              </button>
+            </div>
+
+            <div class="physics-card-foot">
+              <h3 data-i18n="act2.card2Heading">随手拎去屏幕任意角落</h3>
+              <p data-i18n="act2.card2Sub">蚊香眼扑腾 · 松手 Q 弹落地站稳</p>
+            </div>
+          </article>
+
+          <!-- Card 3: Mini Blinking Badge & Click-Through Ghost Mode -->
+          <article class="frosting-card physics-card reveal-on-scroll">
+            <div class="physics-card-head">
+              <span id="ghostStatusPill" class="tag-pill-gold" data-i18n="act2.card3GhostChip">点击穿透开启中</span>
+            </div>
+
+            <div class="physics-stage stage-backdrop-gold">
+              <div class="mini-editor-mock" aria-hidden="true">
+                <div class="mini-editor-bar">
+                  <span data-i18n="act2.editorTitle">灵感手账.md</span>
+                  <span style="color:#28a5a5">UTF-8</span>
+                </div>
+                <div class="mini-editor-lines">
+                  <div style="color:#e4527f;font-weight:800" data-i18n="act2.editorLine1"># 角色配色设定 v2</div>
+                  <div><span style="color:#28a5a5">const</span> mood = <span style="color:#d96b27">"cozy-tea"</span>;</div>
+                  <div class="mini-editor-tag" data-i18n="act2.editorLine2">✓ 草莓奶昔粉 + 暖阳高光</div>
+                  <div class="mini-editor-tag is-mint" data-i18n="act2.editorLine3">→ 鼠标直接穿透小女仆点击编辑</div>
+                  <div style="color:#7f89ad" data-i18n="act2.editorLine4">// 专注计时依然清晰可见</div>
+                </div>
+              </div>
+
+              <div id="miniGhostBadge" class="mini-ghost-badge is-ghost">
+                <div class="mini-ghost-circle">
+                  <img src="assets/sprites/pink-maid/mini.webp" alt="Maidoro mini avatar" />
+                  <span id="ghostOpacityLabel" class="ghost-pill-label" data-i18n="act2.ghostPercent">65% 半透明</span>
+                </div>
+                <div class="mini-timer-chip">
+                  <span style="width:8px;height:8px;border-radius:50%;background:#49c6c6"></span>
+                  <span class="tabular-nums">18:42</span>
+                  <span style="color:#e4527f;font-size:12px">75%</span>
+                </div>
+              </div>
+
+              <button type="button" id="ghostToggleBtn" class="stage-action-btn is-gold" data-i18n="act2.ghostToggleOff">
+                切换实体态预览
+              </button>
+            </div>
+
+            <div class="physics-card-foot">
+              <h3 data-i18n="act2.card3Tag">变身迷你眨眼徽章</h3>
+              <p data-i18n="act2.card3Sub">一键点击穿透 · 安静陪读零打扰</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         ACT 3: TEA BREAK & WARDROBE
+         ==================================================================== -->
+    <section id="wardrobe" class="promo-section">
+      <div class="bg-layer bg-daylight"></div>
+      <div class="bg-layer bg-dot-pattern"></div>
+      <div class="bg-layer bg-sunbeams"></div>
+      <div class="scrapbook-frame"></div>
+
+      <div class="section-inner">
+        <div class="section-header is-split reveal-on-scroll">
+          <div>
+            <div class="chapter-pill" style="transform: rotate(-1deg)">
+              <svg width="17" height="17" style="color:#ffd166" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+              <span data-i18n="act3.badge">下午茶与换装衣橱</span>
+            </div>
+            <h2 class="sugar-title">
+              <span data-i18n="act3.titleTop">奉上热茶，换身便服</span>
+              <span class="hl" data-i18n="act3.titleHighlight">一起偷个小懒</span>
+            </h2>
+          </div>
+
+          <div class="kawaii-chip is-mint">
+            <svg width="18" height="18" style="color:#49c6c6" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+            <span data-i18n="act3.wardrobePill">支持 .zip 主题换装包自由扩充</span>
+          </div>
+        </div>
+
+        <div class="wardrobe-grid">
+          <!-- Left Magical Dressing Room Stage -->
+          <div class="frosting-card wardrobe-stage reveal-on-scroll">
+            <div class="wardrobe-bar">
+              <div class="wardrobe-bar-title">
+                <svg width="19" height="19" style="color:#f27b9b" aria-hidden="true"><use href="#icon-octopus" /></svg>
+                <span data-i18n="act3.closetTitle">女仆换装小衣橱 · 随心情一键换装</span>
+              </div>
+              <div class="wardrobe-tabs" role="tablist" aria-label="Outfit selector">
+                <button type="button" class="outfit-tab is-active" data-outfit="maid" role="tab" aria-selected="true">
+                  Pink Maid
+                </button>
+                <button type="button" class="outfit-tab" data-outfit="casual" role="tab" aria-selected="false">
+                  Pink Casual
+                </button>
+              </div>
+            </div>
+
+            <div class="wardrobe-runway">
+              <div class="outfit-slot is-selected" data-outfit-slot="maid" tabindex="0" role="button">
+                <img
+                  class="sprite-img"
+                  src="assets/sprites/pink-maid/break.webp"
+                  alt="Pink Maid Outfit"
+                />
+                <span class="outfit-name-pill">✦ <span data-i18n="act3.maidLabel">章鱼女仆装</span></span>
+              </div>
+
+              <button type="button" id="magicSwitchBtn" class="magic-switch-btn glossy-crest">
+                ✦ <span data-i18n="act3.magicRibbon">星光一键换装</span> ✦
+              </button>
+
+              <div class="outfit-slot is-dimmed" data-outfit-slot="casual" tabindex="0" role="button">
+                <img
+                  class="sprite-img"
+                  src="assets/sprites/pink-casual/celebrate.webp"
+                  alt="Cozy Casual Knit Outfit"
+                />
+                <span class="outfit-name-pill is-mint">✦ <span data-i18n="act3.casualLabel">日常针织便服</span></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Polaroid Easter Egg Cards -->
+          <div class="polaroid-stack reveal-on-scroll">
+            <article class="polaroid-frame" style="transform: rotate(1deg)">
+              <div class="washi-tape"></div>
+              <div class="polaroid-card-inner">
+                <div class="polaroid-photo">
+                  <img
+                    class="sprite-img"
+                    src="assets/sprites/pink-casual/long-break.webp"
+                    alt="Gamer Break Easter Egg"
+                  />
+                </div>
+                <div class="polaroid-journal">
+                  <div class="polaroid-meta">
+                    <span>15:20 · BREAK #01</span>
+                    <svg width="16" height="16" style="color:#f486a5" aria-hidden="true"><use href="#icon-heart" /></svg>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:8px">
+                    <span class="polaroid-badge" data-i18n="act3.polaroid1Badge">游戏小憩彩蛋</span>
+                    <div class="polaroid-caption">“<span data-i18n="act3.polaroid1Caption">长休时间！盘腿打一局掌机~</span>”</div>
+                  </div>
+                  <div class="polaroid-foot">
+                    <span data-i18n="act3.polaroid1Foot">★ 长休随机触发彩蛋</span>
+                    <svg width="15" height="15" style="color:#ffd166" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="polaroid-frame is-mint" style="transform: rotate(-1deg)">
+              <div class="washi-tape is-mint"></div>
+              <div class="polaroid-card-inner">
+                <div class="polaroid-photo is-mint">
+                  <img
+                    class="sprite-img"
+                    src="assets/sprites/pink-casual/long-break-alt.webp"
+                    alt="Storybook Nap Variant"
+                  />
+                </div>
+                <div class="polaroid-journal is-mint">
+                  <div class="polaroid-meta">
+                    <span>16:05 · BREAK #02</span>
+                    <svg width="16" height="16" style="color:#49c6c6" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:8px">
+                    <span class="polaroid-badge is-mint" data-i18n="act3.polaroid2Badge">绘本午睡彩蛋</span>
+                    <div class="polaroid-caption">“<span data-i18n="act3.polaroid2Caption">靠在星星软枕上翻翻绘本~</span>”</div>
+                  </div>
+                  <div class="polaroid-foot">
+                    <span data-i18n="act3.polaroid2Foot">★ 绘本与星枕双版本彩蛋</span>
+                    <svg width="15" height="15" style="color:#f486a5" aria-hidden="true"><use href="#icon-heart" /></svg>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         ACT 4: RAINY NIGHT FOCUS NOOK
+         ==================================================================== -->
+    <section id="night-nook" class="promo-section night-section">
+      <div class="bg-layer bg-night-nook"></div>
+      <div class="rain-overlay"></div>
+      <div class="scrapbook-frame is-night"></div>
+
+      <div class="section-inner">
+        <div class="section-header reveal-on-scroll">
+          <div class="chapter-pill is-night">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M7 15.5h10.2a3.8 3.8 0 0 0 .4-7.6A5.3 5.3 0 0 0 7.3 6.8 4.2 4.2 0 0 0 7 15.5Z" fill="#fff" />
+              <path d="M8.5 18.2l-1 2.4M12.5 18.2l-1 2.4M16.5 18.2l-1 2.4" stroke="#E9FBFB" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <span data-i18n="act4.badge">雨夜专注小窝</span>
+          </div>
+          <h2 class="sugar-title is-night">
+            <span data-i18n="act4.titleTop">细雨与暖炉声里，</span>
+            <span class="hl" data-i18n="act4.titleHighlight">攒满今日小番茄</span>
+          </h2>
+        </div>
+
+        <div class="nook-grid">
+          <!-- Left: Interactive Pomodoro Basket -->
+          <div class="frosting-card-night nook-card reveal-on-scroll">
+            <div class="nook-card-head">
+              <div class="nook-card-title">
+                <svg width="24" height="24" aria-hidden="true"><use href="#icon-tomato" /></svg>
+                <span data-i18n="act4.tasksHeader">今日小番茄清单</span>
+              </div>
+              <span id="nookHarvestCount" class="nook-count-pill">已收获 5 颗</span>
+            </div>
+
+            <div class="nook-progress-box">
+              <div class="nook-progress-meta">
+                <span id="nookMinutesLabel" style="color:#ffe29a">✦ 今晚已专注 125 分钟</span>
+                <span id="nookRatioLabel" class="tabular-nums" style="color:#8be8e8">5 / 8 颗小番茄</span>
+              </div>
+              <div class="nook-progress-track">
+                <div id="nookProgressFill" class="nook-progress-fill" style="width:62.5%"></div>
+              </div>
+            </div>
+
+            <div id="nookTaskList" class="nook-task-list"></div>
+
+            <div class="nook-tip" data-i18n="act4.tasksTip">
+              ✦ 点击勾选体验：每完成一轮陪伴，自动点亮饱满小番茄！
+            </div>
+          </div>
+
+          <!-- Center: Arched Rainy Window + Cozy Headphones Maid -->
+          <div class="nook-center reveal-on-scroll">
+            <div class="night-arch-window" aria-hidden="true"></div>
+            <div class="night-lamp-glow" aria-hidden="true"></div>
+
+            <div class="night-bubble" data-i18n="act4.nightBubble">
+              “夜深细雨的时候，最适合安静陪你进入心流啦~”
+            </div>
+
+            <img
+              class="sprite-img night-pet-img"
+              src="assets/sprites/pink-casual/focus.webp"
+              alt="Maidoro focusing on a rainy night"
+            />
+
+            <div class="night-flow-pill">
+              <svg width="22" height="22" style="color:#f486a5" aria-hidden="true"><use href="#icon-octopus" /></svg>
+              <span class="night-flow-digits tabular-nums">+32:15</span>
+              <span class="night-flow-badge" data-i18n="act4.flowBadge">心流</span>
+            </div>
+          </div>
+
+          <!-- Right: Ambient Soundscape Mixer + 4-7-8 Breathing -->
+          <div class="nook-right-col reveal-on-scroll">
+            <div class="frosting-card-night nook-card">
+              <div class="nook-card-head">
+                <div class="nook-card-title">
+                  <svg width="20" height="20" style="color:#ffd166" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+                  <span data-i18n="act4.ambientHeader">小屋环境声景魔法</span>
+                </div>
+                <span class="nook-count-pill" style="background:rgba(87,210,210,0.18);border-color:rgba(87,210,210,0.45);color:#8be8e8">
+                  LIVE MIX
+                </span>
+              </div>
+
+              <div class="preset-row" role="group" aria-label="Ambient soundscape presets">
+                <button type="button" class="preset-btn is-active" data-preset="0" data-i18n="act4.preset0">雨夜书房</button>
+                <button type="button" class="preset-btn" data-preset="1" data-i18n="act4.preset1">暖炉木屋</button>
+                <button type="button" class="preset-btn" data-preset="2" data-i18n="act4.preset2">静谧咖啡馆</button>
+              </div>
+
+              <div class="mixer-wave-strip">
+                <div>
+                  <div style="font-size:11.5px;font-weight:800;color:#8be8e8;letter-spacing:0.04em" data-i18n="act4.mixingLabel">
+                    正在编织 · 三层治愈声景
+                  </div>
+                  <div id="mixerActiveSummary" style="font-size:13px;font-weight:700;color:#e4e9fa;margin-top:2px" data-i18n="act4.mixingSummary">
+                    细雨绵绵 + 壁炉柴火 + 轻柔微风
+                  </div>
+                </div>
+                <div class="wave-bars" aria-hidden="true">
+                  <span style="height:12px;background:#57d2d2;animation-delay:0s"></span>
+                  <span style="height:22px;background:#f6b85c;animation-delay:0.15s"></span>
+                  <span style="height:16px;background:#f486a5;animation-delay:0.3s"></span>
+                  <span style="height:25px;background:#57d2d2;animation-delay:0.45s"></span>
+                  <span style="height:18px;background:#f6b85c;animation-delay:0.6s"></span>
+                  <span style="height:21px;background:#f486a5;animation-delay:0.75s"></span>
+                  <span style="height:14px;background:#57d2d2;animation-delay:0.9s"></span>
+                </div>
+              </div>
+
+              <div class="slider-list">
+                <div class="slider-row">
+                  <div class="slider-label-row">
+                    <span class="slider-label-left">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M7 15.5h10.2a3.8 3.8 0 0 0 .4-7.6A5.3 5.3 0 0 0 7.3 6.8 4.2 4.2 0 0 0 7 15.5Z" fill="#8BE2E2" />
+                        <path d="M8.5 18.2l-1 2.4M12.5 18.2l-1 2.4M16.5 18.2l-1 2.4" stroke="#57D2D2" stroke-width="2" stroke-linecap="round" />
+                      </svg>
+                      <span data-i18n="act4.track0">窗外细雨绵绵</span>
+                    </span>
+                    <span id="valTrack0" class="tabular-nums" style="color:#57d2d2;font-weight:800">74%</span>
+                  </div>
+                  <input
+                    id="rangeTrack0"
+                    class="kawaii-range"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="74"
+                    style="--thumb-color:#57d2d2"
+                    aria-label="Rain volume"
+                  />
+                </div>
+
+                <div class="slider-row">
+                  <div class="slider-label-row">
+                    <span class="slider-label-left">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M12.4 3.2c.6 3.5-2.6 4.9-2.2 8.1.3 1.8 1.8 2.8 3.2 2.1.4-1.1.3-2.1 1.1-3 2.4 1.8 3.8 4.7 2.8 7.5-1 2.5-3.6 3.8-6.3 3.5-3.3-.4-5.6-3.4-4.9-6.8.7-3.6 4.3-6.4 6.3-11.4Z" fill="#FFD166" />
+                      </svg>
+                      <span data-i18n="act4.track1">壁炉柴火噼啪</span>
+                    </span>
+                    <span id="valTrack1" class="tabular-nums" style="color:#f6b85c;font-weight:800">58%</span>
+                  </div>
+                  <input
+                    id="rangeTrack1"
+                    class="kawaii-range"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="58"
+                    style="--thumb-color:#f6b85c"
+                    aria-label="Fireplace volume"
+                  />
+                </div>
+
+                <div class="slider-row">
+                  <div class="slider-label-row">
+                    <span class="slider-label-left">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M4 9.5h11.5a2.8 2.8 0 1 0-2.8-2.8" stroke="#F486A5" stroke-width="2.1" stroke-linecap="round" />
+                        <path d="M3 14h14.5a2.8 2.8 0 1 1-2.8 2.8" stroke="#8BE2E2" stroke-width="2.1" stroke-linecap="round" />
+                      </svg>
+                      <span data-i18n="act4.track2">林间轻柔微风</span>
+                    </span>
+                    <span id="valTrack2" class="tabular-nums" style="color:#f486a5;font-weight:800">34%</span>
+                  </div>
+                  <input
+                    id="rangeTrack2"
+                    class="kawaii-range"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="34"
+                    style="--thumb-color:#f486a5"
+                    aria-label="Forest wind volume"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <!-- 4-7-8 Breathing Card -->
+            <div class="frosting-card-night breath-card">
+              <div class="breath-orb" aria-hidden="true">
+                <span class="breath-ring"></span>
+                <span class="breath-core"></span>
+              </div>
+              <div style="flex:1">
+                <div style="font-size:16.5px;font-weight:800;color:#93f0f0" data-i18n="act4.breathPhase">4-7-8 轻柔呼吸放松</div>
+                <div id="breathHintText" style="font-size:13px;font-weight:600;color:#cbd3ee;margin-top:3px" data-i18n="act4.breathHint">
+                  慢慢吸气 4 秒… 给眼睛放个小假
+                </div>
+                <div class="breath-phases">
+                  <span class="breath-pill is-active" data-breath-step="0" data-i18n="act4.breathIn">4秒 吸气</span>
+                  <span class="breath-pill" data-breath-step="1" data-i18n="act4.breathHold">7秒 屏息</span>
+                  <span class="breath-pill" data-breath-step="2" data-i18n="act4.breathOut">8秒 呼气</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         ACT 5: BOND & TROPHY COLLECTION
+         ==================================================================== -->
+    <section id="bond" class="promo-section">
+      <div class="bg-layer bg-celebrate"></div>
+      <div class="bg-layer bg-dot-pattern"></div>
+      <div class="scrapbook-frame"></div>
+
+      <div class="section-inner">
+        <div class="section-header reveal-on-scroll">
+          <div class="chapter-pill is-gold">
+            <svg width="17" height="17" style="color:#ffffff" aria-hidden="true"><use href="#icon-heart" /></svg>
+            <span data-i18n="act5.badge">好感度与收集图鉴</span>
+          </div>
+          <h2 class="sugar-title">
+            <span data-i18n="act5.titleTop">每一轮温暖陪伴，</span>
+            <span class="hl" data-i18n="act5.titleHighlight">都在加深你们的羁绊</span>
+          </h2>
+        </div>
+
+        <div class="bond-grid">
+          <!-- Left: Round Clear Celebration Stage -->
+          <div class="frosting-card-gold stage-backdrop-gold celebrate-stage reveal-on-scroll">
+            <div class="clear-ribbon glossy-crest">
+              ✦ <span data-i18n="act5.clearBanner">专注回合大成功！</span> ✦
+            </div>
+
+            <img
+              class="sprite-img celebrate-pet-img"
+              src="assets/sprites/pink-maid/celebrate.webp"
+              alt="Maidoro celebrating max bond"
+            />
+
+            <div class="celebrate-bubble">
+              “<span data-i18n="act5.bubble">心有灵犀的满级羁绊！以后也让我一直守在你的桌面吧~</span>”
+            </div>
+          </div>
+
+          <!-- Right: Bond Lv.5 + 90-Day Heatmap + 6/6 Trophies -->
+          <div class="bond-right-col reveal-on-scroll">
+            <div class="frosting-card bond-card">
+              <div class="bond-card-head">
+                <div class="bond-crest-group">
+                  <div class="bond-lv-crest glossy-crest">
+                    <svg width="22" height="22" style="color:#ffd166" aria-hidden="true"><use href="#icon-heart" /></svg>
+                    <span data-i18n="act5.bondLevel">Lv.5</span>
+                  </div>
+                  <div>
+                    <div class="bond-name" data-i18n="act5.bondName">心有灵犀</div>
+                    <div class="bond-xp" data-i18n="act5.xpLabel">羁绊好感度 MAX · 500 / 500</div>
+                  </div>
+                </div>
+                <div class="streak-badge">
+                  <svg width="16" height="16" style="color:#efa335" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+                  <span data-i18n="act5.streakBadge">连续陪伴 7 天</span>
+                </div>
+              </div>
+
+              <div class="bond-bar-track">
+                <div class="bond-bar-fill"></div>
+              </div>
+
+              <div class="perk-row">
+                <span class="perk-chip">✓ <span data-i18n="act5.unlock0">早/午/晚/深夜问候</span></span>
+                <span class="perk-chip is-pink">✓ <span data-i18n="act5.unlock1">Lv.5 专属心动台词</span></span>
+                <span class="perk-chip">✓ <span data-i18n="act5.unlock2">节日与羁绊彩蛋</span></span>
+              </div>
+            </div>
+
+            <div class="frosting-card-mint trophy-card">
+              <div class="trophy-head">
+                <div class="trophy-title">
+                  <svg width="20" height="20" style="color:#efa335" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+                  <span data-i18n="act5.trophyHeader">成就奖章图鉴 · 6 / 6 全点亮</span>
+                </div>
+                <span class="trophy-total-pill" data-i18n="act5.totalSummary">累计收获 108 颗番茄 · 陪伴 45 小时</span>
+              </div>
+
+              <div class="heatmap-box">
+                <div class="heatmap-head">
+                  <span data-i18n="act5.heatmapTitle">✿ 近 90 天樱花陪伴足迹</span>
+                  <div class="heatmap-legend">
+                    <span data-i18n="act5.less">少</span>
+                    <i style="background:#f5ebf0"></i>
+                    <i style="background:#fad3e1"></i>
+                    <i style="background:#f7acc5"></i>
+                    <i style="background:#f280a3"></i>
+                    <i style="background:#e4527f"></i>
+                    <span data-i18n="act5.more">多</span>
+                  </div>
+                </div>
+                <div id="sakuraHeatmap" class="heatmap-grid" aria-label="90-day focus heatmap"></div>
+              </div>
+
+              <div class="trophy-grid">
+                <div class="trophy-item">
+                  <div class="trophy-icon-box">
+                    <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                      <path d="M14 4.2l2.6 5.6 6.1.7-4.5 4.1 1.2 6-5.4-3-5.4 3 1.2-6-4.5-4.1 6.1-.7L14 4.2Z" fill="#F486A5" stroke="#263056" stroke-width="1.8" stroke-linejoin="round" />
+                      <circle cx="14" cy="13.8" r="2.2" fill="#FFF7FA" />
+                    </svg>
+                  </div>
+                  <div>
+                    <div class="trophy-name" data-i18n="act5.t0Name">初遇</div>
+                    <div class="trophy-desc" data-i18n="act5.t0Desc">完成第 1 轮专注</div>
+                  </div>
+                </div>
+
+                <div class="trophy-item">
+                  <div class="trophy-icon-box">
+                    <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                      <circle cx="14" cy="14" r="5.5" fill="#FFD166" stroke="#263056" stroke-width="1.8" />
+                      <path d="M14 3.5v2.6M14 21.9v2.6M3.5 14h2.6M21.9 14h2.6M6.6 6.6l1.9 1.9M19.5 19.5l1.9 1.9M21.4 6.6l-1.9 1.9M8.5 19.5l-1.9 1.9" stroke="#EFA335" stroke-width="2" stroke-linecap="round" />
+                    </svg>
+                  </div>
+                  <div>
+                    <div class="trophy-name" data-i18n="act5.t1Name">晨光伴读</div>
+                    <div class="trophy-desc" data-i18n="act5.t1Desc">清晨开启元气陪伴</div>
+                  </div>
+                </div>
+
+                <div class="trophy-item">
+                  <div class="trophy-icon-box">
+                    <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                      <path d="M17.8 5.2A8.8 8.8 0 1 0 22.4 18.8 6.8 6.8 0 0 1 17.8 5.2Z" fill="#9AD8FF" stroke="#263056" stroke-width="1.8" stroke-linejoin="round" />
+                      <circle cx="19.8" cy="8.2" r="1.5" fill="#FFD166" />
+                    </svg>
+                  </div>
+                  <div>
+                    <div class="trophy-name" data-i18n="act5.t2Name">深夜守望</div>
+                    <div class="trophy-desc" data-i18n="act5.t2Desc">静夜灯下的温柔守护</div>
+                  </div>
+                </div>
+
+                <div class="trophy-item">
+                  <div class="trophy-icon-box">
+                    <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                      <circle cx="14" cy="14" r="9.2" fill="#E6FAFA" stroke="#49C6C6" stroke-width="1.8" />
+                      <path d="M7 12c2 0 2 2.2 4 2.2s2-2.2 4-2.2 2 2.2 4 2.2" stroke="#28A5A5" stroke-width="2" stroke-linecap="round" />
+                      <path d="M7 16.6c2 0 2 2.2 4 2.2s2-2.2 4-2.2 2 2.2 4 2.2" stroke="#F27B9B" stroke-width="2" stroke-linecap="round" />
+                    </svg>
+                  </div>
+                  <div>
+                    <div class="trophy-name" data-i18n="act5.t3Name">心流潜行</div>
+                    <div class="trophy-desc" data-i18n="act5.t3Desc">沉浸单轮超长专注</div>
+                  </div>
+                </div>
+
+                <div class="trophy-item">
+                  <div class="trophy-icon-box">
+                    <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                      <rect x="5" y="6.5" width="18" height="16" rx="4" fill="#FFF" stroke="#263056" stroke-width="1.8" />
+                      <rect x="6" y="7.4" width="16" height="3.2" rx="1.5" fill="#F27B9B" />
+                      <path d="M11.2 16.8l2.1 2.1 4.2-4.4" stroke="#E4527F" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </div>
+                  <div>
+                    <div class="trophy-name" data-i18n="act5.t4Name">七日之约</div>
+                    <div class="trophy-desc" data-i18n="act5.t4Desc">连续 7 天默契打卡</div>
+                  </div>
+                </div>
+
+                <div class="trophy-item">
+                  <div class="trophy-icon-box">
+                    <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                      <path d="M8 8.6L14 5.2L20 8.6v6.2c0 4.1-2.7 6.6-6 7.8-3.3-1.2-6-3.7-6-7.8V8.6Z" fill="#FFD166" stroke="#263056" stroke-width="1.8" stroke-linejoin="round" />
+                      <path d="M14 9.2l1.3 2.8 3 .3-2.2 2 .6 3-2.7-1.5-2.7 1.5.6-3-2.2-2 3-.3L14 9.2Z" fill="#FFF" />
+                    </svg>
+                  </div>
+                  <div>
+                    <div class="trophy-name" data-i18n="act5.t5Name">百炼成钢</div>
+                    <div class="trophy-desc" data-i18n="act5.t5Desc">累计达成 100 轮陪伴</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         REAL APP SCREENSHOTS GALLERY
+         ==================================================================== -->
+    <section id="screenshots" class="promo-section">
+      <div class="bg-layer bg-daylight"></div>
+      <div class="bg-layer bg-gingham-soft"></div>
+      <div class="scrapbook-frame"></div>
+
+      <div class="section-inner">
+        <div class="section-header reveal-on-scroll">
+          <div class="chapter-pill">
+            <svg width="17" height="17" style="color:#ffd166" aria-hidden="true"><use href="#icon-sparkle" /></svg>
+            <span data-i18n="shots.badge">真实软件实机画面</span>
+          </div>
+          <h2 class="sugar-title">
+            <span data-i18n="shots.titleTop">所见即所得，</span>
+            <span class="hl" data-i18n="shots.titleHighlight">每一处界面都同样用心</span>
+          </h2>
+        </div>
+
+        <div class="gallery-grid reveal-on-scroll">
+          <button type="button" class="shot-card" data-shot-index="0">
+            <div class="washi-tape"></div>
+            <div class="shot-thumb">
+              <img src="screenshots/focus.png" alt="Maidoro Focus Mode" loading="lazy" />
+            </div>
+            <div class="shot-meta">
+              <div class="shot-title">
+                <span data-i18n="shots.s0Title">专注模式</span>
+                <span class="shot-zoom-hint" data-i18n="shots.zoom">点击放大</span>
+              </div>
+              <div class="shot-desc" data-i18n="shots.s0Desc">透明悬浮窗与原生倒计时胶囊，支持专注标签与本轮小记。</div>
+            </div>
+          </button>
+
+          <button type="button" class="shot-card" data-shot-index="1">
+            <div class="washi-tape is-mint"></div>
+            <div class="shot-thumb">
+              <img src="screenshots/break.png" alt="Maidoro Break Mode" loading="lazy" />
+            </div>
+            <div class="shot-meta">
+              <div class="shot-title">
+                <span data-i18n="shots.s1Title">休息模式</span>
+                <span class="shot-zoom-hint" data-i18n="shots.zoom">点击放大</span>
+              </div>
+              <div class="shot-desc" data-i18n="shots.s1Desc">奉上热茶与健康微提醒，温和衔接 4-7-8 呼吸与远眺休息。</div>
+            </div>
+          </button>
+
+          <button type="button" class="shot-card" data-shot-index="2">
+            <div class="washi-tape"></div>
+            <div class="shot-thumb">
+              <img src="screenshots/mini.png" alt="Maidoro Mini Capsule" loading="lazy" />
+            </div>
+            <div class="shot-meta">
+              <div class="shot-title">
+                <span data-i18n="shots.s2Title">迷你胶囊</span>
+                <span class="shot-zoom-hint" data-i18n="shots.zoom">点击放大</span>
+              </div>
+              <div class="shot-desc" data-i18n="shots.s2Desc">紧凑型眨眼小头像，支持不透明度调节与点击穿透模式。</div>
+            </div>
+          </button>
+
+          <button type="button" class="shot-card" data-shot-index="3">
+            <div class="washi-tape is-mint"></div>
+            <div class="shot-thumb">
+              <img src="screenshots/settings.png" alt="Maidoro Settings and Themes" loading="lazy" />
+            </div>
+            <div class="shot-meta">
+              <div class="shot-title">
+                <span data-i18n="shots.s3Title">设置与主题选择</span>
+                <span class="shot-zoom-hint" data-i18n="shots.zoom">点击放大</span>
+              </div>
+              <div class="shot-desc" data-i18n="shots.s3Desc">可视化主题卡片、一键导入 .zip 换装包、白噪音与场景预设。</div>
+            </div>
+          </button>
+
+          <button type="button" class="shot-card" data-shot-index="4">
+            <div class="washi-tape"></div>
+            <div class="shot-thumb">
+              <img src="screenshots/motion.png" alt="Maidoro Motion Inspector" loading="lazy" />
+            </div>
+            <div class="shot-meta">
+              <div class="shot-title">
+                <span data-i18n="shots.s4Title">动作与动画调试台</span>
+                <span class="shot-zoom-hint" data-i18n="shots.zoom">点击放大</span>
+              </div>
+              <div class="shot-desc" data-i18n="shots.s4Desc">内置 VP9 透明通道过渡预览、逐帧步进与脚底锚点校验工具。</div>
+            </div>
+          </button>
+
+          <button type="button" class="shot-card" data-shot-index="5">
+            <div class="washi-tape is-mint"></div>
+            <div class="shot-thumb">
+              <img src="screenshots/stats.png" alt="Maidoro Stats and Heatmap" loading="lazy" />
+            </div>
+            <div class="shot-meta">
+              <div class="shot-title">
+                <span data-i18n="shots.s5Title">统计、热力图与记录</span>
+                <span class="shot-zoom-hint" data-i18n="shots.zoom">点击放大</span>
+              </div>
+              <div class="shot-desc" data-i18n="shots.s5Desc">今日目标环、90 天专注热力图、周复盘与 Markdown / CSV 导出。</div>
+            </div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         ACT 6: FINALE CTA POSTER
+         ==================================================================== -->
+    <section id="download" class="promo-section">
+      <div class="bg-layer bg-celebrate"></div>
+      <div class="bg-layer bg-gingham-soft"></div>
+      <div class="bg-layer bg-sunbeams"></div>
+      <div class="scrapbook-frame"></div>
+
+      <div class="section-inner">
+        <div class="frosting-card finale-card reveal-on-scroll">
+          <!-- Left Companion -->
+          <div class="finale-side">
+            <img class="sprite-img" src="assets/sprites/pink-maid/break.webp" alt="Classic Pink Maid" />
+            <span class="outfit-name-pill">✦ <span data-i18n="act6.outfitLeft">经典章鱼女仆</span></span>
+          </div>
+
+          <!-- Center Title & CTA -->
+          <div class="finale-center">
+            <div class="finale-crest glossy-crest">
+              <svg width="46" height="46" aria-hidden="true"><use href="#icon-octopus" /></svg>
+            </div>
+
+            <div class="chapter-pill">
+              <span>✦ <span data-i18n="act6.topChip">治愈系桌面陪伴番茄钟</span> ✦</span>
+            </div>
+
+            <h2 class="finale-logo">Maidoro</h2>
+
+            <p class="finale-slogan" data-i18n="act6.slogan">
+              住进桌角的章鱼小女仆 · 陪你度过每一段专注时光
+            </p>
+
+            <div class="finale-cta-row">
+              <a
+                class="btn-candy glossy-crest"
+                href="https://github.com/Shirolin/maidoro/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <svg width="20" height="20" style="color:#ffd166" aria-hidden="true"><use href="#icon-heart" /></svg>
+                <span data-i18n="act6.ctaPrimary">Windows 免费开源下载</span>
+              </a>
+              <a
+                class="btn-frost"
+                href="https://github.com/Shirolin/maidoro"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <svg width="18" height="18" aria-hidden="true"><use href="#icon-github" /></svg>
+                <span>github.com/Shirolin/maidoro</span>
+              </a>
+            </div>
+
+            <div class="tech-tags">
+              <span class="tech-tag">Windows / macOS / Linux</span>
+              <span class="tech-tag">Go Zero-CGO</span>
+              <span class="tech-tag">100% Local</span>
+              <span class="tech-tag">VP9 Alpha</span>
+              <span class="tech-tag">GPL-3.0</span>
+            </div>
+          </div>
+
+          <!-- Right Companion -->
+          <div class="finale-side">
+            <img class="sprite-img" src="assets/sprites/pink-casual/celebrate.webp" alt="Cozy Casual Hoodie" />
+            <span class="outfit-name-pill is-mint">✦ <span data-i18n="act6.outfitRight">日常针织卫衣</span></span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div style="display:flex;align-items:center;gap:10px">
+        <img src="assets/maidoro-icon.png" alt="Maidoro" width="26" height="26" style="border-radius:7px" />
+        <span data-i18n="footer.copy">Maidoro · 开源代码 GPL-3.0-or-later · 原创角色美术 CC BY-NC-SA 4.0</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Shirolin/maidoro/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="footer.releases">Releases 下载</a>
+        <a href="https://github.com/Shirolin/maidoro" target="_blank" rel="noopener noreferrer" data-i18n="footer.repo">GitHub 仓库</a>
+        <a href="automation-and-plugins.md" data-i18n="footer.plugins">本地 API 与插件文档</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightbox Modal for Real Screenshots -->
+  <div id="shotLightbox" class="lightbox-backdrop" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="lightbox-dialog">
+      <div class="lightbox-top">
+        <div id="lightboxCaption" class="lightbox-caption"></div>
+        <button type="button" id="lightboxClose" class="lightbox-close" aria-label="Close">×</button>
+      </div>
+      <div class="lightbox-stage">
+        <button type="button" id="lightboxPrev" class="lightbox-nav is-prev" aria-label="Previous screenshot">‹</button>
+        <img id="lightboxImg" src="screenshots/focus.png" alt="" />
+        <button type="button" id="lightboxNext" class="lightbox-nav is-next" aria-label="Next screenshot">›</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="promo.js" defer></script>
+</body>
+</html>
