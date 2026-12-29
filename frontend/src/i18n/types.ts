@@ -138,10 +138,12 @@ export interface Messages {
   "tasks.clearCompleted": string;
   "tasks.clearCompletedTitle": string;
   "tasks.addPlaceholder": string;
+  "tasks.addInputAria": string;
   "tasks.addBtn": string;
   "tasks.empty": string;
   "tasks.estDec": string;
   "tasks.estInc": string;
+  "tasks.estGroupAria": string;
   "tasks.tagNone": string;
   "tasks.activeBadge": string;
   "tasks.selectTitle": string;
@@ -149,6 +151,7 @@ export interface Messages {
   "tasks.moveUp": string;
   "tasks.moveDown": string;
   "tasks.deleteAria": string; // {title}
+  "tasks.toggleDoneAria": string; // {title}
   "tasks.pomoProgress": string; // {done}, {est}
   "tasks.closeAria": string;
 
@@ -170,6 +173,7 @@ export interface Messages {
   "settings.navAppearance": string;
   "settings.navAdvanced": string;
   "settings.searchPlaceholder": string;
+  "settings.searchAria": string;
   "settings.searchClearAria": string;
   "settings.searchEmpty": string; // {q}
   "settings.searchCount": string; // {count}
@@ -263,6 +267,7 @@ export interface Messages {
   "settings.tags.removeAria": string; // {tag}
   "settings.tags.removeTitle": string;
   "settings.tags.placeholder": string;
+  "settings.tags.inputAria": string;
   "settings.tags.addBtn": string;
 
   // SettingsPage: Break Guide
@@ -387,6 +392,7 @@ export interface Messages {
   "settings.guard.refreshWindows": string;
   "settings.guard.readWindows": string;
   "settings.guard.searchPlaceholder": string;
+  "settings.guard.searchAria": string;
   "settings.guard.noWindows": string;
   "settings.guard.noMatchingWindows": string;
   "settings.guard.procAdded": string;
@@ -396,10 +402,12 @@ export interface Messages {
   "settings.guard.procsLabel": string;
   "settings.guard.removeProcAria": string; // {proc}
   "settings.guard.procPlaceholder": string;
+  "settings.guard.procInputAria": string;
   "settings.guard.addProcBtn": string;
   "settings.guard.keywordsLabel": string;
   "settings.guard.removeKwAria": string; // {kw}
   "settings.guard.kwPlaceholder": string;
+  "settings.guard.kwInputAria": string;
   "settings.guard.addKwBtn": string;
   "settings.guard.advancedSummary": string; // {grace}, {cooldown}
   "settings.guard.graceLabel": string;
@@ -431,12 +439,14 @@ export interface Messages {
   "settings.autoHide.refreshWindows": string;
   "settings.autoHide.readWindows": string;
   "settings.autoHide.searchPlaceholder": string;
+  "settings.autoHide.searchAria": string;
   "settings.autoHide.noWindows": string;
   "settings.autoHide.noMatchingWindows": string;
   "settings.autoHide.procAdded": string;
   "settings.autoHide.addProcShort": string;
   "settings.autoHide.removeProcAria": string; // {proc}
   "settings.autoHide.procPlaceholder": string;
+  "settings.autoHide.procInputAria": string;
   "settings.autoHide.addProcBtn": string;
   "settings.autoHide.quickProc.wemeet": string;
   "settings.autoHide.quickProc.zoom": string;
@@ -793,6 +803,7 @@ export interface Messages {
   "stats.records.manualModeStopwatch": string;
   "stats.records.manualTag": string;
   "stats.records.manualNotePlaceholder": string;
+  "stats.records.manualNoteLabel": string;
   "stats.records.saveManual": string;
   "stats.records.filterAria": string;
   "stats.records.filterAll": string; // {count}
@@ -807,6 +818,7 @@ export interface Messages {
   "stats.records.colStatus": string;
   "stats.records.colActions": string;
   "stats.records.noteInputPlaceholder": string;
+  "stats.records.noteInputAria": string;
   "stats.records.editNoteTitle": string; // {note}
   "stats.records.addNoteTitle": string;
   "stats.records.addNoteBtn": string;

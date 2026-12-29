@@ -216,7 +216,6 @@
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: 12px;
-  outline: none;
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
@@ -226,6 +225,9 @@
 
 .sidebar-search-input:focus {
   border-color: var(--brand-pink);
+}
+
+.sidebar-search-input:focus:not(:focus-visible) {
   box-shadow: 0 0 0 2px var(--brand-pink-soft);
 }
 
@@ -847,7 +849,6 @@
   background: var(--bg-subtle);
   color: var(--text-primary);
   font-size: 12.5px;
-  outline: none;
   transition: border-color 140ms ease;
 }
 
@@ -1199,6 +1200,7 @@
 }
 
 .duration-label {
+  display: block;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
@@ -1250,7 +1252,6 @@
   text-align: center;
   font-size: 13px;
   font-weight: 700;
-  outline: none;
 }
 
 .stepper-input:focus {
@@ -1394,7 +1395,6 @@
   appearance: none;
   height: 6px;
   border-radius: 999px;
-  outline: none;
   cursor: pointer;
 }
 
@@ -1475,7 +1475,6 @@
   color: var(--text-primary);
   font-size: 12.5px;
   font-weight: 500;
-  outline: none;
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
@@ -2636,7 +2635,6 @@ button.tag-stat-row.is-clickable.is-selected {
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: 12px;
-  outline: none;
 }
 
 /* Records Table */
@@ -2857,7 +2855,6 @@ button.tag-stat-row.is-clickable.is-selected {
   color: var(--text-primary);
   font-family: inherit;
   font-size: 12px;
-  outline: none;
   min-width: 0;
 }
 
@@ -3848,7 +3845,6 @@ button.tag-stat-row.is-clickable.is-selected {
   appearance: none;
   height: 6px;
   border-radius: 999px;
-  outline: none;
   cursor: pointer;
   background: linear-gradient(
     to right,
@@ -4491,25 +4487,4 @@ button.tag-stat-row.is-clickable.is-selected {
   border-color: rgba(229, 90, 90, 0.45);
   color: #d45353;
   background: rgba(229, 90, 90, 0.1);
-}
-
-/* Unified Focus-Visible Ring */
-.btn:focus-visible,
-.sidebar-nav-btn:focus-visible,
-.settings-tab:focus-visible,
-.mode-seg-btn:focus-visible,
-.preset-btn:focus-visible,
-.switch-btn:focus-visible,
-.theme-card:focus-visible,
-.hotkey-btn:focus-visible,
-.select-control:focus-visible,
-.tag-add-input:focus-visible,
-.manual-input:focus-visible,
-.win-ctrl-btn:focus-visible,
-.motion-chip-toggle:focus-visible,
-.motion-state-btn:focus-visible,
-.motion-scenario-btn:focus-visible,
-.motion-clip-item:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
 }
