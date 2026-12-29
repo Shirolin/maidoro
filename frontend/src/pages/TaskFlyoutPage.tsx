@@ -9,6 +9,7 @@ import {
   ToggleTaskDone,
   isMyGoRuntime,
 } from "../bridge";
+import { AccessibleField } from "../components/AccessibleField";
 import { useI18n } from "../i18n";
 import type { AppearanceMode, AppStatePayload, TaskItem } from "../types";
 import { resolveThemeColors } from "../utils/theme";
@@ -203,17 +204,22 @@ export const TaskFlyoutPage: React.FC<TaskFlyoutPageProps> = ({ state }) => {
         </div>
 
         <form className="task-flyout-add" onSubmit={handleAdd}>
-          <input
-            ref={inputRef}
-            type="text"
-            className="task-flyout-input"
-            maxLength={80}
-            placeholder={t("tasks.addPlaceholder")}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
+          <AccessibleField label={t("tasks.addInputAria")} hideLabel>
+            {({ id }) => (
+              <input
+                id={id}
+                ref={inputRef}
+                type="text"
+                className="task-flyout-input"
+                maxLength={80}
+                placeholder={t("tasks.addPlaceholder")}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            )}
+          </AccessibleField>
           <div className="task-flyout-add-row">
-            <div className="task-flyout-stepper" role="group">
+            <div className="task-flyout-stepper" role="group" aria-label={t("tasks.estGroupAria")}>
               <button
                 type="button"
                 className="task-flyout-stepper-btn"
@@ -271,6 +277,7 @@ export const TaskFlyoutPage: React.FC<TaskFlyoutPageProps> = ({ state }) => {
                     type="button"
                     className={`task-flyout-check${task.done ? " is-checked" : ""}`}
                     aria-pressed={task.done}
+                    aria-label={t("tasks.toggleDoneAria", { title: task.title })}
                     onClick={() => void ToggleTaskDone(task.id).catch(() => {})}
                   >
                     {task.done ? "✓" : ""}

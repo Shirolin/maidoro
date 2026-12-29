@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AddManualRecord,
   ApplyFocusProfile,
@@ -42,6 +42,7 @@ import {
   isMyGoRuntime,
   onSettingsNavigate,
 } from "../bridge";
+import { AccessibleField } from "../components/AccessibleField";
 import { OctopusMark } from "../components/OctopusMark";
 import type {
   Achievement,
@@ -684,6 +685,8 @@ function NumberStepper({
   onChange: (next: number) => void;
 }) {
   const { t } = useI18n();
+  const inputId = useId();
+  const unitId = `${inputId}-unit`;
   const commit = (raw: number) => {
     if (Number.isNaN(raw)) return;
     const clamped = clamp(Math.round(raw), min, max);
@@ -693,8 +696,12 @@ function NumberStepper({
   return (
     <div className="duration-item">
       <div>
-        <div className="duration-label">{label}</div>
-        <div className="duration-unit">{unit}</div>
+        <label htmlFor={inputId} className="duration-label">
+          {label}
+        </label>
+        <div id={unitId} className="duration-unit">
+          {unit}
+        </div>
       </div>
       <div className="stepper">
         <button
@@ -706,8 +713,10 @@ function NumberStepper({
           -
         </button>
         <input
+          id={inputId}
           type="number"
           className="stepper-input tabular-nums"
+          aria-describedby={unitId}
           min={min}
           max={max}
           value={value}
@@ -2631,14 +2640,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <path d="M11 11l3 3" />
                 </svg>
               </span>
-              <input
-                ref={searchInputRef}
-                type="text"
-                className="sidebar-search-input"
-                placeholder={t("settings.searchPlaceholder")}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
+              <AccessibleField label={t("settings.searchAria")} hideLabel>
+                {({ id }) => (
+                  <input
+                    id={id}
+                    ref={searchInputRef}
+                    type="text"
+                    className="sidebar-search-input"
+                    placeholder={t("settings.searchPlaceholder")}
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                )}
+              </AccessibleField>
               {searchQuery && (
                 <button
                   type="button"
@@ -3090,61 +3104,69 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       max={12}
                       onChange={(v) => patchSettings({ roundsBeforeLongBreak: v })}
                     />
-                    <div className="duration-item duration-item-wide">
-                      <div>
-                        <div className="duration-label">{t("settings.rhythm.dailyGoalLabel")}</div>
-                        <div className="duration-unit">{t("settings.rhythm.dailyGoalUnit")}</div>
-                      </div>
-                      <div className="goal-wide-controls">
-                        <div className="goal-quick-pills">
-                          {DAILY_GOAL_PRESETS.map((m) => (
+                    <AccessibleField
+                      label={t("settings.rhythm.dailyGoalLabel")}
+                      description={t("settings.rhythm.dailyGoalUnit")}
+                      className="duration-item duration-item-wide"
+                      labelWrapperClassName=""
+                      labelClassName="duration-label"
+                      descriptionClassName="duration-unit"
+                      descriptionAs="div"
+                    >
+                      {({ id, descriptionId }) => (
+                        <div className="goal-wide-controls">
+                          <div className="goal-quick-pills">
+                            {DAILY_GOAL_PRESETS.map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                className={`goal-quick-pill${dailyGoalMinutes === m ? " is-active" : ""}`}
+                                onClick={() => patchSettings({ dailyGoalMinutes: m })}
+                              >
+                                {m}m
+                              </button>
+                            ))}
+                          </div>
+                          <div className="stepper">
                             <button
-                              key={m}
                               type="button"
-                              className={`goal-quick-pill${dailyGoalMinutes === m ? " is-active" : ""}`}
-                              onClick={() => patchSettings({ dailyGoalMinutes: m })}
-                            >
-                              {m}m
-                            </button>
-                          ))}
-                        </div>
-                        <div className="stepper">
-                          <button
-                            type="button"
-                            className="stepper-btn"
-                            aria-label={t("settings.rhythm.dailyGoalDec")}
-                            onClick={() =>
-                              patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes - 5, 15, 720) })
-                            }
-                          >
-                            -
-                          </button>
-                          <input
-                            type="number"
-                            className="stepper-input tabular-nums"
-                            min={15}
-                            max={720}
-                            value={dailyGoalMinutes}
-                            onChange={(e) => {
-                              const v = Number(e.target.value);
-                              if (!Number.isNaN(v)) {
-                                patchSettings({ dailyGoalMinutes: clamp(Math.round(v), 15, 720) });
+                              className="stepper-btn"
+                              aria-label={t("settings.rhythm.dailyGoalDec")}
+                              onClick={() =>
+                                patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes - 5, 15, 720) })
                               }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            className="stepper-btn"
-                            aria-label={t("settings.rhythm.dailyGoalInc")}
-                            onClick={() =>
-                              patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes + 5, 15, 720) })
-                            }
-                          >
-                            +
-                          </button>
+                            >
+                              -
+                            </button>
+                            <input
+                              id={id}
+                              type="number"
+                              className="stepper-input tabular-nums"
+                              aria-describedby={descriptionId}
+                              min={15}
+                              max={720}
+                              value={dailyGoalMinutes}
+                              onChange={(e) => {
+                                const v = Number(e.target.value);
+                                if (!Number.isNaN(v)) {
+                                  patchSettings({ dailyGoalMinutes: clamp(Math.round(v), 15, 720) });
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="stepper-btn"
+                              aria-label={t("settings.rhythm.dailyGoalInc")}
+                              onClick={() =>
+                                patchSettings({ dailyGoalMinutes: clamp(dailyGoalMinutes + 5, 15, 720) })
+                              }
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    </div>
+                      )}
+                    </AccessibleField>
                   </div>
 
                   <div className="setting-list rhythm-flow-list">
@@ -3450,21 +3472,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
                         {editingProfile && (
                           <div className="profile-editor">
-                            <div className="setting-row">
-                              <div className="setting-info">
-                                <span className="setting-name">{t("settings.profiles.nameLabel")}</span>
-                              </div>
-                              <input
-                                type="text"
-                                className="tag-add-input profile-name-input"
-                                maxLength={32}
-                                placeholder={t("settings.profiles.namePlaceholder")}
-                                value={editingProfile.name}
-                                onChange={(e) =>
-                                  setEditingProfile({ ...editingProfile, name: e.target.value })
-                                }
-                              />
-                            </div>
+                            <AccessibleField
+                              label={t("settings.profiles.nameLabel")}
+                              className="setting-row"
+                              labelWrapperClassName="setting-info"
+                              labelClassName="setting-name"
+                            >
+                              {({ id }) => (
+                                <input
+                                  id={id}
+                                  type="text"
+                                  className="tag-add-input profile-name-input"
+                                  maxLength={32}
+                                  placeholder={t("settings.profiles.namePlaceholder")}
+                                  value={editingProfile.name}
+                                  onChange={(e) =>
+                                    setEditingProfile({ ...editingProfile, name: e.target.value })
+                                  }
+                                />
+                              )}
+                            </AccessibleField>
                             <div className="mode-bar">
                               <div className="mode-segment" role="group" aria-label={t("settings.profiles.timerMode")}>
                                 <button
@@ -3713,14 +3740,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             handleAddTag();
                           }}
                         >
-                          <input
-                            type="text"
-                            className="tag-add-input"
-                            maxLength={20}
-                            placeholder={t("settings.tags.placeholder")}
-                            value={newTagInput}
-                            onChange={(e) => setNewTagInput(e.target.value)}
-                          />
+                          <AccessibleField label={t("settings.tags.inputAria")} hideLabel>
+                            {({ id }) => (
+                              <input
+                                id={id}
+                                type="text"
+                                className="tag-add-input"
+                                maxLength={20}
+                                placeholder={t("settings.tags.placeholder")}
+                                value={newTagInput}
+                                onChange={(e) => setNewTagInput(e.target.value)}
+                              />
+                            )}
+                          </AccessibleField>
                           <button
                             type="submit"
                             className="btn btn-primary"
@@ -4215,13 +4247,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
                       {showWindowPicker && (
                         <div className="guard-window-panel">
-                          <input
-                            type="text"
-                            className="tag-add-input guard-window-search"
-                            placeholder={t("settings.guard.searchPlaceholder")}
-                            value={windowFilter}
-                            onChange={(e) => setWindowFilter(e.target.value)}
-                          />
+                          <AccessibleField label={t("settings.guard.searchAria")} hideLabel>
+                            {({ id }) => (
+                              <input
+                                id={id}
+                                type="text"
+                                className="tag-add-input guard-window-search"
+                                placeholder={t("settings.guard.searchPlaceholder")}
+                                value={windowFilter}
+                                onChange={(e) => setWindowFilter(e.target.value)}
+                              />
+                            )}
+                          </AccessibleField>
                           <div className="guard-window-list">
                             {filteredOpenWindows.length === 0 ? (
                               <div className="guard-window-empty">
@@ -4319,14 +4356,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             handleAddGuardProcess(newProcInput);
                           }}
                         >
-                          <input
-                            type="text"
-                            className="tag-add-input"
-                            maxLength={64}
-                            placeholder={t("settings.guard.procPlaceholder")}
-                            value={newProcInput}
-                            onChange={(e) => setNewProcInput(e.target.value)}
-                          />
+                          <AccessibleField label={t("settings.guard.procInputAria")} hideLabel>
+                            {({ id }) => (
+                              <input
+                                id={id}
+                                type="text"
+                                className="tag-add-input"
+                                maxLength={64}
+                                placeholder={t("settings.guard.procPlaceholder")}
+                                value={newProcInput}
+                                onChange={(e) => setNewProcInput(e.target.value)}
+                              />
+                            )}
+                          </AccessibleField>
                           <button type="submit" className="btn" disabled={!newProcInput.trim()}>
                             {t("settings.guard.addProcBtn")}
                           </button>
@@ -4377,14 +4419,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             handleAddGuardKeyword(newKwInput);
                           }}
                         >
-                          <input
-                            type="text"
-                            className="tag-add-input"
-                            maxLength={32}
-                            placeholder={t("settings.guard.kwPlaceholder")}
-                            value={newKwInput}
-                            onChange={(e) => setNewKwInput(e.target.value)}
-                          />
+                          <AccessibleField label={t("settings.guard.kwInputAria")} hideLabel>
+                            {({ id }) => (
+                              <input
+                                id={id}
+                                type="text"
+                                className="tag-add-input"
+                                maxLength={32}
+                                placeholder={t("settings.guard.kwPlaceholder")}
+                                value={newKwInput}
+                                onChange={(e) => setNewKwInput(e.target.value)}
+                              />
+                            )}
+                          </AccessibleField>
                           <button type="submit" className="btn" disabled={!newKwInput.trim()}>
                             {t("settings.guard.addKwBtn")}
                           </button>
@@ -4498,13 +4545,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
                       {showAutoHideWindowPicker && (
                         <div className="guard-window-panel">
-                          <input
-                            type="text"
-                            className="tag-add-input guard-window-search"
-                            placeholder={t("settings.autoHide.searchPlaceholder")}
-                            value={autoHideWindowFilter}
-                            onChange={(e) => setAutoHideWindowFilter(e.target.value)}
-                          />
+                          <AccessibleField label={t("settings.autoHide.searchAria")} hideLabel>
+                            {({ id }) => (
+                              <input
+                                id={id}
+                                type="text"
+                                className="tag-add-input guard-window-search"
+                                placeholder={t("settings.autoHide.searchPlaceholder")}
+                                value={autoHideWindowFilter}
+                                onChange={(e) => setAutoHideWindowFilter(e.target.value)}
+                              />
+                            )}
+                          </AccessibleField>
                           <div className="guard-window-list">
                             {filteredAutoHideWindows.length === 0 ? (
                               <div className="guard-window-empty">
@@ -4589,14 +4641,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             handleAddAutoHideProcess(newAutoHideProcInput);
                           }}
                         >
-                          <input
-                            type="text"
-                            className="tag-add-input"
-                            maxLength={64}
-                            placeholder={t("settings.autoHide.procPlaceholder")}
-                            value={newAutoHideProcInput}
-                            onChange={(e) => setNewAutoHideProcInput(e.target.value)}
-                          />
+                          <AccessibleField label={t("settings.autoHide.procInputAria")} hideLabel>
+                            {({ id }) => (
+                              <input
+                                id={id}
+                                type="text"
+                                className="tag-add-input"
+                                maxLength={64}
+                                placeholder={t("settings.autoHide.procPlaceholder")}
+                                value={newAutoHideProcInput}
+                                onChange={(e) => setNewAutoHideProcInput(e.target.value)}
+                              />
+                            )}
+                          </AccessibleField>
                           <button type="submit" className="btn" disabled={!newAutoHideProcInput.trim()}>
                             {t("settings.autoHide.addProcBtn")}
                           </button>
@@ -4704,53 +4761,67 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     </div>
                     {noteSync.enabled && (
                       <>
-                        <div className="setting-row">
-                          <div className="setting-info">
-                            <span className="setting-name">{t("settings.noteSync.dirName")}</span>
-                            <span className="setting-desc">{t("settings.noteSync.dirDesc")}</span>
-                          </div>
-                          <div className="inline-controls is-nowrap note-sync-control">
+                        <AccessibleField
+                          label={t("settings.noteSync.dirName")}
+                          description={t("settings.noteSync.dirDesc")}
+                          className="setting-row"
+                          labelWrapperClassName="setting-info"
+                          labelClassName="setting-name"
+                          descriptionClassName="setting-desc"
+                        >
+                          {({ id, descriptionId }) => (
+                            <div className="inline-controls is-nowrap note-sync-control">
+                              <input
+                                id={id}
+                                type="text"
+                                className="tag-add-input"
+                                aria-describedby={descriptionId}
+                                placeholder={t("settings.noteSync.dirPlaceholder")}
+                                value={noteDirDraft}
+                                onChange={(e) => setNoteDirDraft(e.target.value)}
+                                onBlur={() => {
+                                  const trimmed = noteDirDraft.trim();
+                                  if (trimmed !== (noteSync.dir ?? "")) {
+                                    patchNoteSync({ dir: trimmed });
+                                  }
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="btn"
+                                onClick={() => void handlePickNoteDir()}
+                              >
+                                {t("settings.noteSync.pickDirBtn")}
+                              </button>
+                            </div>
+                          )}
+                        </AccessibleField>
+                        <AccessibleField
+                          label={t("settings.noteSync.templateName")}
+                          description={t("settings.noteSync.templateDesc")}
+                          className="setting-row"
+                          labelWrapperClassName="setting-info"
+                          labelClassName="setting-name"
+                          descriptionClassName="setting-desc"
+                        >
+                          {({ id, descriptionId }) => (
                             <input
+                              id={id}
                               type="text"
-                              className="tag-add-input"
-                              placeholder={t("settings.noteSync.dirPlaceholder")}
-                              value={noteDirDraft}
-                              onChange={(e) => setNoteDirDraft(e.target.value)}
+                              className="tag-add-input note-sync-control"
+                              aria-describedby={descriptionId}
+                              maxLength={80}
+                              value={noteTemplateDraft}
+                              onChange={(e) => setNoteTemplateDraft(e.target.value)}
                               onBlur={() => {
-                                const trimmed = noteDirDraft.trim();
-                                if (trimmed !== (noteSync.dir ?? "")) {
-                                  patchNoteSync({ dir: trimmed });
+                                const trimmed = noteTemplateDraft.trim();
+                                if (trimmed !== (noteSync.filenameTemplate ?? "")) {
+                                  patchNoteSync({ filenameTemplate: trimmed });
                                 }
                               }}
                             />
-                            <button
-                              type="button"
-                              className="btn"
-                              onClick={() => void handlePickNoteDir()}
-                            >
-                              {t("settings.noteSync.pickDirBtn")}
-                            </button>
-                          </div>
-                        </div>
-                        <div className="setting-row">
-                          <div className="setting-info">
-                            <span className="setting-name">{t("settings.noteSync.templateName")}</span>
-                            <span className="setting-desc">{t("settings.noteSync.templateDesc")}</span>
-                          </div>
-                          <input
-                            type="text"
-                            className="tag-add-input note-sync-control"
-                            maxLength={80}
-                            value={noteTemplateDraft}
-                            onChange={(e) => setNoteTemplateDraft(e.target.value)}
-                            onBlur={() => {
-                              const trimmed = noteTemplateDraft.trim();
-                              if (trimmed !== (noteSync.filenameTemplate ?? "")) {
-                                patchNoteSync({ filenameTemplate: trimmed });
-                              }
-                            }}
-                          />
-                        </div>
+                          )}
+                        </AccessibleField>
                       </>
                     )}
                   </div>
@@ -4886,27 +4957,42 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           ))}
                           <div className="setting-row webhook-add-row">
                             <div className="webhook-add-grid">
-                              <input
-                                type="text"
-                                className="tag-add-input"
-                                placeholder={t("settings.webhook.name")}
-                                value={webhookNameDraft}
-                                onChange={(e) => setWebhookNameDraft(e.target.value)}
-                              />
-                              <input
-                                type="text"
-                                className="tag-add-input"
-                                placeholder={t("settings.webhook.url")}
-                                value={webhookUrlDraft}
-                                onChange={(e) => setWebhookUrlDraft(e.target.value)}
-                              />
-                              <input
-                                type="text"
-                                className="tag-add-input"
-                                placeholder={t("settings.webhook.secret")}
-                                value={webhookSecretDraft}
-                                onChange={(e) => setWebhookSecretDraft(e.target.value)}
-                              />
+                              <AccessibleField label={t("settings.webhook.name")} hideLabel>
+                                {({ id }) => (
+                                  <input
+                                    id={id}
+                                    type="text"
+                                    className="tag-add-input"
+                                    placeholder={t("settings.webhook.name")}
+                                    value={webhookNameDraft}
+                                    onChange={(e) => setWebhookNameDraft(e.target.value)}
+                                  />
+                                )}
+                              </AccessibleField>
+                              <AccessibleField label={t("settings.webhook.url")} hideLabel>
+                                {({ id }) => (
+                                  <input
+                                    id={id}
+                                    type="text"
+                                    className="tag-add-input"
+                                    placeholder={t("settings.webhook.url")}
+                                    value={webhookUrlDraft}
+                                    onChange={(e) => setWebhookUrlDraft(e.target.value)}
+                                  />
+                                )}
+                              </AccessibleField>
+                              <AccessibleField label={t("settings.webhook.secret")} hideLabel>
+                                {({ id }) => (
+                                  <input
+                                    id={id}
+                                    type="text"
+                                    className="tag-add-input"
+                                    placeholder={t("settings.webhook.secret")}
+                                    value={webhookSecretDraft}
+                                    onChange={(e) => setWebhookSecretDraft(e.target.value)}
+                                  />
+                                )}
+                              </AccessibleField>
                               <button
                                 type="button"
                                 className="btn btn-primary"
@@ -4964,35 +5050,44 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         </div>
                         {automation.localApi.enabled && (
                           <>
-                            <div className="setting-row">
-                              <div className="setting-info">
-                                <span className="setting-name">{t("settings.localApi.portName")}</span>
-                                <span className="setting-desc">
+                            <AccessibleField
+                              label={t("settings.localApi.portName")}
+                              description={
+                                <>
                                   {localApiStatus?.running ? t("settings.localApi.running") : t("settings.localApi.stopped")}
                                   {" · "}
                                   {t("settings.localApi.portDesc")}
                                   {localApiStatus?.error ? ` · ${localApiStatus.error}` : ""}
-                                </span>
-                              </div>
-                              <input
-                                type="number"
-                                className="tag-add-input local-api-port-input tabular-nums"
-                                min={1024}
-                                max={65535}
-                                value={localPortDraft}
-                                onChange={(e) => setLocalPortDraft(e.target.value)}
-                                onBlur={() => {
-                                  const port = Number(localPortDraft);
-                                  if (!Number.isInteger(port) || port < 1024 || port > 65535) return;
-                                  if (port !== automation.localApi.port) {
-                                    patchAutomation({
-                                      ...automation,
-                                      localApi: { ...automation.localApi, port },
-                                    });
-                                  }
-                                }}
-                              />
-                            </div>
+                                </>
+                              }
+                              className="setting-row"
+                              labelWrapperClassName="setting-info"
+                              labelClassName="setting-name"
+                              descriptionClassName="setting-desc"
+                            >
+                              {({ id, descriptionId }) => (
+                                <input
+                                  id={id}
+                                  type="number"
+                                  className="tag-add-input local-api-port-input tabular-nums"
+                                  aria-describedby={descriptionId}
+                                  min={1024}
+                                  max={65535}
+                                  value={localPortDraft}
+                                  onChange={(e) => setLocalPortDraft(e.target.value)}
+                                  onBlur={() => {
+                                    const port = Number(localPortDraft);
+                                    if (!Number.isInteger(port) || port < 1024 || port > 65535) return;
+                                    if (port !== automation.localApi.port) {
+                                      patchAutomation({
+                                        ...automation,
+                                        localApi: { ...automation.localApi, port },
+                                      });
+                                    }
+                                  }}
+                                />
+                              )}
+                            </AccessibleField>
                             <div className="setting-row">
                               <div className="setting-info">
                                 <span className="setting-name">{t("settings.localApi.tokenName")}</span>
@@ -5117,15 +5212,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 <div className="setting-list">
                                   {schema.map((field) => {
                                     const rawVal = pluginSettingsDraft[field.key] ?? field.default;
-                                    return (
-                                      <div className="setting-row" key={field.key}>
-                                        <div className="setting-info">
-                                          <span className="setting-name">{field.label || field.key}</span>
-                                          {field.description && (
-                                            <span className="setting-desc">{field.description}</span>
-                                          )}
-                                        </div>
-                                        {field.type === "boolean" ? (
+                                    if (field.type === "boolean") {
+                                      return (
+                                        <div className="setting-row" key={field.key}>
+                                          <div className="setting-info">
+                                            <span className="setting-name">{field.label || field.key}</span>
+                                            {field.description && (
+                                              <span className="setting-desc">{field.description}</span>
+                                            )}
+                                          </div>
                                           <Switch
                                             label={field.label || field.key}
                                             checked={Boolean(rawVal)}
@@ -5134,8 +5229,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                               setPluginSettingsDirty(true);
                                             }}
                                           />
-                                        ) : (
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <AccessibleField
+                                        key={field.key}
+                                        label={field.label || field.key}
+                                        description={field.description}
+                                        className="setting-row"
+                                        labelWrapperClassName="setting-info"
+                                        labelClassName="setting-name"
+                                        descriptionClassName="setting-desc"
+                                      >
+                                        {({ id, descriptionId }) => (
                                           <input
+                                            id={id}
                                             type={
                                               field.type === "secret"
                                                 ? "password"
@@ -5144,6 +5253,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                                   : "text"
                                             }
                                             className="text-input"
+                                            aria-describedby={descriptionId}
                                             placeholder={field.placeholder ?? ""}
                                             value={rawVal === undefined || rawVal === null ? "" : String(rawVal)}
                                             onChange={(e) => {
@@ -5156,7 +5266,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                             }}
                                           />
                                         )}
-                                      </div>
+                                      </AccessibleField>
                                     );
                                   })}
                                   <div className="setting-row">
@@ -6270,14 +6380,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     </label>
                   </div>
                   <div className="manual-note-row">
-                    <input
-                      type="text"
-                      className="tag-add-input"
-                      maxLength={120}
-                      placeholder={t("stats.records.manualNotePlaceholder")}
-                      value={manualNote}
-                      onChange={(e) => setManualNote(e.target.value)}
-                    />
+                    <AccessibleField label={t("stats.records.manualNoteLabel")} hideLabel>
+                      {({ id }) => (
+                        <input
+                          id={id}
+                          type="text"
+                          className="tag-add-input"
+                          maxLength={120}
+                          placeholder={t("stats.records.manualNotePlaceholder")}
+                          value={manualNote}
+                          onChange={(e) => setManualNote(e.target.value)}
+                        />
+                      )}
+                    </AccessibleField>
                     <button
                       type="button"
                       className="btn"
@@ -6368,24 +6483,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                               {rec.phase !== "focus" ? (
                                 <span className="table-muted">-</span>
                               ) : isEditing ? (
-                                <input
-                                  type="text"
-                                  className="record-note-input"
-                                  maxLength={120}
-                                  autoFocus
-                                  placeholder={t("stats.records.noteInputPlaceholder")}
-                                  value={editingNoteDraft}
-                                  onChange={(e) => setEditingNoteDraft(e.target.value)}
-                                  onBlur={() => void handleSaveRecordNote(rec.id)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") {
-                                      e.preventDefault();
-                                      void handleSaveRecordNote(rec.id);
-                                    } else if (e.key === "Escape") {
-                                      setEditingNoteId(null);
-                                    }
-                                  }}
-                                />
+                                <AccessibleField label={t("stats.records.noteInputAria")} hideLabel>
+                                  {({ id }) => (
+                                    <input
+                                      id={id}
+                                      type="text"
+                                      className="record-note-input"
+                                      maxLength={120}
+                                      autoFocus
+                                      placeholder={t("stats.records.noteInputPlaceholder")}
+                                      value={editingNoteDraft}
+                                      onChange={(e) => setEditingNoteDraft(e.target.value)}
+                                      onBlur={() => void handleSaveRecordNote(rec.id)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          void handleSaveRecordNote(rec.id);
+                                        } else if (e.key === "Escape") {
+                                          setEditingNoteId(null);
+                                        }
+                                      }}
+                                    />
+                                  )}
+                                </AccessibleField>
                               ) : (
                                 <button
                                   type="button"
