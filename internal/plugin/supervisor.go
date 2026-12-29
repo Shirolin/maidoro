@@ -53,15 +53,16 @@ type Info struct {
 }
 
 type instance struct {
-	manifest Manifest
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	token    string
-	job      *jobObject
-	status   Status
-	lastErr  string
-	started  time.Time
-	done     chan struct{}
+	manifest  Manifest
+	cmd       *exec.Cmd
+	stdin     io.WriteCloser
+	logWriter *rotatingLogWriter
+	token     string
+	job       *jobObject
+	status    Status
+	lastErr   string
+	started   time.Time
+	done      chan struct{}
 }
 
 // Manager discovers, supervises, and configures sidecar plugins that communicate
@@ -396,17 +397,19 @@ func (m *Manager) startPlugin(id string) error {
 		m.revokeToken(token)
 		return err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		m.revokeToken(token)
-		return err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		m.revokeToken(token)
-		return err
+	logPath := filepath.Join(m.logDir, "plugin-"+id+".log")
+	logWriter, logErr := newRotatingLogWriter(logPath, maxLogBytes)
+	if logErr != nil {
+		cmd.Stdout = io.Discard
+		cmd.Stderr = io.Discard
+	} else {
+		cmd.Stdout = logWriter
+		cmd.Stderr = logWriter
 	}
 	if err := cmd.Start(); err != nil {
+		if logWriter != nil {
+			_ = logWriter.Close()
+		}
 		m.revokeToken(token)
 		return err
 	}
@@ -416,27 +419,29 @@ func (m *Manager) startPlugin(id string) error {
 	}
 
 	inst := &instance{
-		manifest: man,
-		cmd:      cmd,
-		stdin:    stdin,
-		token:    token,
-		job:      job,
-		status:   StatusRunning,
-		started:  time.Now(),
-		done:     make(chan struct{}),
+		manifest:  man,
+		cmd:       cmd,
+		stdin:     stdin,
+		logWriter: logWriter,
+		token:     token,
+		job:       job,
+		status:    StatusRunning,
+		started:   time.Now(),
+		done:      make(chan struct{}),
 	}
 	m.mu.Lock()
 	m.instances[id] = inst
 	m.mu.Unlock()
 
-	go m.pumpLog(id, stdout)
-	go m.pumpLog(id, stderr)
 	go m.waitLoop(inst)
 	return nil
 }
 
 func (m *Manager) waitLoop(inst *instance) {
 	err := inst.cmd.Wait()
+	if inst.logWriter != nil {
+		_ = inst.logWriter.Close()
+	}
 	close(inst.done)
 	m.onExit(inst, err)
 }
@@ -550,31 +555,54 @@ func (m *Manager) find(id string) (Manifest, bool) {
 	return Manifest{}, false
 }
 
-func (m *Manager) pumpLog(id string, r io.Reader) {
-	path := filepath.Join(m.logDir, "plugin-"+id+".log")
+type rotatingLogWriter struct {
+	mu       sync.Mutex
+	path     string
+	maxBytes int64
+	file     *os.File
+}
+
+func newRotatingLogWriter(path string, maxBytes int64) (*rotatingLogWriter, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
-		_, _ = io.Copy(io.Discard, r)
-		return
+		return nil, err
 	}
-	defer f.Close()
-	buf := make([]byte, 4096)
-	for {
-		n, err := r.Read(buf)
-		if n > 0 {
-			if info, statErr := f.Stat(); statErr == nil && info.Size() > maxLogBytes {
-				_ = f.Close()
-				_ = os.Rename(path, path+".1")
-				f, _ = os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
-			}
-			if f != nil {
-				_, _ = f.Write(buf[:n])
-			}
-		}
-		if err != nil {
-			return
-		}
+	return &rotatingLogWriter{
+		path:     path,
+		maxBytes: maxBytes,
+		file:     f,
+	}, nil
+}
+
+func (w *rotatingLogWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file == nil {
+		return len(p), nil
 	}
+	if info, err := w.file.Stat(); err == nil && w.maxBytes > 0 && info.Size() > w.maxBytes {
+		_ = w.file.Close()
+		w.file = nil
+		_ = os.Rename(w.path, w.path+".1")
+		f, openErr := os.OpenFile(w.path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+		if openErr != nil {
+			return len(p), nil
+		}
+		w.file = f
+	}
+	_, _ = w.file.Write(p)
+	return len(p), nil
+}
+
+func (w *rotatingLogWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file == nil {
+		return nil
+	}
+	err := w.file.Close()
+	w.file = nil
+	return err
 }
 
 func grantFromManifest(m Manifest) automation.PluginGrant {
