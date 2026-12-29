@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -232,5 +233,257 @@ func TestLocalAPIPluginScopedTokenAndIsolation(t *testing.T) {
 	}
 	if gotSettings["greeting"] != "hi" {
 		t.Fatalf("unexpected settings: %+v", gotSettings)
+	}
+}
+
+func TestLocalAPIStartOccupiedPortPreservesPluginListener(t *testing.T) {
+	host := &fakeHost{snap: timer.Snapshot{State: timer.StateIdle, Phase: timer.PhaseFocus}}
+	bus := events.NewBus()
+	defer bus.Close()
+	srv := NewServer(host, bus, "test")
+	ps := &fakePluginStore{
+		kv:       map[string]map[string]any{},
+		settings: map[string]map[string]any{"demo": {"greeting": "hi"}},
+	}
+	srv.SetPluginStore(ps)
+
+	pluginPort, err := srv.EnsureRunningForPlugins()
+	if err != nil || pluginPort == 0 {
+		t.Fatalf("EnsureRunningForPlugins: port=%d err=%v", pluginPort, err)
+	}
+	defer srv.Stop()
+
+	srv.RegisterPluginToken("mp_demo", PluginGrant{
+		PluginID:    "demo",
+		Permissions: map[string]bool{"kv": true},
+	})
+
+	blocker, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen blocker: %v", err)
+	}
+	defer blocker.Close()
+	occupiedPort := blocker.Addr().(*net.TCPAddr).Port
+
+	if err := srv.Start(occupiedPort, "user-tok"); err == nil {
+		t.Fatalf("expected Start on occupied port %d to fail", occupiedPort)
+	}
+
+	if got := srv.Port(); got != pluginPort {
+		t.Fatalf("expected Port() to remain %d after bind failure, got %d", pluginPort, got)
+	}
+	st := srv.Status(true, "user-tok")
+	if st.Running {
+		t.Fatalf("expected user-facing Status.Running=false after failed Start, got %+v", st)
+	}
+	if st.Port != 0 {
+		t.Fatalf("expected user-facing Status.Port=0 when user API is not running, got %+v", st)
+	}
+	if st.Error == "" {
+		t.Fatalf("expected Status.Error to report bind error, got empty")
+	}
+
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	base := fmt.Sprintf("http://127.0.0.1:%d", pluginPort)
+
+	resp, err := client.Get(base + "/v1/health")
+	if err != nil {
+		t.Fatalf("health on existing plugin listener failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("health status = %d, want 200", resp.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, base+"/v1/plugin/settings", nil)
+	req.Header.Set("Authorization", "Bearer mp_demo")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("plugin settings on existing listener failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("plugin settings status = %d, want 200", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, base+"/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer user-tok")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("user status request failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("failed Start should not activate user token, got status %d", resp.StatusCode)
+	}
+
+	// Recover on a free port.
+	if err := srv.Start(0, "user-tok"); err != nil {
+		t.Fatalf("recovery Start(0) failed: %v", err)
+	}
+	newPort := srv.Port()
+	if newPort == 0 || newPort == pluginPort {
+		t.Fatalf("expected new port distinct from %d, got %d", pluginPort, newPort)
+	}
+	st = srv.Status(true, "user-tok")
+	if !st.Running || st.Port != newPort || st.Error != "" {
+		t.Fatalf("unexpected Status after recovery: %+v", st)
+	}
+
+	newBase := fmt.Sprintf("http://127.0.0.1:%d", newPort)
+	req, _ = http.NewRequest(http.MethodGet, newBase+"/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer user-tok")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("status on recovered port failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status on recovered port = %d, want 200", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, newBase+"/v1/plugin/settings", nil)
+	req.Header.Set("Authorization", "Bearer mp_demo")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("plugin settings on recovered port failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("plugin settings on recovered port = %d, want 200", resp.StatusCode)
+	}
+
+	if resp, err := client.Get(base + "/v1/health"); err == nil {
+		resp.Body.Close()
+		t.Fatalf("expected old plugin listener on port %d to be shut down", pluginPort)
+	}
+}
+
+func TestLocalAPIStartOccupiedPortPreservesActiveUserServer(t *testing.T) {
+	host := &fakeHost{snap: timer.Snapshot{State: timer.StateIdle, Phase: timer.PhaseFocus}}
+	bus := events.NewBus()
+	defer bus.Close()
+	srv := NewServer(host, bus, "test")
+
+	if err := srv.Start(0, "user-tok-1"); err != nil {
+		t.Fatalf("initial Start: %v", err)
+	}
+	defer srv.Stop()
+	activePort := srv.Port()
+	if activePort == 0 {
+		t.Fatal("expected non-zero active port")
+	}
+
+	srv.RegisterPluginToken("mp_demo", PluginGrant{
+		PluginID:    "demo",
+		Permissions: map[string]bool{"timer:read": true},
+	})
+
+	blocker, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen blocker: %v", err)
+	}
+	defer blocker.Close()
+	occupiedPort := blocker.Addr().(*net.TCPAddr).Port
+
+	if err := srv.Start(occupiedPort, "user-tok-2"); err == nil {
+		t.Fatalf("expected Start on occupied port %d to fail", occupiedPort)
+	}
+
+	if got := srv.Port(); got != activePort {
+		t.Fatalf("expected Port() to remain %d after bind failure, got %d", activePort, got)
+	}
+	st := srv.Status(true, "user-tok-2")
+	if !st.Running || st.Port != activePort {
+		t.Fatalf("expected Status to keep running on port %d, got %+v", activePort, st)
+	}
+	if st.Error == "" {
+		t.Fatalf("expected Status.Error to report bind error, got empty")
+	}
+
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	base := fmt.Sprintf("http://127.0.0.1:%d", activePort)
+
+	resp, err := client.Get(base + "/v1/health")
+	if err != nil {
+		t.Fatalf("health on active user server failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("health status = %d, want 200", resp.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, base+"/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer user-tok-1")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("status with previous user token failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("previous user token status = %d, want 200", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, base+"/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer user-tok-2")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("status with rejected user token failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("rejected user token status = %d, want 401", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, base+"/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer mp_demo")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("status with plugin token failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("plugin token status = %d, want 200", resp.StatusCode)
+	}
+
+	// Recover on a free port.
+	if err := srv.Start(0, "user-tok-2"); err != nil {
+		t.Fatalf("recovery Start(0) failed: %v", err)
+	}
+	newPort := srv.Port()
+	if newPort == 0 || newPort == activePort {
+		t.Fatalf("expected new port distinct from %d, got %d", activePort, newPort)
+	}
+	st = srv.Status(true, "user-tok-2")
+	if !st.Running || st.Port != newPort || st.Error != "" {
+		t.Fatalf("unexpected Status after recovery: %+v", st)
+	}
+
+	newBase := fmt.Sprintf("http://127.0.0.1:%d", newPort)
+	req, _ = http.NewRequest(http.MethodGet, newBase+"/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer user-tok-2")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("status with new user token failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("new user token status = %d, want 200", resp.StatusCode)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, newBase+"/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer user-tok-1")
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("status with old user token on new port failed: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old user token status on new port = %d, want 401", resp.StatusCode)
+	}
+
+	if resp, err := client.Get(base + "/v1/health"); err == nil {
+		resp.Body.Close()
+		t.Fatalf("expected old user listener on port %d to be shut down", activePort)
 	}
 }
