@@ -126,7 +126,7 @@ export const NoteFlyoutPage: React.FC<NoteFlyoutPageProps> = ({ state }) => {
             <input
               ref={inputRef}
               type="text"
-              className={`note-flyout-input${draft.trim() ? " has-clear" : ""}`}
+              className="note-flyout-input"
               maxLength={120}
               placeholder={t("note.placeholder")}
               value={draft}

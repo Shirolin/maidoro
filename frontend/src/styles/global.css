@@ -24,6 +24,8 @@
     "Consolas",
     ui-monospace,
     monospace;
+  --target-size-min: 24px;
+  --target-gap-min: 4px;
 }
 
 :root:lang(zh-TW) {
