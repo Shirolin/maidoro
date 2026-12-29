@@ -86,6 +86,20 @@
     0 2px 8px color-mix(in srgb, var(--pet-accent, #49c6c6) 26%, transparent);
 }
 
+.pet-bubble-dismiss {
+  display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 10px;
+}
+
 .pet-bubble-snooze {
   margin-top: 5px;
   border: 1px solid rgba(229, 161, 75, 0.45);
@@ -496,7 +510,8 @@
   z-index: 6;
 }
 
-.pet-hover-bar.is-visible {
+.pet-hover-bar.is-visible,
+.pet-hover-bar:focus-within {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
   pointer-events: auto;
@@ -1419,6 +1434,34 @@
   line-height: 1.1;
 }
 
+.pet-capsule-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 999px;
+}
+
+.pet-capsule-extras {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+
+.pet-capsule-meta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .pet-capsule-top {
   display: flex;
   align-items: baseline;
@@ -1787,7 +1830,7 @@
   display: flex;
   align-items: flex-start;
   gap: 5px;
-  pointer-events: none;
+  pointer-events: auto;
   z-index: 26;
   animation: petNoteTipIn 150ms cubic-bezier(0.22, 1.12, 0.36, 1);
 }
@@ -2000,10 +2043,14 @@
 
 /* Unified Focus-Visible Ring for Pet & Flyouts */
 .pet-ctrl-btn:focus-visible,
+.pet-bubble-dismiss:focus-visible,
+.pet-bubble-snooze:focus-visible,
+.pet-capsule-main:focus-visible,
 .pet-task-pill:focus-visible,
 .pet-task-btn:focus-visible,
 .pet-tag-pill:focus-visible,
 .pet-capsule-action:focus-visible,
+.pet-popover-profile:focus-visible,
 .pet-popover-mode-btn:focus-visible,
 .pet-popover-tag:focus-visible,
 .pet-popover-note-btn:focus-visible,
@@ -2025,4 +2072,26 @@
   outline: none;
   border-color: var(--pet-primary, #f27b9b);
   box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--pet-primary, #f27b9b) 22%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-mini-avatar,
+  .pet-capsule.is-focus-end,
+  .pet-bubble,
+  .pet-bubble.is-fading,
+  .pet-note-tooltip,
+  .pet-scale-hud,
+  .pet-action-wrap {
+    animation: none !important;
+  }
+}
+
+.pet-viewport[data-reduced-motion="true"] .pet-mini-avatar,
+.pet-viewport[data-reduced-motion="true"] .pet-capsule.is-focus-end,
+.pet-viewport[data-reduced-motion="true"] .pet-bubble,
+.pet-viewport[data-reduced-motion="true"] .pet-bubble.is-fading,
+.pet-viewport[data-reduced-motion="true"] .pet-note-tooltip,
+.pet-viewport[data-reduced-motion="true"] .pet-scale-hud,
+.pet-viewport[data-reduced-motion="true"] .pet-action-wrap {
+  animation: none !important;
 }

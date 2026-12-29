@@ -278,6 +278,7 @@ export const TaskFlyoutPage: React.FC<TaskFlyoutPageProps> = ({ state }) => {
                   <button
                     type="button"
                     className="task-flyout-body"
+                    aria-pressed={isActive}
                     disabled={task.done}
                     title={isActive ? t("tasks.deselectTitle") : t("tasks.selectTitle")}
                     onClick={() => handleSelect(task)}

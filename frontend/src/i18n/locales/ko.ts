@@ -93,6 +93,8 @@ export const ko: Messages = {
   "pet.ambientOnFollowFocus": "환경음 켜짐 (집중 시 자동 페이드인)",
   "pet.ambientOff": "환경음 끄기",
   "pet.ambientOn": "환경음 켜기",
+  "pet.pauseMotion": "펫 애니메이션 일시정지",
+  "pet.resumeMotion": "펫 애니메이션 재개",
   "pet.customAudioMissing": "그 로컬 트랙은 재생할 수 없었어요. 내장 환경음은 그대로 쓸 수 있어요.",
   "pet.modeCountdownShort": "클래식 카운트다운",
   "pet.modeCountdownTitle": "설정된 시간으로 카운트다운하며 종료 후 휴식 진입",

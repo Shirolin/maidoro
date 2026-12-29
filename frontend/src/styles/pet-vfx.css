@@ -649,3 +649,17 @@
     transform: translate(calc(-50% + var(--mx)), calc(-50% + var(--my))) scale(1) rotate(var(--mrot));
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-vfx-layer *,
+  .pet-vfx-mini-layer * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.pet-viewport[data-reduced-motion="true"] .pet-vfx-layer *,
+.pet-viewport[data-reduced-motion="true"] .pet-vfx-mini-layer * {
+  animation: none !important;
+  transition: none !important;
+}
