@@ -183,7 +183,6 @@ func (s *Server) Start(port int, token string) error {
 }
 
 func (s *Server) startListener(port int, userToken string) error {
-	s.stopListener()
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		s.mu.Lock()
@@ -218,6 +217,7 @@ func (s *Server) startListener(port int, userToken string) error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	s.mu.Lock()
+	prevSrv := s.httpSrv
 	s.ln = ln
 	s.httpSrv = srv
 	s.token = userToken
@@ -232,10 +232,13 @@ func (s *Server) startListener(port int, userToken string) error {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Printf("maidoro: local api stopped: %v", err)
 			s.mu.Lock()
-			s.lastErr = err.Error()
+			if s.httpSrv == srv {
+				s.lastErr = err.Error()
+			}
 			s.mu.Unlock()
 		}
 	}()
+	shutdownHTTPServer(prevSrv)
 	return nil
 }
 
@@ -274,11 +277,16 @@ func (s *Server) stopListener() {
 	s.ln = nil
 	s.port = 0
 	s.mu.Unlock()
-	if srv != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = srv.Shutdown(ctx)
-		cancel()
+	shutdownHTTPServer(srv)
+}
+
+func shutdownHTTPServer(srv *http.Server) {
+	if srv == nil {
+		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	_ = srv.Shutdown(ctx)
+	cancel()
 }
 
 // Status reports user-facing Local API state for Settings.
