@@ -464,10 +464,7 @@ func hourDump(r FocusRhythm) []int {
 
 func TestStoreFocusRhythmCacheInvalidation(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 	loc := testLocCST()
 	now := time.Date(2026, 12, 22, 16, 0, 0, 0, loc)
 	start := time.Date(2026, 12, 22, 10, 0, 0, 0, loc)

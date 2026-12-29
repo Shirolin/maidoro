@@ -17,12 +17,19 @@ import (
 	"time"
 )
 
-func TestStoreAtomicWriteAndDefaults(t *testing.T) {
-	dir := t.TempDir()
+func newTestStore(t testing.TB, dir string) *Store {
+	t.Helper()
 	st, err := New(dir)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Flush() })
+	return st
+}
+
+func TestStoreAtomicWriteAndDefaults(t *testing.T) {
+	dir := t.TempDir()
+	st := newTestStore(t, dir)
 
 	// Missing files return defaults.
 	cfg, err := st.LoadSettings()
@@ -63,7 +70,10 @@ func TestStoreAtomicWriteAndDefaults(t *testing.T) {
 		t.Fatalf("unexpected loaded settings: %+v", loaded)
 	}
 
-	// Verify no leftover temp files in dir.
+	// Verify no leftover temp files in dir once background writes finish.
+	if err := st.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("ReadDir: %v", err)
@@ -99,10 +109,7 @@ func TestStoreAtomicWriteAndDefaults(t *testing.T) {
 
 func TestRecordsSummariesAndCSVExport(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	loc := time.FixedZone("CST", 8*3600)
 	now := time.Date(2026, 12, 18, 15, 0, 0, 0, loc)
@@ -224,10 +231,7 @@ func TestRecordsSummariesAndCSVExport(t *testing.T) {
 
 func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	// Simulate legacy settings.json without timerMode/tags/activeTag.
 	legacyJSON := `{"focusMinutes":30,"shortBreakMinutes":5,"longBreakMinutes":15,"roundsBeforeLongBreak":4,"soundEnabled":true,"soundVolume":0.7,"activeTheme":"pink-maid"}`
@@ -390,10 +394,7 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 
 func TestNotesPersistenceUpdateAndCSV(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	// NormalizeNote flattens newlines, trims, and clamps to 120 runes.
 	if got := NormalizeNote("  第一行\r\n第二行\t第三段  "); got != "第一行 第二行 第三段" {
@@ -519,10 +520,7 @@ func TestSummarizeBondAndStreaks(t *testing.T) {
 
 func TestManualRecordDeleteAndBackupRestore(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	loc := time.FixedZone("CST", 8*3600)
 	now := time.Date(2026, 12, 19, 1, 0, 0, 0, loc)
@@ -569,10 +567,7 @@ func TestManualRecordDeleteAndBackupRestore(t *testing.T) {
 	}
 
 	// Merge restore into store 2 with 1 existing record + 1 duplicate ID
-	st2, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New st2: %v", err)
-	}
+	st2 := newTestStore(t, t.TempDir())
 	_ = st2.AppendRecord(Record{
 		ID:            "existing-1",
 		StartedAt:     now.Add(-25 * time.Minute),
@@ -692,10 +687,7 @@ func TestBuildWeeklyReportCalendarAndWoW(t *testing.T) {
 
 func TestStoreCacheInvalidationIsolationAndEquivalence(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	loc := time.FixedZone("CST", 8*3600)
 	now := time.Date(2026, 12, 20, 22, 0, 0, 0, loc)
@@ -803,10 +795,7 @@ func assertNoTempFiles(t *testing.T, dir string) {
 
 func TestTasksPersistenceCRUDAndReorder(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	q, err := st.LoadTasks()
 	if err != nil {
@@ -914,10 +903,7 @@ func TestTasksPersistenceCRUDAndReorder(t *testing.T) {
 
 func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 	now := time.Date(2026, 12, 22, 11, 0, 0, 0, time.UTC)
 	alpha, _, err := st.AddTask(TaskInput{Title: "备份任务 A", EstimatedPomodoros: 3, Tag: "编码"}, now)
 	if err != nil {
@@ -943,10 +929,7 @@ func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 		t.Fatalf("export missing tasks: %s", raw)
 	}
 
-	stMerge, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New merge: %v", err)
-	}
+	stMerge := newTestStore(t, t.TempDir())
 	local, _, err := stMerge.AddTask(TaskInput{Title: "本地已有"}, now.Add(3*time.Hour))
 	if err != nil {
 		t.Fatalf("local AddTask: %v", err)
@@ -965,10 +948,7 @@ func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 		t.Fatalf("merge should keep existing active, got %q want %q", merged.Tasks.ActiveTaskID, local.ID)
 	}
 
-	stReplace, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New replace: %v", err)
-	}
+	stReplace := newTestStore(t, t.TempDir())
 	if _, _, err := stReplace.AddTask(TaskInput{Title: "将被覆盖"}, now); err != nil {
 		t.Fatalf("replace seed: %v", err)
 	}
@@ -994,10 +974,7 @@ func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 	}
 
 	for _, mode := range []string{"merge", "replace"} {
-		stLegacy, err := New(t.TempDir())
-		if err != nil {
-			t.Fatalf("New legacy %s: %v", mode, err)
-		}
+		stLegacy := newTestStore(t, t.TempDir())
 		kept, _, err := stLegacy.AddTask(TaskInput{Title: "请勿抹掉"}, now)
 		if err != nil {
 			t.Fatalf("legacy seed: %v", err)
@@ -1021,10 +998,7 @@ func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 
 func TestAutoHideSettingsPersistence(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	cfg, err := st.LoadSettings()
 	if err != nil {
@@ -1092,10 +1066,7 @@ func TestAutoHideSettingsPersistence(t *testing.T) {
 	if err := os.WriteFile(legacyPath, []byte(legacyJSON), 0o644); err != nil {
 		t.Fatalf("write legacy backup: %v", err)
 	}
-	stRestore, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New restore: %v", err)
-	}
+	stRestore := newTestStore(t, t.TempDir())
 	res, err := stRestore.RestoreBackupFromFile(legacyPath, "replace")
 	if err != nil {
 		t.Fatalf("restore legacy without autoHide: %v", err)
@@ -1133,10 +1104,7 @@ func TestAutoHideSettingsPersistence(t *testing.T) {
 	if err := os.WriteFile(newerPath, []byte(newerJSON), 0o644); err != nil {
 		t.Fatalf("write newer backup: %v", err)
 	}
-	stNewer, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New newer: %v", err)
-	}
+	stNewer := newTestStore(t, t.TempDir())
 	newer, err := stNewer.RestoreBackupFromFile(newerPath, "replace")
 	if err != nil {
 		t.Fatalf("restore newer autoHide: %v", err)
@@ -1151,10 +1119,7 @@ func TestAutoHideSettingsPersistence(t *testing.T) {
 
 func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	cfg, err := st.LoadSettings()
 	if err != nil {
@@ -1225,10 +1190,7 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 		t.Fatalf("export missing breakGuide card: %s", raw)
 	}
 
-	stRestore, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New restore: %v", err)
-	}
+	stRestore := newTestStore(t, t.TempDir())
 	res, err := stRestore.RestoreBackupFromFile(backupPath, "replace")
 	if err != nil {
 		t.Fatalf("restore with breakGuide: %v", err)
@@ -1257,10 +1219,7 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 	if err := os.WriteFile(legacyBackupPath, []byte(legacyBackup), 0o644); err != nil {
 		t.Fatalf("write legacy backup: %v", err)
 	}
-	stLegacyBackup, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New legacy backup: %v", err)
-	}
+	stLegacyBackup := newTestStore(t, t.TempDir())
 	legacyRes, err := stLegacyBackup.RestoreBackupFromFile(legacyBackupPath, "replace")
 	if err != nil {
 		t.Fatalf("restore legacy without breakGuide: %v", err)
@@ -1272,10 +1231,7 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 
 func TestSoundExperienceSettingsNormalizeAndLegacy(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	cfg, err := st.LoadSettings()
 	if err != nil {
@@ -1483,10 +1439,7 @@ func TestFocusProfilesDefaultsMigrationAndApply(t *testing.T) {
 
 func TestFocusProfileNormalization(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 	cfg := DefaultSettings()
 	cfg.ActiveProfileID = "missing-id"
 	cfg.Profiles = []FocusProfile{
@@ -1548,10 +1501,7 @@ func TestFocusProfileNormalization(t *testing.T) {
 }
 
 func TestFocusProfilesBackupRoundTrip(t *testing.T) {
-	src, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New src: %v", err)
-	}
+	src := newTestStore(t, t.TempDir())
 	cfg := DefaultSettings()
 	cfg.ActiveProfileID = ProfileIDBuiltinReading
 	cfg.Profiles = append(cfg.Profiles, FocusProfile{
@@ -1576,10 +1526,7 @@ func TestFocusProfilesBackupRoundTrip(t *testing.T) {
 		t.Fatalf("ExportBackupToFile: %v", err)
 	}
 
-	dst, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New dst: %v", err)
-	}
+	dst := newTestStore(t, t.TempDir())
 	if _, err := dst.RestoreBackupFromFile(backupPath, "replace"); err != nil {
 		t.Fatalf("RestoreBackupFromFile: %v", err)
 	}
@@ -1606,10 +1553,7 @@ func TestFocusProfilesBackupRoundTrip(t *testing.T) {
 	if err := os.WriteFile(legacyPath, []byte(legacy), 0o644); err != nil {
 		t.Fatalf("write legacy backup: %v", err)
 	}
-	legacyStore, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New legacy: %v", err)
-	}
+	legacyStore := newTestStore(t, t.TempDir())
 	if _, err := legacyStore.RestoreBackupFromFile(legacyPath, "replace"); err != nil {
 		t.Fatalf("legacy restore should succeed: %v", err)
 	}

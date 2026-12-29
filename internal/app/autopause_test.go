@@ -199,6 +199,7 @@ func TestLockAndSuspendRewindWhenAlreadyIdle(t *testing.T) {
 			if err != nil {
 				t.Fatalf("store.New: %v", err)
 			}
+			t.Cleanup(func() { _ = st.Flush() })
 			_ = st.SaveSettings(cfg)
 			loaded, _ := st.LoadSettings()
 			c := &Controller{
