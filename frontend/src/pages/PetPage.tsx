@@ -26,7 +26,8 @@ import { PetMediaCrossfade, type MediaDebugOptions } from "../components/PetMedi
 import { PetVfxLayer, type VfxBurstEvent, type VfxBurstKind } from "../components/PetVfxLayer";
 import type { AppearanceMode, AppStatePayload, InputRect, PetVisualState, ThemeVariant, VfxBadge } from "../types";
 import { useI18n } from "../i18n";
-import { clamp, formatMMSS } from "../utils/format";
+import { selectPetDisplayTimeText, selectTimerProgress, useTimerSelector } from "../stores/timerStore";
+import { clamp } from "../utils/format";
 import { DEFAULT_AMBIENT_SETTINGS, ambientMixer } from "../utils/ambient";
 import { playThemeSound } from "../utils/sound";
 import type { MotionScenarioId, RuntimeProbeHandle } from "../utils/transitionAudit";
@@ -74,14 +75,13 @@ type ActionAnimClass =
   | "pet-action-celebrate";
 
 function OctopusProgressBadge({
-  progress,
   ringColor,
   size = 30,
 }: {
-  progress: number;
   ringColor: string;
   size?: number;
 }) {
+  const progress = useTimerSelector(selectTimerProgress);
   const r = 12.5;
   const circumference = 2 * Math.PI * r;
   const clamped = clamp(progress, 0, 1);
@@ -112,6 +112,33 @@ function OctopusProgressBadge({
       />
     </svg>
   );
+}
+
+function PetMiniProgressRing({ ringColor }: { ringColor: string }) {
+  const progress = useTimerSelector(selectTimerProgress);
+  const circumference = 2 * Math.PI * 17;
+  return (
+    <svg className="pet-mini-ring" width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
+      <circle cx="19" cy="19" r="17" fill="none" stroke="rgba(242, 123, 155, 0.18)" strokeWidth="2.2" />
+      <circle
+        cx="19"
+        cy="19"
+        r="17"
+        fill="none"
+        stroke={ringColor}
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - progress)}
+        transform="rotate(-90 19 19)"
+      />
+    </svg>
+  );
+}
+
+function PetTimerReadout({ className }: { className: string }) {
+  const displayTimeText = useTimerSelector(selectPetDisplayTimeText);
+  return <span className={className}>{displayTimeText}</span>;
 }
 
 function PlayIcon() {
@@ -337,10 +364,6 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     timer.state === "focus" || timer.state === "shortBreak" || timer.state === "longBreak";
   const isStopwatch = timer.mode === "stopwatch";
   const isOvertime = Boolean(timer.overtime);
-  const displaySeconds = isStopwatch ? timer.elapsedSeconds : timer.remainingSeconds;
-  const displayTimeText = isOvertime
-    ? `+${formatMMSS(timer.overtimeSeconds ?? 0)}`
-    : formatMMSS(displaySeconds);
   const canFinish =
     (isStopwatch || isOvertime) &&
     timer.phase === "focus" &&
@@ -1391,6 +1414,9 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     const root = viewportRef.current;
     if (!root) return;
 
+    if (!windowState.clickThrough && state.petVisible !== false) {
+      lastRectsKeyRef.current = "";
+    }
     scheduleSyncInputRegions();
 
     const ro = new ResizeObserver(() => scheduleSyncInputRegions());
@@ -1417,6 +1443,8 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     tagPickerOpen,
     scale,
     windowState.miniMode,
+    windowState.clickThrough,
+    state.petVisible,
   ]);
 
   // Trigger poke visual + rapid-poke easter egg + IPC
@@ -1649,13 +1677,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     void ShowContextMenu(Math.round(e.clientX), Math.round(e.clientY)).catch(() => {});
   }, []);
 
-  // Timer progress & colors
-  const progress =
-    typeof timer.progress === "number"
-      ? clamp(timer.progress, 0, 1)
-      : timer.totalSeconds > 0
-        ? clamp(1 - timer.remainingSeconds / timer.totalSeconds, 0, 1)
-        : 0;
+  // Timer ring color
   const ringColor =
     timer.state === "paused"
       ? "#E5A14B"
@@ -1838,21 +1860,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
             />
 
             <div className="pet-mini-avatar-wrap">
-              <svg className="pet-mini-ring" width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
-                <circle cx="19" cy="19" r="17" fill="none" stroke="rgba(242, 123, 155, 0.18)" strokeWidth="2.2" />
-                <circle
-                  cx="19"
-                  cy="19"
-                  r="17"
-                  fill="none"
-                  stroke={ringColor}
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeDasharray={2 * Math.PI * 17}
-                  strokeDashoffset={2 * Math.PI * 17 * (1 - progress)}
-                  transform="rotate(-90 19 19)"
-                />
-              </svg>
+              <PetMiniProgressRing ringColor={ringColor} />
               {miniMedia.isVideo ? (
                 <video
                   ref={miniVideoRef}
@@ -1870,7 +1878,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
             </div>
 
             <div className="pet-mini-info">
-              <span className="pet-mini-time tabular-nums">{displayTimeText}</span>
+              <PetTimerReadout className="pet-mini-time tabular-nums" />
               <span className="pet-mini-sub">
                 {activeTag && timer.phase === "focus" ? `${phaseText} · #${activeTag}` : phaseText}
               </span>
@@ -2235,14 +2243,12 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                   }}
                 >
                   <span className="pet-octo-ring">
-                    <OctopusProgressBadge progress={progress} ringColor={ringColor} />
+                    <OctopusProgressBadge ringColor={ringColor} />
                   </span>
 
                   <span className="pet-capsule-body">
                     <span className="pet-capsule-top">
-                      <span className="pet-time-text tabular-nums">
-                        {displayTimeText}
-                      </span>
+                      <PetTimerReadout className="pet-time-text tabular-nums" />
                       <span className={phaseTagClass}>{phaseText}</span>
                     </span>
                     <span

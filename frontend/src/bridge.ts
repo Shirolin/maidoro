@@ -743,6 +743,7 @@ const DEFAULT_MOCK_AUTO_HIDE: AutoHideSettings = {
 class MockBackend {
   private themes = createMockThemes();
   private listeners = new Set<(payload: AppStatePayload) => void>();
+  private tickListeners = new Set<(snapshot: TimerState) => void>();
   private tickHandle: number | null = null;
   private seq = 1;
   private pokeIdx = 0;
@@ -1176,6 +1177,11 @@ class MockBackend {
     this.listeners.forEach((fn) => fn(next));
   }
 
+  private emitTick(): void {
+    const snap: TimerState = { ...this.state.timer };
+    this.tickListeners.forEach((fn) => fn(snap));
+  }
+
   private startLoop(): void {
     if (this.tickHandle !== null) return;
     this.tickHandle = window.setInterval(() => {
@@ -1189,7 +1195,7 @@ class MockBackend {
         const cycle = Math.max(60, this.state.settings.focusMinutes * 60);
         t.progress = (t.elapsedSeconds % cycle) / cycle;
         t.nearEnd = false;
-        this.emit();
+        this.emitTick();
         return;
       }
 
@@ -1200,7 +1206,7 @@ class MockBackend {
         t.remainingSeconds = 0;
         t.progress = 1;
         t.nearEnd = false;
-        this.emit();
+        this.emitTick();
         return;
       }
 
@@ -1228,7 +1234,7 @@ class MockBackend {
         this.completeCurrentRound();
         return;
       }
-      this.emit();
+      this.emitTick();
     }, 1000);
   }
 
@@ -1311,6 +1317,13 @@ class MockBackend {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  subscribeTick(listener: (snapshot: TimerState) => void): () => void {
+    this.tickListeners.add(listener);
+    return () => {
+      this.tickListeners.delete(listener);
     };
   }
 
@@ -2630,7 +2643,7 @@ export function onTimerTick(listener: (snapshot: TimerState) => void): () => voi
   if (isMyGoRuntime() && window.mygo) {
     return window.mygo.on<TimerState>(TIMER_TICK_EVENT, listener);
   }
-  return () => {};
+  return mockBackend.subscribeTick(listener);
 }
 
 export function onSettingsNavigate(listener: (target: string) => void): () => void {

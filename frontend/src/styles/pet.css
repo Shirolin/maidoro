@@ -23,8 +23,10 @@
 
 .pet-root {
   --pet-primary: #f27b9b;
+  --pet-primary-action: #b82d5b;
   --pet-secondary: #263056;
   --pet-accent: #49c6c6;
+  --pet-accent-action: #0f7676;
   --pet-bubble-bg: #ffffff;
   --pet-bubble-border: #f6a6bc;
   --pet-bubble-text: #263056;
@@ -545,7 +547,7 @@
 }
 
 .pet-ctrl-btn.is-primary {
-  background: var(--pet-primary);
+  background: var(--pet-primary-action);
   color: #ffffff;
 }
 
@@ -555,7 +557,7 @@
 }
 
 .pet-ctrl-btn.is-finish {
-  background: var(--pet-accent);
+  background: var(--pet-accent-action);
   color: #ffffff;
 }
 
@@ -566,12 +568,12 @@
 
 .pet-ctrl-btn.is-active {
   background: rgba(242, 123, 155, 0.18);
-  color: var(--pet-primary);
+  color: #a82450;
 }
 
 .pet-ctrl-btn.is-ambient-on {
   background: rgba(73, 198, 198, 0.2);
-  color: #218f8f;
+  color: #0e6f73;
 }
 
 .pet-ctrl-btn.is-extend {
@@ -582,13 +584,13 @@
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.01em;
-  color: #c88228;
+  color: #8c5200;
   background: rgba(229, 161, 75, 0.18);
 }
 
 .pet-ctrl-btn.is-extend:hover {
   background: rgba(229, 161, 75, 0.28);
-  color: #b07020;
+  color: #704200;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -794,7 +796,7 @@
   --nf-bg: #ffffff;
   --nf-subtle: #f7eef2;
   --nf-text: #263056;
-  --nf-muted: #7a83a2;
+  --nf-muted: #59627e;
   --nf-border: rgba(38, 48, 86, 0.12);
 }
 
@@ -802,8 +804,9 @@
   --nf-bg: #1c2237;
   --nf-subtle: #252d47;
   --nf-text: #f2f4fb;
-  --nf-muted: #9aa4c2;
+  --nf-muted: #a3adc9;
   --nf-border: rgba(255, 255, 255, 0.12);
+  --focus-ring: #f486a5;
 }
 
 .note-flyout-card {
@@ -919,8 +922,8 @@
 }
 
 .note-flyout-btn.is-primary {
-  border-color: var(--pet-primary, #f27b9b);
-  background: var(--pet-primary, #f27b9b);
+  border-color: var(--pet-primary-action, #b82d5b);
+  background: var(--pet-primary-action, #b82d5b);
   color: #ffffff;
 }
 
@@ -948,7 +951,7 @@
   --tf-bg: #ffffff;
   --tf-subtle: #f7eef2;
   --tf-text: #263056;
-  --tf-muted: #7a83a2;
+  --tf-muted: #59627e;
   --tf-border: rgba(38, 48, 86, 0.12);
 }
 
@@ -956,8 +959,9 @@
   --tf-bg: #1c2237;
   --tf-subtle: #252d47;
   --tf-text: #f2f4fb;
-  --tf-muted: #9aa4c2;
+  --tf-muted: #a3adc9;
   --tf-border: rgba(255, 255, 255, 0.12);
+  --focus-ring: #f486a5;
 }
 
 .task-flyout-card {
@@ -1175,8 +1179,8 @@
 }
 
 .task-flyout-btn.is-primary {
-  border-color: var(--pet-primary, #f27b9b);
-  background: var(--pet-primary, #f27b9b);
+  border-color: var(--pet-primary-action, #b82d5b);
+  background: var(--pet-primary-action, #b82d5b);
   color: #ffffff;
 }
 
@@ -1245,8 +1249,8 @@
 }
 
 .task-flyout-check.is-checked {
-  border-color: var(--pet-primary, #f27b9b);
-  background: var(--pet-primary, #f27b9b);
+  border-color: var(--pet-primary-action, #b82d5b);
+  background: var(--pet-primary-action, #b82d5b);
   color: #ffffff;
 }
 
@@ -1293,7 +1297,11 @@
 .task-flyout-badge {
   font-size: 9.5px;
   font-weight: 700;
-  color: var(--pet-primary, #f27b9b);
+  color: #a82450;
+}
+
+.task-flyout-shell[data-appearance="dark"] .task-flyout-badge {
+  color: #ff9cb8;
 }
 
 .task-flyout-chip {
@@ -1322,7 +1330,7 @@
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  opacity: 0.45;
+  opacity: 1;
   transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 
@@ -1480,24 +1488,23 @@
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--pet-primary);
-  opacity: 0.88;
+  color: #a82450;
 }
 
 .pet-phase-tag.is-break {
-  color: #218f8f;
+  color: #0e6f73;
 }
 
 .pet-phase-tag.is-paused {
-  color: #c88228;
+  color: #8c5200;
 }
 
 .pet-phase-tag.is-stopwatch {
-  color: #c88228;
+  color: #8c5200;
 }
 
 .pet-phase-tag.is-overtime {
-  color: #c88228;
+  color: #8c5200;
 }
 
 .pet-capsule-actions {
@@ -1520,7 +1527,7 @@
   font-weight: 800;
   letter-spacing: 0.01em;
   line-height: 1;
-  color: #c88228;
+  color: #8c5200;
   background: rgba(229, 161, 75, 0.18);
   transition:
     background-color 140ms ease,
@@ -1530,7 +1537,7 @@
 
 .pet-capsule-action:hover {
   background: rgba(229, 161, 75, 0.3);
-  color: #b07020;
+  color: #704200;
 }
 
 .pet-capsule-action:active {
@@ -1540,7 +1547,7 @@
 .pet-capsule-action.is-finish {
   width: 18px;
   padding: 0;
-  background: var(--pet-accent);
+  background: var(--pet-accent-action);
   color: #ffffff;
 }
 
@@ -1558,7 +1565,7 @@
   margin-left: 4px;
   border: none;
   background: rgba(38, 48, 86, 0.06);
-  color: rgba(38, 48, 86, 0.68);
+  color: #4f5878;
   font-size: 10px;
   font-weight: 600;
   padding: 1px 7px;
@@ -1612,7 +1619,7 @@
 .pet-task-pill-count {
   flex-shrink: 0;
   font-size: 9.5px;
-  color: rgba(38, 48, 86, 0.55);
+  color: #555e7a;
 }
 
 .pet-task-btn {
@@ -1874,6 +1881,10 @@
 /*  Pet Window Dark Appearance                                                */
 /* -------------------------------------------------------------------------- */
 
+.pet-viewport[data-appearance="dark"] {
+  --focus-ring: #f486a5;
+}
+
 .pet-viewport[data-appearance="dark"] .pet-capsule {
   background: rgba(24, 30, 48, 0.92);
   border-color: color-mix(in srgb, var(--pet-bubble-border) 34%, transparent);
@@ -1891,14 +1902,22 @@
   color: #f2f4fb;
 }
 
+.pet-viewport[data-appearance="dark"] .pet-phase-tag {
+  color: #ff9cb8;
+}
+
 .pet-viewport[data-appearance="dark"] .pet-phase-tag.is-break {
-  color: #57d2d2;
+  color: #6ee0e0;
 }
 
 .pet-viewport[data-appearance="dark"] .pet-phase-tag.is-paused,
 .pet-viewport[data-appearance="dark"] .pet-phase-tag.is-stopwatch,
 .pet-viewport[data-appearance="dark"] .pet-phase-tag.is-overtime {
-  color: #f0b365;
+  color: #f5be72;
+}
+
+.pet-viewport[data-appearance="dark"] .pet-capsule-action {
+  color: #f5be72;
 }
 
 .pet-viewport[data-appearance="dark"] .pet-tag-pill,
@@ -1913,7 +1932,7 @@
 }
 
 .pet-viewport[data-appearance="dark"] .pet-task-pill-count {
-  color: #a8b2cf;
+  color: #d5dcf4;
 }
 
 .pet-viewport[data-appearance="dark"] .pet-round-dot {
@@ -1936,13 +1955,17 @@
   color: #d5dcf4;
 }
 
+.pet-viewport[data-appearance="dark"] .pet-ctrl-btn.is-active {
+  color: #ff9cb8;
+}
+
 .pet-viewport[data-appearance="dark"] .pet-ctrl-btn.is-ambient-on {
   background: rgba(87, 210, 210, 0.2);
-  color: #57d2d2;
+  color: #6ee0e0;
 }
 
 .pet-viewport[data-appearance="dark"] .pet-ctrl-btn.is-extend {
-  color: #f0b365;
+  color: #f5be72;
   background: rgba(240, 179, 101, 0.18);
 }
 
@@ -2063,7 +2086,7 @@
 .task-flyout-tag:focus-visible,
 .task-flyout-check:focus-visible,
 .task-flyout-mini-btn:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--pet-primary, #f27b9b) 60%, transparent);
+  outline: 2px solid var(--focus-ring, #b82d5b);
   outline-offset: 2px;
 }
 
