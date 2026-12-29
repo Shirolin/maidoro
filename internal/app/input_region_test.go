@@ -16,6 +16,7 @@ func newInputRegionTestController(t *testing.T) (*Controller, *AppRPC, *[][]Inpu
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Flush() })
 	cfg := store.DefaultSettings()
 	var applied [][]InputRect
 	c := &Controller{
