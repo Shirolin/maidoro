@@ -22,6 +22,7 @@ func setupBenchController(b *testing.B, numRecords int) *Controller {
 	if err != nil {
 		b.Fatalf("store.New: %v", err)
 	}
+	b.Cleanup(func() { _ = st.Flush() })
 	cfg := store.DefaultSettings()
 	now := time.Now()
 	for i := 0; i < numRecords; i++ {
@@ -178,6 +179,7 @@ func setupOnRecordBenchController(b *testing.B, numRecords int, now time.Time) *
 	if err != nil {
 		b.Fatalf("store.New: %v", err)
 	}
+	b.Cleanup(func() { _ = st.Flush() })
 	cfg := store.DefaultSettings()
 	cfg.Language = "en"
 	cfg.NoteSync = store.NoteSyncSettings{

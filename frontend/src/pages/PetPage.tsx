@@ -2025,128 +2025,124 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 data-input-region="true"
                 onMouseEnter={() => setCapsuleHovered(true)}
                 onMouseLeave={() => setCapsuleHovered(false)}
-                onClick={() => {
-                  if (tagPickerOpen) {
-                    setTagPickerOpen(false);
-                    return;
-                  }
-                  void TimerToggle().catch(() => {});
-                }}
                 onContextMenu={handleContextMenu}
-                title={capsuleTitle}
               >
-                <div className="pet-octo-ring">
-                  <OctopusProgressBadge ringColor={ringColor} />
-                </div>
-
-                <div className="pet-capsule-body">
-                  <div className="pet-capsule-top">
+                <div className="pet-capsule-top">
+                  <button
+                    type="button"
+                    className="pet-capsule-toggle"
+                    title={capsuleTitle}
+                    onClick={() => {
+                      if (tagPickerOpen) {
+                        setTagPickerOpen(false);
+                        return;
+                      }
+                      void TimerToggle().catch(() => {});
+                    }}
+                  >
+                    <span className="pet-octo-ring">
+                      <OctopusProgressBadge ringColor={ringColor} />
+                    </span>
                     <PetTimerReadout className="pet-time-text tabular-nums" />
                     <span className={phaseTagClass}>{phaseText}</span>
-                    {(showCapsuleExtend || isOvertime) && (
-                      <span
-                        className="pet-capsule-actions"
-                        onClick={(e) => e.stopPropagation()}
-                        onPointerDown={(e) => e.stopPropagation()}
-                      >
-                        {showCapsuleExtend && (
-                          <button
-                            type="button"
-                            className="pet-capsule-action is-extend"
-                            title={t("pet.extend5MinTitle")}
-                            aria-label={t("pet.extend5MinAria")}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void TimerExtend(5).catch(() => {});
-                            }}
-                          >
-                            +5m
-                          </button>
-                        )}
-                        {isOvertime && (
-                          <button
-                            type="button"
-                            className="pet-capsule-action is-finish"
-                            title={t("pet.finishFlowTitle")}
-                            aria-label={t("pet.finishFlowAria")}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void TimerFinish().catch(() => {});
-                            }}
-                          >
-                            <CheckIcon />
-                          </button>
-                        )}
+                  </button>
+                  {(showCapsuleExtend || isOvertime) && (
+                    <span
+                      className="pet-capsule-actions"
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      {showCapsuleExtend && (
+                        <button
+                          type="button"
+                          className="pet-capsule-action is-extend"
+                          title={t("pet.extend5MinTitle")}
+                          aria-label={t("pet.extend5MinAria")}
+                          onClick={() => {
+                            void TimerExtend(5).catch(() => {});
+                          }}
+                        >
+                          +5m
+                        </button>
+                      )}
+                      {isOvertime && (
+                        <button
+                          type="button"
+                          className="pet-capsule-action is-finish"
+                          title={t("pet.finishFlowTitle")}
+                          aria-label={t("pet.finishFlowAria")}
+                          onClick={() => {
+                            void TimerFinish().catch(() => {});
+                          }}
+                        >
+                          <CheckIcon />
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </div>
+                <div className="pet-rounds-row" aria-label={t("pet.roundsAria", { done: filledDots, total: totalRoundDots })}>
+                  {Array.from({ length: totalRoundDots }).map((_, i) => (
+                    <span
+                      key={i}
+                      className={`pet-round-dot${i < filledDots ? " is-done" : ""}`}
+                    />
+                  ))}
+                  {activeTask ? (
+                    <button
+                      type="button"
+                      className="pet-task-pill"
+                      data-input-region="true"
+                      title={t("pet.activeTaskTitle", {
+                        title: activeTask.title,
+                        done: activeTask.completedPomodoros,
+                        est: activeTask.estimatedPomodoros,
+                      })}
+                      onClick={() => {
+                        handleOpenTaskFlyout();
+                      }}
+                    >
+                      <span className="pet-task-pill-icon" aria-hidden="true">
+                        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M8 4.4c-3.1 0-5.4 2-5.4 4.9 0 2.7 2.2 4.5 5.4 4.5s5.4-1.8 5.4-4.5c0-2.9-2.3-4.9-5.4-4.9Z" fill="currentColor" fillOpacity="0.18" />
+                          <path d="M8 4.4V2.4M6.1 3.3c.7.4 1.3.7 1.9 1.1.6-.4 1.2-.7 1.9-1.1" />
+                        </svg>
                       </span>
-                    )}
-                  </div>
-                  <div className="pet-rounds-row" aria-label={t("pet.roundsAria", { done: filledDots, total: totalRoundDots })}>
-                    {Array.from({ length: totalRoundDots }).map((_, i) => (
-                      <span
-                        key={i}
-                        className={`pet-round-dot${i < filledDots ? " is-done" : ""}`}
-                      />
-                    ))}
-                    {activeTask ? (
-                      <button
-                        type="button"
-                        className="pet-task-pill"
-                        data-input-region="true"
-                        title={t("pet.activeTaskTitle", {
-                          title: activeTask.title,
-                          done: activeTask.completedPomodoros,
-                          est: activeTask.estimatedPomodoros,
-                        })}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenTaskFlyout();
-                        }}
-                      >
-                        <span className="pet-task-pill-icon" aria-hidden="true">
-                          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M8 4.4c-3.1 0-5.4 2-5.4 4.9 0 2.7 2.2 4.5 5.4 4.5s5.4-1.8 5.4-4.5c0-2.9-2.3-4.9-5.4-4.9Z" fill="currentColor" fillOpacity="0.18" />
-                            <path d="M8 4.4V2.4M6.1 3.3c.7.4 1.3.7 1.9 1.1.6-.4 1.2-.7 1.9-1.1" />
-                          </svg>
-                        </span>
-                        <span className="pet-task-pill-title">{activeTask.title}</span>
-                        <span className="pet-task-pill-count tabular-nums">
-                          {activeTask.completedPomodoros}/{activeTask.estimatedPomodoros}
-                        </span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="pet-task-btn"
-                        data-input-region="true"
-                        title={t("pet.openTasksTitle")}
-                        aria-label={t("pet.openTasksAria")}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenTaskFlyout();
-                        }}
-                      >
-                        <TaskListIcon />
-                      </button>
-                    )}
-                    {activeTag && (
-                      <button
-                        type="button"
-                        className="pet-tag-pill"
-                        title={t("pet.switchTagTitle")}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setTagPickerOpen((v) => !v);
-                        }}
-                      >
-                        #{activeTag}
-                      </button>
-                    )}
-                    {windowState.locked && (
-                      <span className="pet-lock-badge" title={t("pet.lockedTitle")}>
-                        <LockIcon />
+                      <span className="pet-task-pill-title">{activeTask.title}</span>
+                      <span className="pet-task-pill-count tabular-nums">
+                        {activeTask.completedPomodoros}/{activeTask.estimatedPomodoros}
                       </span>
-                    )}
-                  </div>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="pet-task-btn"
+                      data-input-region="true"
+                      title={t("pet.openTasksTitle")}
+                      aria-label={t("pet.openTasksAria")}
+                      onClick={() => {
+                        handleOpenTaskFlyout();
+                      }}
+                    >
+                      <TaskListIcon />
+                    </button>
+                  )}
+                  {activeTag && (
+                    <button
+                      type="button"
+                      className="pet-tag-pill"
+                      title={t("pet.switchTagTitle")}
+                      onClick={() => {
+                        setTagPickerOpen((v) => !v);
+                      }}
+                    >
+                      <span className="pet-tag-pill-text">#{activeTag}</span>
+                    </button>
+                  )}
+                  {windowState.locked && (
+                    <span className="pet-lock-badge" title={t("pet.lockedTitle")}>
+                      <LockIcon />
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
