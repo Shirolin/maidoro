@@ -19,7 +19,7 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v5
         with:
@@ -49,7 +49,7 @@ jobs:
           - { name: macOS, os: macos-latest, targets: "darwin/arm64 darwin/amd64", media_cache: ".tmp/hevc-cache" }
           - { name: Linux, os: ubuntu-latest, targets: "linux/amd64 linux/arm64", media_cache: ".tmp/webm-cache" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-go@v5
         with:
