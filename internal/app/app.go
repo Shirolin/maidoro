@@ -186,6 +186,8 @@ type Controller struct {
 	settings             store.Settings
 	windowState          store.WindowState
 	vis                  VisibilityState
+	lastInputRegions     []InputRect
+	applyInputRegionsFn  func(*mygo.Window, []InputRect)
 	lastBondLevel        int
 	pendingLevelUp       *store.BondSummary
 	lastGoalAchievedDate string
@@ -197,6 +199,7 @@ type Controller struct {
 	noteFlyout            *mygo.Window
 	taskFlyout            *mygo.Window
 	breakGuideWin         *mygo.Window
+	emitTimerTickFn       func(win *mygo.Window, snap timer.Snapshot) error
 	breakGuide            BreakGuideState
 	breakGuideGen         uint64
 	breakGuideSnoozeTimer *time.Timer
@@ -222,6 +225,12 @@ type Controller struct {
 
 	savePosMu    sync.Mutex
 	savePosTimer *time.Timer
+
+	noteSyncMu      sync.Mutex
+	noteSyncPending bool
+	noteSyncRunning bool
+	noteSyncTime    time.Time
+	noteSyncDone    chan struct{}
 
 	isDarkFn         func() bool
 	effectiveDark    atomic.Bool
@@ -374,6 +383,7 @@ func (c *Controller) Start() {
 
 // Shutdown cleans up background goroutines, shortcuts, tray, and pending writes.
 func (c *Controller) Shutdown() {
+	started := c.cancel != nil
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -383,7 +393,15 @@ func (c *Controller) Shutdown() {
 		c.bus = nil
 	}
 	c.flushWindowStateSave()
-	mygo.GlobalShortcut.UnregisterAll()
+	c.flushDailyNoteSync()
+	if c.store != nil {
+		if err := c.store.Flush(); err != nil {
+			log.Printf("maidoro: flush store failed: %v", err)
+		}
+	}
+	if started {
+		mygo.GlobalShortcut.UnregisterAll()
+	}
 	c.stopBreakGuideSnoozeTimer()
 	c.mu.Lock()
 	cleanups := c.cleanups
@@ -455,6 +473,7 @@ func (c *Controller) DisableClickThroughAndShow() {
 		win.SetIgnoreMouseEvents(false)
 		win.Show()
 	}
+	c.reapplyPetInputRegions()
 	if changed {
 		_ = c.store.SaveWindowState(ws)
 	}
@@ -581,6 +600,7 @@ func (c *Controller) createPetWindow() {
 		c.mu.Unlock()
 		if visible {
 			win.Show()
+			c.reapplyPetInputRegions()
 		}
 		c.refreshTray(c.engine.Snapshot())
 		c.broadcast(c.pickDialogue(activeTheme, "greeting", locale, bondLevel, time.Now()), nil)
@@ -912,33 +932,31 @@ func (c *Controller) onRecord(rec store.Record) {
 		return
 	}
 	now := time.Now()
-	bond, err := c.store.BondSummary(now)
-	todaySum, todayErr := c.store.TodaySummary(now)
-	newlyUnlocked, achErr := c.store.CheckAndAcknowledgeAchievements(now)
-	if achErr != nil {
-		log.Printf("maidoro: check achievements failed: %v", achErr)
+	summary, err := c.store.SummarizeFocusCompletion(now)
+	if err != nil {
+		log.Printf("maidoro: summarize focus completion failed: %v", err)
 	}
 
 	c.mu.Lock()
-	if err == nil && bond.Level > c.lastBondLevel {
-		c.lastBondLevel = bond.Level
-		up := bond
-		c.pendingLevelUp = &up
-	}
-	goalMinutes := c.settings.DailyGoalMinutes
-	if todayErr == nil && goalMinutes > 0 && todaySum.FocusSeconds >= goalMinutes*60 && todaySum.Date != c.lastGoalAchievedDate {
-		c.lastGoalAchievedDate = todaySum.Date
-		c.pendingGoalReached = true
-	}
-	if achErr == nil && len(newlyUnlocked) > 0 && rec.Completed {
-		c.pendingAchievements = append(c.pendingAchievements, newlyUnlocked...)
+	if err == nil {
+		if summary.Bond.Level > c.lastBondLevel {
+			c.lastBondLevel = summary.Bond.Level
+			up := summary.Bond
+			c.pendingLevelUp = &up
+		}
+		goalMinutes := c.settings.DailyGoalMinutes
+		if goalMinutes > 0 && summary.Today.FocusSeconds >= goalMinutes*60 && summary.Today.Date != c.lastGoalAchievedDate {
+			c.lastGoalAchievedDate = summary.Today.Date
+			c.pendingGoalReached = true
+		}
+		if len(summary.NewlyUnlockedBadges) > 0 && rec.Completed {
+			c.pendingAchievements = append(c.pendingAchievements, summary.NewlyUnlockedBadges...)
+		}
 	}
 	c.mu.Unlock()
 
 	if rec.Completed {
-		if err := c.syncDailyNote(now); err != nil {
-			log.Printf("maidoro: sync daily note failed: %v", err)
-		}
+		c.enqueueDailyNoteSync(now)
 		cp := rec
 		c.publish(events.Event{
 			Type:     events.FocusCompleted,
@@ -1058,7 +1076,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	case timer.EventTick:
 		// Fast path: per-second timer tick only changes timer.Snapshot unless the calendar day rolled over.
 		if c.lastBroadcastDay.Load() == int32(now.YearDay()) {
-			_ = timerTickEvent.Broadcast(ev.Snapshot)
+			c.emitTimerTick(ev.Snapshot)
 			return
 		}
 	}
@@ -1067,6 +1085,24 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		sound = nil
 	}
 	c.broadcast(dialogue, sound)
+}
+
+func (c *Controller) emitTimerTick(snap timer.Snapshot) {
+	c.mu.Lock()
+	petWin := c.petWin
+	breakGuideWin := c.breakGuideWin
+	emitFn := c.emitTimerTickFn
+	c.mu.Unlock()
+
+	if emitFn == nil {
+		emitFn = timerTickEvent.Emit
+	}
+	if petWin != nil && !petWin.IsDestroyed() {
+		_ = emitFn(petWin, snap)
+	}
+	if breakGuideWin != nil && !breakGuideWin.IsDestroyed() {
+		_ = emitFn(breakGuideWin, snap)
+	}
 }
 
 func (c *Controller) runFocusGuardLoop(ctx context.Context) {
@@ -1179,6 +1215,7 @@ func (c *Controller) applyAutoHideDecision(d guard.AutoHideDecision) {
 	if visChanged {
 		if visible {
 			showIfAlive(win)
+			c.reapplyPetInputRegions()
 			if bgActive {
 				showIfAlive(bg)
 			}
@@ -1329,6 +1366,7 @@ func (c *Controller) showPetWindow() {
 	win := c.petWin
 	c.mu.Unlock()
 	showIfAlive(win)
+	c.reapplyPetInputRegions()
 	c.refreshTray(c.engine.Snapshot())
 	c.broadcast(nil, nil)
 }
@@ -1346,6 +1384,7 @@ func (c *Controller) togglePetVisibility() {
 	c.mu.Unlock()
 	if visible {
 		showIfAlive(win)
+		c.reapplyPetInputRegions()
 	} else {
 		hideIfAlive(win)
 		hideIfAlive(nf)
@@ -1364,6 +1403,9 @@ func (c *Controller) toggleClickThrough() {
 
 	if win != nil && !win.IsDestroyed() {
 		win.SetIgnoreMouseEvents(ws.ClickThrough)
+	}
+	if !ws.ClickThrough {
+		c.reapplyPetInputRegions()
 	}
 	_ = c.store.SaveWindowState(ws)
 	c.refreshTray(c.engine.Snapshot())
@@ -1419,6 +1461,10 @@ func (c *Controller) resetPetPosition() {
 	}
 	ws = c.windowState
 	c.mu.Unlock()
+
+	if win != nil && !win.IsDestroyed() {
+		c.reapplyPetInputRegions()
+	}
 
 	_ = c.store.SaveWindowState(ws)
 	c.refreshTray(c.engine.Snapshot())
@@ -1597,7 +1643,9 @@ func (c *Controller) flushWindowStateSave() {
 	c.mu.Lock()
 	ws := c.windowState
 	c.mu.Unlock()
-	_ = c.store.SaveWindowState(ws)
+	if c.store != nil {
+		_ = c.store.SaveWindowState(ws)
+	}
 }
 
 func (c *Controller) nextID(prefix string) string {
@@ -1640,6 +1688,51 @@ func cloneMap[K comparable, V any](src map[K]V) map[K]V {
 		out[k] = v
 	}
 	return out
+}
+
+func filterValidInputRects(rects []InputRect) []InputRect {
+	if len(rects) == 0 {
+		return nil
+	}
+	out := make([]InputRect, 0, len(rects))
+	for _, r := range rects {
+		if int(math.Ceil(r.Width)) <= 0 || int(math.Ceil(r.Height)) <= 0 {
+			continue
+		}
+		out = append(out, r)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (c *Controller) applyPetInputRegions(win *mygo.Window, rects []InputRect) {
+	if len(rects) == 0 {
+		return
+	}
+	if c.applyInputRegionsFn != nil {
+		c.applyInputRegionsFn(win, rects)
+		return
+	}
+	setWindowInputRegions(win, rects)
+}
+
+func (c *Controller) reapplyPetInputRegions() {
+	c.mu.Lock()
+	if c.windowState.ClickThrough || !c.vis.EffectiveVisible() || len(c.lastInputRegions) == 0 {
+		c.mu.Unlock()
+		return
+	}
+	win := c.petWin
+	rects := make([]InputRect, len(c.lastInputRegions))
+	copy(rects, c.lastInputRegions)
+	c.mu.Unlock()
+
+	if c.applyInputRegionsFn == nil && (win == nil || win.IsDestroyed()) {
+		return
+	}
+	c.applyPetInputRegions(win, rects)
 }
 
 func setWindowInputRegions(win *mygo.Window, rects []InputRect) {
@@ -2246,17 +2339,18 @@ func (a *AppRPC) SetScale(scale float64) {
 }
 
 func (a *AppRPC) SetInputRegions(rects []InputRect) {
+	valid := filterValidInputRects(rects)
 	a.c.mu.Lock()
+	if len(valid) > 0 {
+		a.c.lastInputRegions = valid
+	}
 	win := a.c.petWin
 	skip := a.c.windowState.ClickThrough || !a.c.vis.EffectiveVisible()
 	a.c.mu.Unlock()
 	if skip {
-		if runtime.GOOS == "darwin" && win != nil && !win.IsDestroyed() {
-			win.SetInputRegion(nil)
-		}
 		return
 	}
-	setWindowInputRegions(win, rects)
+	a.c.applyPetInputRegions(win, valid)
 }
 
 func (a *AppRPC) ToggleLock() {
@@ -2650,6 +2744,9 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	if win != nil && !win.IsDestroyed() {
 		a.c.resizePetWindowLocked(win, res.WindowState)
 		win.SetIgnoreMouseEvents(res.WindowState.ClickThrough)
+	}
+	if !res.WindowState.ClickThrough {
+		a.c.reapplyPetInputRegions()
 	}
 	a.c.syncMilestoneBaseline()
 	a.c.refreshTray(a.c.engine.Snapshot())

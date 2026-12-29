@@ -366,10 +366,8 @@ func (s *Store) loadAchievementsLocked() (AchievementState, error) {
 
 func (s *Store) saveAchievementsLocked(st AchievementState) error {
 	st = normalizeAchievementState(st)
-	if err := writeJSONAtomic(filepath.Join(s.dir, achievementsFileName), st); err != nil {
-		return err
-	}
 	s.achievements, s.achievementsLoaded = cloneAchievementState(st), true
+	s.markDirtyLocked(persistAchievements)
 	return nil
 }
 
@@ -378,36 +376,45 @@ func (s *Store) saveAchievementsLocked(st AchievementState) error {
 // missing file + empty records persists acknowledged:[] so the first badge can toast.
 func (s *Store) SyncAchievementsOnStartup(now time.Time) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
+	if s.achievementsLoaded {
+		s.mu.Unlock()
+		return nil
+	}
 	if _, err := os.Stat(filepath.Join(s.dir, achievementsFileName)); err == nil {
 		_, loadErr := s.loadAchievementsLocked()
+		s.mu.Unlock()
 		return loadErr
 	} else if !errors.Is(err, os.ErrNotExist) {
+		s.mu.Unlock()
 		return fmt.Errorf("store: stat achievements: %w", err)
 	}
 
 	records, err := s.loadRecordsLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
-	return s.saveAchievementsLocked(AchievementState{
+	s.saveAchievementsLocked(AchievementState{
 		Acknowledged: unlockedAchievementIDs(SummarizeAchievements(records, now)),
 	})
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return nil
 }
 
 // CheckAndAcknowledgeAchievements returns newly unlocked badges (canonical order),
-// persists them as acknowledged, and is a no-op when nothing is new.
+// schedules persistence as acknowledged, and is a no-op when nothing is new.
 func (s *Store) CheckAndAcknowledgeAchievements(now time.Time) ([]Achievement, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	records, err := s.loadRecordsLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 	state, err := s.loadAchievementsLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 	var newly []Achievement
@@ -419,33 +426,202 @@ func (s *Store) CheckAndAcknowledgeAchievements(now time.Time) ([]Achievement, e
 		state.Acknowledged = append(state.Acknowledged, a.ID)
 	}
 	if len(newly) == 0 {
+		s.mu.Unlock()
 		return nil, nil
 	}
-	if err := s.saveAchievementsLocked(state); err != nil {
-		return nil, err
-	}
+	s.saveAchievementsLocked(state)
+	s.mu.Unlock()
+
+	s.schedulePersist()
 	return newly, nil
+}
+
+// CompletionSummary holds the single-pass post-record focus summary for Controller.onRecord.
+type CompletionSummary struct {
+	Bond                BondSummary
+	Today               DaySummary
+	NewlyUnlockedBadges []Achievement
+}
+
+// SummarizeFocusCompletion computes bond progression, today's focus summary, and newly
+// unlocked achievements in a single scan of s.records, updates bondCache, and marks
+// achievements.json dirty only when new badges unlock.
+func (s *Store) SummarizeFocusCompletion(now time.Time) (CompletionSummary, error) {
+	s.mu.Lock()
+	records, err := s.loadRecordsLocked()
+	if err != nil {
+		s.mu.Unlock()
+		return CompletionSummary{}, err
+	}
+	state, err := s.loadAchievementsLocked()
+	if err != nil {
+		s.mu.Unlock()
+		return CompletionSummary{}, err
+	}
+
+	loc := now.Location()
+	ny, nm, nd := now.In(loc).Date()
+	dayStart := time.Date(ny, nm, nd, 0, 0, 0, 0, loc)
+	startUnix, endUnix := dayStart.Unix(), dayStart.AddDate(0, 0, 1).Unix()
+	today := DaySummary{Date: formatCivilDate(ny, nm, nd)}
+
+	dayMapper := newFastDayMapper(now)
+	todayNum := civilDayNumber(ny, int(nm), nd)
+	activeDays := newActiveDaySet(todayNum)
+
+	var totalFocusSec, totalRounds int
+
+	completedFocus := 0
+	var firstFocus timedDay
+	var centuryHeap [100]timedDay
+	centuryN := 0
+
+	morningCount := 0
+	var morningHeap [5]timedDay
+	morningN := 0
+
+	nightCount := 0
+	var firstNight timedDay
+
+	maxStopwatchSec := 0
+	hasDeepFlow := false
+	var firstDeepFlow timedDay
+
+	for i := range records {
+		r := &records[i]
+		t := recordTime(r)
+		sec := t.Unix()
+		if sec >= startUnix && sec < endUnix {
+			today.TotalRecords++
+			if r.Phase == PhaseFocus {
+				today.FocusSeconds += r.ActualSeconds
+				if r.Completed {
+					today.CompletedRounds++
+				}
+			}
+		}
+
+		if r.Phase != PhaseFocus {
+			continue
+		}
+		if r.ActualSeconds > 0 {
+			totalFocusSec += r.ActualSeconds
+			if r.Completed {
+				totalRounds++
+			}
+		}
+
+		isCompleted := r.Completed
+		isActive := r.ActualSeconds >= 60
+		if !isCompleted && !isActive {
+			continue
+		}
+
+		dayNum, hour := dayMapper.dayAndHour(t)
+		if isCompleted {
+			td := timedDay{unixNano: t.UnixNano(), idx: i, dayNum: dayNum}
+			completedFocus++
+			if completedFocus == 1 || td.before(firstFocus) {
+				firstFocus = td
+			}
+			pushMaxHeap(centuryHeap[:], &centuryN, 100, td)
+
+			if hour >= 5 && hour <= 10 {
+				morningCount++
+				pushMaxHeap(morningHeap[:], &morningN, 5, td)
+			}
+			if hour >= 23 || hour < 5 {
+				nightCount++
+				if nightCount == 1 || td.before(firstNight) {
+					firstNight = td
+				}
+			}
+			if r.Mode == TimerModeStopwatch {
+				if r.ActualSeconds > maxStopwatchSec {
+					maxStopwatchSec = r.ActualSeconds
+				}
+				if r.ActualSeconds >= deepFlowMinSeconds && (!hasDeepFlow || td.before(firstDeepFlow)) {
+					hasDeepFlow = true
+					firstDeepFlow = td
+				}
+			}
+		}
+
+		if isActive {
+			activeDays.add(dayNum)
+		}
+	}
+
+	bond := finalizeBondSummary(totalFocusSec, totalRounds, &activeDays, todayNum)
+	bondKey := makeDayCacheKey(now, 0)
+	bondKey.gen = s.recordsGen
+	s.bondCache = cachedSlot[dayCacheKey, BondSummary]{valid: true, key: bondKey, val: bond}
+
+	streak := firstStreak7FromActiveDays(&activeDays)
+	optDate := func(ok bool, dayNum int) string {
+		if !ok {
+			return ""
+		}
+		return formatDayNum(dayNum)
+	}
+	allBadges := [6]Achievement{
+		makeAchievement(AchievementFirstFocus, completedFocus, 1, optDate(completedFocus >= 1, firstFocus.dayNum)),
+		makeAchievement(AchievementMorningReader, morningCount, 5, optDate(morningCount >= 5, morningHeap[0].dayNum)),
+		makeAchievement(AchievementNightOwl, nightCount, 1, optDate(nightCount >= 1, firstNight.dayNum)),
+		makeAchievement(AchievementDeepFlow, maxStopwatchSec/60, deepFlowTargetMinutes, optDate(hasDeepFlow, firstDeepFlow.dayNum)),
+		makeAchievement(AchievementStreak7, streak.longest, 7, optDate(streak.hasUnlockDay, streak.unlockedDay)),
+		makeAchievement(AchievementCenturyFocus, completedFocus, 100, optDate(completedFocus >= 100, centuryHeap[0].dayNum)),
+	}
+
+	var newly []Achievement
+	ack := state.Acknowledged
+	for _, a := range allBadges {
+		if !a.Unlocked || slices.Contains(ack, a.ID) {
+			continue
+		}
+		newly = append(newly, a)
+		ack = append(ack, a.ID)
+	}
+	dirtyAchievements := len(newly) > 0
+	if dirtyAchievements {
+		s.saveAchievementsLocked(AchievementState{Acknowledged: ack})
+	}
+	s.mu.Unlock()
+
+	if dirtyAchievements {
+		s.schedulePersist()
+	}
+	return CompletionSummary{
+		Bond:                bond,
+		Today:               today,
+		NewlyUnlockedBadges: newly,
+	}, nil
 }
 
 // AcknowledgeUnlockedAchievements silently marks currently unlocked badges as acknowledged
 // (manual backfill / delete / restore) so they never fire a delayed popup.
 func (s *Store) AcknowledgeUnlockedAchievements(now time.Time) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	records, err := s.loadRecordsLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	state, err := s.loadAchievementsLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	merged := unionAcknowledged(state.Acknowledged, unlockedAchievementIDs(SummarizeAchievements(records, now)))
 	if slices.Equal(merged, state.Acknowledged) {
+		s.mu.Unlock()
 		return nil
 	}
-	return s.saveAchievementsLocked(AchievementState{Acknowledged: merged})
+	s.saveAchievementsLocked(AchievementState{Acknowledged: merged})
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return nil
 }
 
 func (s *Store) restoreAchievementsLocked(bundle *AchievementState, mode string, records []Record, now time.Time) error {
@@ -462,5 +638,6 @@ func (s *Store) restoreAchievementsLocked(bundle *AchievementState, mode string,
 		}
 		incoming = unionAcknowledged(existing.Acknowledged, incoming)
 	}
-	return s.saveAchievementsLocked(AchievementState{Acknowledged: incoming})
+	s.saveAchievementsLocked(AchievementState{Acknowledged: incoming})
+	return nil
 }

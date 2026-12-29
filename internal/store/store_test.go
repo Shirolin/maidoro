@@ -3,22 +3,33 @@ package store
 import (
 	"bytes"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func TestStoreAtomicWriteAndDefaults(t *testing.T) {
-	dir := t.TempDir()
+func newTestStore(t testing.TB, dir string) *Store {
+	t.Helper()
 	st, err := New(dir)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Flush() })
+	return st
+}
+
+func TestStoreAtomicWriteAndDefaults(t *testing.T) {
+	dir := t.TempDir()
+	st := newTestStore(t, dir)
 
 	// Missing files return defaults.
 	cfg, err := st.LoadSettings()
@@ -59,7 +70,10 @@ func TestStoreAtomicWriteAndDefaults(t *testing.T) {
 		t.Fatalf("unexpected loaded settings: %+v", loaded)
 	}
 
-	// Verify no leftover temp files in dir.
+	// Verify no leftover temp files in dir once background writes finish.
+	if err := st.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("ReadDir: %v", err)
@@ -95,10 +109,7 @@ func TestStoreAtomicWriteAndDefaults(t *testing.T) {
 
 func TestRecordsSummariesAndCSVExport(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	loc := time.FixedZone("CST", 8*3600)
 	now := time.Date(2026, 12, 18, 15, 0, 0, 0, loc)
@@ -220,10 +231,7 @@ func TestRecordsSummariesAndCSVExport(t *testing.T) {
 
 func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	// Simulate legacy settings.json without timerMode/tags/activeTag.
 	legacyJSON := `{"focusMinutes":30,"shortBreakMinutes":5,"longBreakMinutes":15,"roundsBeforeLongBreak":4,"soundEnabled":true,"soundVolume":0.7,"activeTheme":"pink-maid"}`
@@ -386,10 +394,7 @@ func TestLegacySettingsTagsAndTagStats(t *testing.T) {
 
 func TestNotesPersistenceUpdateAndCSV(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	// NormalizeNote flattens newlines, trims, and clamps to 120 runes.
 	if got := NormalizeNote("  第一行\r\n第二行\t第三段  "); got != "第一行 第二行 第三段" {
@@ -515,10 +520,7 @@ func TestSummarizeBondAndStreaks(t *testing.T) {
 
 func TestManualRecordDeleteAndBackupRestore(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	loc := time.FixedZone("CST", 8*3600)
 	now := time.Date(2026, 12, 19, 1, 0, 0, 0, loc)
@@ -565,10 +567,7 @@ func TestManualRecordDeleteAndBackupRestore(t *testing.T) {
 	}
 
 	// Merge restore into store 2 with 1 existing record + 1 duplicate ID
-	st2, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New st2: %v", err)
-	}
+	st2 := newTestStore(t, t.TempDir())
 	_ = st2.AppendRecord(Record{
 		ID:            "existing-1",
 		StartedAt:     now.Add(-25 * time.Minute),
@@ -688,10 +687,7 @@ func TestBuildWeeklyReportCalendarAndWoW(t *testing.T) {
 
 func TestStoreCacheInvalidationIsolationAndEquivalence(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	loc := time.FixedZone("CST", 8*3600)
 	now := time.Date(2026, 12, 20, 22, 0, 0, 0, loc)
@@ -799,10 +795,7 @@ func assertNoTempFiles(t *testing.T, dir string) {
 
 func TestTasksPersistenceCRUDAndReorder(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	q, err := st.LoadTasks()
 	if err != nil {
@@ -893,6 +886,9 @@ func TestTasksPersistenceCRUDAndReorder(t *testing.T) {
 		t.Fatalf("IncrementActiveTaskPomodoro: %+v q=%+v err=%v", inc, q, err)
 	}
 
+	if err := st.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
 	assertNoTempFiles(t, dir)
 
 	st2, err := New(dir)
@@ -907,10 +903,7 @@ func TestTasksPersistenceCRUDAndReorder(t *testing.T) {
 
 func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 	now := time.Date(2026, 12, 22, 11, 0, 0, 0, time.UTC)
 	alpha, _, err := st.AddTask(TaskInput{Title: "备份任务 A", EstimatedPomodoros: 3, Tag: "编码"}, now)
 	if err != nil {
@@ -936,10 +929,7 @@ func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 		t.Fatalf("export missing tasks: %s", raw)
 	}
 
-	stMerge, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New merge: %v", err)
-	}
+	stMerge := newTestStore(t, t.TempDir())
 	local, _, err := stMerge.AddTask(TaskInput{Title: "本地已有"}, now.Add(3*time.Hour))
 	if err != nil {
 		t.Fatalf("local AddTask: %v", err)
@@ -958,10 +948,7 @@ func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 		t.Fatalf("merge should keep existing active, got %q want %q", merged.Tasks.ActiveTaskID, local.ID)
 	}
 
-	stReplace, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New replace: %v", err)
-	}
+	stReplace := newTestStore(t, t.TempDir())
 	if _, _, err := stReplace.AddTask(TaskInput{Title: "将被覆盖"}, now); err != nil {
 		t.Fatalf("replace seed: %v", err)
 	}
@@ -987,10 +974,7 @@ func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 	}
 
 	for _, mode := range []string{"merge", "replace"} {
-		stLegacy, err := New(t.TempDir())
-		if err != nil {
-			t.Fatalf("New legacy %s: %v", mode, err)
-		}
+		stLegacy := newTestStore(t, t.TempDir())
 		kept, _, err := stLegacy.AddTask(TaskInput{Title: "请勿抹掉"}, now)
 		if err != nil {
 			t.Fatalf("legacy seed: %v", err)
@@ -1014,10 +998,7 @@ func TestBackupRestoreTasksAndLegacyCompat(t *testing.T) {
 
 func TestAutoHideSettingsPersistence(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	cfg, err := st.LoadSettings()
 	if err != nil {
@@ -1085,10 +1066,7 @@ func TestAutoHideSettingsPersistence(t *testing.T) {
 	if err := os.WriteFile(legacyPath, []byte(legacyJSON), 0o644); err != nil {
 		t.Fatalf("write legacy backup: %v", err)
 	}
-	stRestore, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New restore: %v", err)
-	}
+	stRestore := newTestStore(t, t.TempDir())
 	res, err := stRestore.RestoreBackupFromFile(legacyPath, "replace")
 	if err != nil {
 		t.Fatalf("restore legacy without autoHide: %v", err)
@@ -1126,10 +1104,7 @@ func TestAutoHideSettingsPersistence(t *testing.T) {
 	if err := os.WriteFile(newerPath, []byte(newerJSON), 0o644); err != nil {
 		t.Fatalf("write newer backup: %v", err)
 	}
-	stNewer, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New newer: %v", err)
-	}
+	stNewer := newTestStore(t, t.TempDir())
 	newer, err := stNewer.RestoreBackupFromFile(newerPath, "replace")
 	if err != nil {
 		t.Fatalf("restore newer autoHide: %v", err)
@@ -1144,10 +1119,7 @@ func TestAutoHideSettingsPersistence(t *testing.T) {
 
 func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	cfg, err := st.LoadSettings()
 	if err != nil {
@@ -1218,10 +1190,7 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 		t.Fatalf("export missing breakGuide card: %s", raw)
 	}
 
-	stRestore, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New restore: %v", err)
-	}
+	stRestore := newTestStore(t, t.TempDir())
 	res, err := stRestore.RestoreBackupFromFile(backupPath, "replace")
 	if err != nil {
 		t.Fatalf("restore with breakGuide: %v", err)
@@ -1250,10 +1219,7 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 	if err := os.WriteFile(legacyBackupPath, []byte(legacyBackup), 0o644); err != nil {
 		t.Fatalf("write legacy backup: %v", err)
 	}
-	stLegacyBackup, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New legacy backup: %v", err)
-	}
+	stLegacyBackup := newTestStore(t, t.TempDir())
 	legacyRes, err := stLegacyBackup.RestoreBackupFromFile(legacyBackupPath, "replace")
 	if err != nil {
 		t.Fatalf("restore legacy without breakGuide: %v", err)
@@ -1265,10 +1231,7 @@ func TestBreakGuideSettingsDefaultsNormalizeAndBackup(t *testing.T) {
 
 func TestSoundExperienceSettingsNormalizeAndLegacy(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 
 	cfg, err := st.LoadSettings()
 	if err != nil {
@@ -1476,10 +1439,7 @@ func TestFocusProfilesDefaultsMigrationAndApply(t *testing.T) {
 
 func TestFocusProfileNormalization(t *testing.T) {
 	dir := t.TempDir()
-	st, err := New(dir)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	st := newTestStore(t, dir)
 	cfg := DefaultSettings()
 	cfg.ActiveProfileID = "missing-id"
 	cfg.Profiles = []FocusProfile{
@@ -1541,10 +1501,7 @@ func TestFocusProfileNormalization(t *testing.T) {
 }
 
 func TestFocusProfilesBackupRoundTrip(t *testing.T) {
-	src, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New src: %v", err)
-	}
+	src := newTestStore(t, t.TempDir())
 	cfg := DefaultSettings()
 	cfg.ActiveProfileID = ProfileIDBuiltinReading
 	cfg.Profiles = append(cfg.Profiles, FocusProfile{
@@ -1569,10 +1526,7 @@ func TestFocusProfilesBackupRoundTrip(t *testing.T) {
 		t.Fatalf("ExportBackupToFile: %v", err)
 	}
 
-	dst, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New dst: %v", err)
-	}
+	dst := newTestStore(t, t.TempDir())
 	if _, err := dst.RestoreBackupFromFile(backupPath, "replace"); err != nil {
 		t.Fatalf("RestoreBackupFromFile: %v", err)
 	}
@@ -1599,10 +1553,7 @@ func TestFocusProfilesBackupRoundTrip(t *testing.T) {
 	if err := os.WriteFile(legacyPath, []byte(legacy), 0o644); err != nil {
 		t.Fatalf("write legacy backup: %v", err)
 	}
-	legacyStore, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New legacy: %v", err)
-	}
+	legacyStore := newTestStore(t, t.TempDir())
 	if _, err := legacyStore.RestoreBackupFromFile(legacyPath, "replace"); err != nil {
 		t.Fatalf("legacy restore should succeed: %v", err)
 	}
@@ -1717,5 +1668,245 @@ func TestApplyFocusProfileAtomicAndIsolation(t *testing.T) {
 	}
 	if kept.FocusGuard.Enabled {
 		t.Fatal("reading profile should leave guard disabled")
+	}
+}
+
+func TestConcurrentReadersDoNotBlockDuringSlowDiskWrite(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Flush() })
+
+	now := time.Date(2026, 12, 22, 15, 0, 0, 0, time.Local)
+	writeStarted := make(chan struct{})
+	releaseWrite := make(chan struct{})
+	var startedOnce sync.Once
+
+	st.writeJSONFn = func(targetPath string, v any) error {
+		if filepath.Base(targetPath) == recordsFileName {
+			startedOnce.Do(func() { close(writeStarted) })
+			<-releaseWrite
+		}
+		return writeJSONAtomic(targetPath, v)
+	}
+
+	if err := st.AppendRecord(Record{
+		ID:             "slow-disk-1",
+		StartedAt:      now.Add(-25 * time.Minute),
+		EndedAt:        now,
+		Phase:          PhaseFocus,
+		PlannedSeconds: 1500,
+		ActualSeconds:  1500,
+		Completed:      true,
+		Mode:           TimerModeCountdown,
+		Tag:            "coding",
+	}); err != nil {
+		t.Fatalf("AppendRecord: %v", err)
+	}
+
+	select {
+	case <-writeStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for background disk write to start")
+	}
+
+	// While writeJSONAtomic is blocked, concurrent readers must complete promptly
+	// without waiting for disk I/O (would deadlock if Store.mu were held during write).
+	readDone := make(chan error, 1)
+	go func() {
+		recs, err := st.LoadRecords()
+		if err != nil {
+			readDone <- fmt.Errorf("LoadRecords: %w", err)
+			return
+		}
+		if len(recs) != 1 || recs[0].ID != "slow-disk-1" {
+			readDone <- fmt.Errorf("unexpected records: %+v", recs)
+			return
+		}
+		stats, err := st.Stats(now, 30)
+		if err != nil {
+			readDone <- fmt.Errorf("Stats: %w", err)
+			return
+		}
+		if stats.Today.CompletedRounds != 1 || stats.Today.FocusSeconds != 1500 {
+			readDone <- fmt.Errorf("unexpected stats.Today: %+v", stats.Today)
+			return
+		}
+		if _, err := st.TodaySummary(now); err != nil {
+			readDone <- fmt.Errorf("TodaySummary: %w", err)
+			return
+		}
+		if _, err := st.BondSummary(now); err != nil {
+			readDone <- fmt.Errorf("BondSummary: %w", err)
+			return
+		}
+		readDone <- nil
+	}()
+
+	select {
+	case err := <-readDone:
+		if err != nil {
+			close(releaseWrite)
+			t.Fatal(err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		close(releaseWrite)
+		t.Fatal("concurrent Stats/LoadRecords blocked while slow disk write was in progress")
+	}
+
+	close(releaseWrite)
+	if err := st.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+
+	reopened, err := New(dir)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	recs, err := reopened.LoadRecords()
+	if err != nil || len(recs) != 1 || recs[0].ID != "slow-disk-1" {
+		t.Fatalf("reopened records: %+v err=%v", recs, err)
+	}
+}
+
+func TestBackgroundFlushRetainsDirtyOnErrorAndRetriesOnFlush(t *testing.T) {
+	dir := t.TempDir()
+	st, err := New(dir)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Flush() })
+
+	var failWrites atomic.Bool
+	failWrites.Store(true)
+	simErr := errors.New("simulated transient disk failure")
+	st.writeJSONFn = func(targetPath string, v any) error {
+		if failWrites.Load() {
+			return simErr
+		}
+		return writeJSONAtomic(targetPath, v)
+	}
+
+	now := time.Date(2026, 12, 22, 16, 0, 0, 0, time.Local)
+	if err := st.AppendRecord(Record{
+		ID:            "retry-1",
+		StartedAt:     now.Add(-25 * time.Minute),
+		EndedAt:       now,
+		Phase:         PhaseFocus,
+		ActualSeconds: 1500,
+		Completed:     true,
+	}); err != nil {
+		t.Fatalf("AppendRecord: %v", err)
+	}
+
+	if err := st.Flush(); !errors.Is(err, simErr) {
+		t.Fatalf("expected simulated flush error, got %v", err)
+	}
+
+	// Dirty state must still be retained; once disk recovers, Flush persists the update.
+	failWrites.Store(false)
+	if err := st.Flush(); err != nil {
+		t.Fatalf("retry Flush: %v", err)
+	}
+
+	reopened, err := New(dir)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	recs, err := reopened.LoadRecords()
+	if err != nil || len(recs) != 1 || recs[0].ID != "retry-1" {
+		t.Fatalf("expected persisted record after retry, got %+v err=%v", recs, err)
+	}
+}
+
+func TestSummarizeFocusCompletionMatchesIndividualQueries(t *testing.T) {
+	loc := time.FixedZone("CST", 8*3600)
+	now := time.Date(2026, 12, 22, 23, 30, 0, 0, loc)
+
+	records := []Record{
+		{ID: "r1", StartedAt: now.AddDate(0, 0, -6).Add(-25 * time.Minute), EndedAt: now.AddDate(0, 0, -6), Phase: PhaseFocus, ActualSeconds: 1500, Completed: true, Mode: TimerModeCountdown},
+		{ID: "r2", StartedAt: now.AddDate(0, 0, -5).Add(-25 * time.Minute), EndedAt: now.AddDate(0, 0, -5), Phase: PhaseFocus, ActualSeconds: 1500, Completed: true, Mode: TimerModeCountdown},
+		{ID: "r3", StartedAt: now.AddDate(0, 0, -4).Add(-25 * time.Minute), EndedAt: now.AddDate(0, 0, -4), Phase: PhaseFocus, ActualSeconds: 1500, Completed: true, Mode: TimerModeCountdown},
+		{ID: "r4", StartedAt: now.AddDate(0, 0, -3).Add(-25 * time.Minute), EndedAt: now.AddDate(0, 0, -3), Phase: PhaseFocus, ActualSeconds: 1500, Completed: true, Mode: TimerModeCountdown},
+		{ID: "r5", StartedAt: now.AddDate(0, 0, -2).Add(-25 * time.Minute), EndedAt: now.AddDate(0, 0, -2), Phase: PhaseFocus, ActualSeconds: 1500, Completed: true, Mode: TimerModeCountdown},
+		{ID: "r6", StartedAt: now.AddDate(0, 0, -1).Add(-25 * time.Minute), EndedAt: now.AddDate(0, 0, -1), Phase: PhaseFocus, ActualSeconds: 1500, Completed: true, Mode: TimerModeCountdown},
+		{ID: "r7", StartedAt: now.Add(-65 * time.Minute), EndedAt: now.Add(-5 * time.Minute), Phase: PhaseFocus, ActualSeconds: 3600, Completed: true, Mode: TimerModeStopwatch},
+		{ID: "r8", StartedAt: now.Add(-5 * time.Minute), EndedAt: now, Phase: PhaseShortBreak, ActualSeconds: 300, Completed: true, Mode: TimerModeCountdown},
+	}
+
+	stCombined, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New combined: %v", err)
+	}
+	t.Cleanup(func() { _ = stCombined.Flush() })
+
+	stRef, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New ref: %v", err)
+	}
+	t.Cleanup(func() { _ = stRef.Flush() })
+
+	for _, rec := range records {
+		if err := stCombined.AppendRecord(rec); err != nil {
+			t.Fatalf("AppendRecord combined: %v", err)
+		}
+		if err := stRef.AppendRecord(rec); err != nil {
+			t.Fatalf("AppendRecord ref: %v", err)
+		}
+	}
+
+	got, err := stCombined.SummarizeFocusCompletion(now)
+	if err != nil {
+		t.Fatalf("SummarizeFocusCompletion: %v", err)
+	}
+	wantBond, err := stRef.BondSummary(now)
+	if err != nil {
+		t.Fatalf("BondSummary: %v", err)
+	}
+	wantToday, err := stRef.TodaySummary(now)
+	if err != nil {
+		t.Fatalf("TodaySummary: %v", err)
+	}
+	wantNewly, err := stRef.CheckAndAcknowledgeAchievements(now)
+	if err != nil {
+		t.Fatalf("CheckAndAcknowledgeAchievements: %v", err)
+	}
+
+	if !reflect.DeepEqual(got.Bond, wantBond) {
+		t.Fatalf("Bond mismatch:\ngot:  %+v\nwant: %+v", got.Bond, wantBond)
+	}
+	if !reflect.DeepEqual(got.Today, wantToday) {
+		t.Fatalf("Today mismatch:\ngot:  %+v\nwant: %+v", got.Today, wantToday)
+	}
+	if !reflect.DeepEqual(got.NewlyUnlockedBadges, wantNewly) {
+		t.Fatalf("NewlyUnlockedBadges mismatch:\ngot:  %+v\nwant: %+v", got.NewlyUnlockedBadges, wantNewly)
+	}
+
+	stCombined.mu.RLock()
+	bondCached := stCombined.bondCache.valid
+	achDirtyGenBefore := stCombined.dirtyGen[persistAchievements]
+	stCombined.mu.RUnlock()
+	if !bondCached {
+		t.Fatal("expected SummarizeFocusCompletion to populate bondCache")
+	}
+	if achDirtyGenBefore == 0 {
+		t.Fatal("expected achievements.json to be marked dirty when new badges unlock")
+	}
+
+	// Second call with no new unlocks must not mark achievements.json dirty again.
+	got2, err := stCombined.SummarizeFocusCompletion(now)
+	if err != nil {
+		t.Fatalf("second SummarizeFocusCompletion: %v", err)
+	}
+	if len(got2.NewlyUnlockedBadges) != 0 {
+		t.Fatalf("expected no newly unlocked badges on second call, got %+v", got2.NewlyUnlockedBadges)
+	}
+	stCombined.mu.RLock()
+	achDirtyGenAfter := stCombined.dirtyGen[persistAchievements]
+	stCombined.mu.RUnlock()
+	if achDirtyGenAfter != achDirtyGenBefore {
+		t.Fatalf("achievements dirtyGen changed without new unlocks: %d -> %d", achDirtyGenBefore, achDirtyGenAfter)
 	}
 }

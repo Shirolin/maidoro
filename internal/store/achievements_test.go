@@ -109,10 +109,7 @@ func TestSyncAndAcknowledgeAchievementsUpgradeVsNewUser(t *testing.T) {
 	end := time.Date(2026, 12, 20, 9, 0, 0, 0, loc)
 
 	oldDir := t.TempDir()
-	oldStore, err := New(oldDir)
-	if err != nil {
-		t.Fatalf("New old: %v", err)
-	}
+	oldStore := newTestStore(t, oldDir)
 	if err := oldStore.AppendRecord(Record{
 		ID:            "legacy-1",
 		StartedAt:     end.Add(-25 * time.Minute),
@@ -142,10 +139,7 @@ func TestSyncAndAcknowledgeAchievementsUpgradeVsNewUser(t *testing.T) {
 	}
 
 	newDir := t.TempDir()
-	newStore, err := New(newDir)
-	if err != nil {
-		t.Fatalf("New new: %v", err)
-	}
+	newStore := newTestStore(t, newDir)
 	if err := newStore.SyncAchievementsOnStartup(now); err != nil {
 		t.Fatalf("SyncAchievementsOnStartup new: %v", err)
 	}
@@ -178,10 +172,7 @@ func TestBackupRestoreAchievementsAndLegacyCompat(t *testing.T) {
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, loc)
 	end := time.Date(2026, 12, 21, 9, 0, 0, 0, loc)
 
-	src, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New src: %v", err)
-	}
+	src := newTestStore(t, t.TempDir())
 	if err := src.AppendRecord(Record{
 		ID:            "focus-1",
 		StartedAt:     end.Add(-25 * time.Minute),
@@ -213,10 +204,7 @@ func TestBackupRestoreAchievementsAndLegacyCompat(t *testing.T) {
 		t.Fatalf("export missing achievements: %+v", bundle.Achievements)
 	}
 
-	stMerge, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New merge: %v", err)
-	}
+	stMerge := newTestStore(t, t.TempDir())
 	if err := stMerge.saveAchievementsLocked(AchievementState{Acknowledged: []string{AchievementNightOwl}}); err != nil {
 		t.Fatalf("seed merge acknowledged: %v", err)
 	}
@@ -233,10 +221,7 @@ func TestBackupRestoreAchievementsAndLegacyCompat(t *testing.T) {
 		t.Fatalf("merge acknowledged: %+v", merged)
 	}
 
-	stReplace, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New replace: %v", err)
-	}
+	stReplace := newTestStore(t, t.TempDir())
 	if err := stReplace.saveAchievementsLocked(AchievementState{Acknowledged: []string{AchievementNightOwl}}); err != nil {
 		t.Fatalf("seed replace acknowledged: %v", err)
 	}
@@ -275,10 +260,7 @@ func TestBackupRestoreAchievementsAndLegacyCompat(t *testing.T) {
 		t.Fatalf("write legacy: %v", err)
 	}
 
-	stLegacy, err := New(t.TempDir())
-	if err != nil {
-		t.Fatalf("New legacy: %v", err)
-	}
+	stLegacy := newTestStore(t, t.TempDir())
 	if _, err := stLegacy.RestoreBackupFromFile(legacyPath, "replace"); err != nil {
 		t.Fatalf("legacy restore: %v", err)
 	}

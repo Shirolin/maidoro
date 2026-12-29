@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"math"
 	"math/bits"
@@ -741,8 +742,20 @@ type cachedSlot[K comparable, V any] struct {
 	val   V
 }
 
+type persistFile uint8
+
+const (
+	persistSettings persistFile = iota
+	persistWindowState
+	persistRecords
+	persistTasks
+	persistAchievements
+	persistFileCount
+)
+
 // Store manages atomic JSON persistence for settings, records, and window state
-// with write-through in-memory caching for hot read/stats paths.
+// with write-through in-memory caching for hot read/stats paths and an ordered
+// background persistence worker so Store.mu is never held across disk I/O.
 type Store struct {
 	mu  sync.RWMutex
 	dir string
@@ -763,6 +776,16 @@ type Store struct {
 	bondCache   cachedSlot[dayCacheKey, BondSummary]
 	weeklyCache cachedSlot[dayCacheKey, WeeklyReport]
 	rhythmCache cachedSlot[rhythmCacheKey, FocusRhythm]
+
+	dirtyGen   [persistFileCount]uint64
+	flushedGen [persistFileCount]uint64
+
+	persistMu      sync.Mutex
+	persistRunning bool
+	persistPending bool
+
+	writeMu     sync.Mutex
+	writeJSONFn func(targetPath string, v any) error
 }
 
 func cloneSettings(cfg Settings) Settings {
@@ -812,6 +835,120 @@ func NewDefault() (*Store, error) { return New("") }
 
 // Dir returns the store root directory.
 func (s *Store) Dir() string { return s.dir }
+
+func (s *Store) markDirtyLocked(f persistFile) {
+	s.dirtyGen[f]++
+}
+
+func (s *Store) schedulePersist() {
+	s.persistMu.Lock()
+	s.persistPending = true
+	if !s.persistRunning {
+		s.persistRunning = true
+		go s.runPersistWorker()
+	}
+	s.persistMu.Unlock()
+}
+
+func (s *Store) runPersistWorker() {
+	for {
+		s.persistMu.Lock()
+		s.persistPending = false
+		s.persistMu.Unlock()
+
+		s.writeMu.Lock()
+		_ = s.drainDirtyLocked()
+		s.writeMu.Unlock()
+
+		s.persistMu.Lock()
+		if !s.persistPending {
+			s.persistRunning = false
+			s.persistMu.Unlock()
+			return
+		}
+		s.persistMu.Unlock()
+	}
+}
+
+// Flush synchronously waits until all queued dirty snapshots finish writeJSONAtomic.
+// If any write fails, its dirty state is retained for retry and the first error is returned.
+func (s *Store) Flush() error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.drainDirtyLocked()
+}
+
+func (s *Store) writeJSON(targetPath string, v any) error {
+	if s.writeJSONFn != nil {
+		return s.writeJSONFn(targetPath, v)
+	}
+	return writeJSONAtomic(targetPath, v)
+}
+
+func (s *Store) drainDirtyLocked() error {
+	var firstErr error
+	var failedGen [persistFileCount]uint64
+
+	for {
+		didWork := false
+		for f := persistFile(0); f < persistFileCount; f++ {
+			snap, path, gen, ok := s.snapshotIfDirty(f, failedGen[f])
+			if !ok {
+				continue
+			}
+			didWork = true
+			if err := s.writeJSON(path, snap); err != nil {
+				log.Printf("store: flush %s failed: %v", filepath.Base(path), err)
+				failedGen[f] = gen
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			s.markFlushed(f, gen)
+		}
+		if !didWork {
+			return firstErr
+		}
+	}
+}
+
+func (s *Store) snapshotIfDirty(f persistFile, skipGen uint64) (any, string, uint64, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	gen := s.dirtyGen[f]
+	if gen <= s.flushedGen[f] || gen == skipGen {
+		return nil, "", 0, false
+	}
+
+	switch f {
+	case persistSettings:
+		return cloneSettings(s.settings), filepath.Join(s.dir, settingsFileName), gen, true
+	case persistWindowState:
+		return s.windowState, filepath.Join(s.dir, windowStateFileName), gen, true
+	case persistRecords:
+		recs := slices.Clone(s.records)
+		if recs == nil {
+			recs = []Record{}
+		}
+		return recs, filepath.Join(s.dir, recordsFileName), gen, true
+	case persistTasks:
+		return cloneTaskQueue(s.tasks), filepath.Join(s.dir, tasksFileName), gen, true
+	case persistAchievements:
+		return cloneAchievementState(s.achievements), filepath.Join(s.dir, achievementsFileName), gen, true
+	default:
+		return nil, "", 0, false
+	}
+}
+
+func (s *Store) markFlushed(f persistFile, gen uint64) {
+	s.mu.Lock()
+	if gen > s.flushedGen[f] {
+		s.flushedGen[f] = gen
+	}
+	s.mu.Unlock()
+}
 
 func loadCached[T any](s *Store, loaded *bool, slot *T, clone func(T) T, loadLocked func() (T, error)) (T, error) {
 	s.mu.RLock()
@@ -875,15 +1012,14 @@ func (s *Store) loadSettingsLocked() (Settings, error) {
 	return s.settings, nil
 }
 
-// SaveSettings atomically writes settings.json.
+// SaveSettings updates settings in memory and schedules an atomic write to settings.json.
 func (s *Store) SaveSettings(cfg Settings) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	cfg = normalizeSettings(cfg)
-	if err := writeJSONAtomic(filepath.Join(s.dir, settingsFileName), cfg); err != nil {
-		return err
-	}
+	s.mu.Lock()
 	s.settings, s.settingsLoaded = cloneSettings(cfg), true
+	s.markDirtyLocked(persistSettings)
+	s.mu.Unlock()
+	s.schedulePersist()
 	return nil
 }
 
@@ -904,15 +1040,14 @@ func (s *Store) loadWindowStateLocked() (WindowState, error) {
 	return s.windowState, nil
 }
 
-// SaveWindowState atomically writes window_state.json.
+// SaveWindowState updates window state in memory and schedules an atomic write to window_state.json.
 func (s *Store) SaveWindowState(ws WindowState) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	ws = normalizeWindowState(ws)
-	if err := writeJSONAtomic(filepath.Join(s.dir, windowStateFileName), ws); err != nil {
-		return err
-	}
+	s.mu.Lock()
 	s.windowState, s.windowStateLoaded = ws, true
+	s.markDirtyLocked(persistWindowState)
+	s.mu.Unlock()
+	s.schedulePersist()
 	return nil
 }
 
@@ -938,12 +1073,9 @@ func (s *Store) loadRecordsLocked() ([]Record, error) {
 	return s.records, nil
 }
 
-func (s *Store) saveRecordsLocked(records []Record) error {
+func (s *Store) saveRecordsLocked(records []Record) {
 	if records == nil {
 		records = []Record{}
-	}
-	if err := writeJSONAtomic(filepath.Join(s.dir, recordsFileName), records); err != nil {
-		return err
 	}
 	s.records = records
 	s.recordsLoaded = true
@@ -952,35 +1084,34 @@ func (s *Store) saveRecordsLocked(records []Record) error {
 	s.bondCache.valid = false
 	s.weeklyCache.valid = false
 	s.rhythmCache.valid = false
-	return nil
+	s.markDirtyLocked(persistRecords)
 }
 
-// AppendRecord appends a single record and atomically saves records.json.
+// AppendRecord appends a single record in memory and schedules an atomic write to records.json.
 func (s *Store) AppendRecord(rec Record) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	records, err := s.loadRecordsLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	if rec.ID == "" {
 		rec.ID = fmt.Sprintf("%d-%d", rec.EndedAt.UnixNano(), len(records)+1)
 	}
 	rec.Note = NormalizeNote(rec.Note)
-	updated := make([]Record, len(records)+1)
-	copy(updated, records)
-	updated[len(records)] = rec
-	return s.saveRecordsLocked(updated)
+	s.saveRecordsLocked(append(records, rec))
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return nil
 }
 
-// UpdateRecordNote updates the note of an existing record by ID and atomically saves records.json.
+// UpdateRecordNote updates the note of an existing record by ID and schedules an atomic write to records.json.
 func (s *Store) UpdateRecordNote(id, note string) (bool, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	records, err := s.loadRecordsLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return false, err
 	}
 	normalized := NormalizeNote(note)
@@ -988,34 +1119,36 @@ func (s *Store) UpdateRecordNote(id, note string) (bool, error) {
 		if records[i].ID == id {
 			updated := slices.Clone(records)
 			updated[i].Note = normalized
-			if err := s.saveRecordsLocked(updated); err != nil {
-				return false, err
-			}
+			s.saveRecordsLocked(updated)
+			s.mu.Unlock()
+			s.schedulePersist()
 			return true, nil
 		}
 	}
+	s.mu.Unlock()
 	return false, nil
 }
 
-// DeleteRecord removes a record by ID and atomically saves records.json.
+// DeleteRecord removes a record by ID and schedules an atomic write to records.json.
 func (s *Store) DeleteRecord(id string) (bool, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	records, err := s.loadRecordsLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return false, err
 	}
 	idx := slices.IndexFunc(records, func(r Record) bool { return r.ID == id })
 	if idx < 0 {
+		s.mu.Unlock()
 		return false, nil
 	}
 	updated := make([]Record, 0, len(records)-1)
 	updated = append(updated, records[:idx]...)
 	updated = append(updated, records[idx+1:]...)
-	if err := s.saveRecordsLocked(updated); err != nil {
-		return false, err
-	}
+	s.saveRecordsLocked(updated)
+	s.mu.Unlock()
+
+	s.schedulePersist()
 	return true, nil
 }
 
@@ -1062,10 +1195,9 @@ func (s *Store) AddManualRecord(input ManualRecordInput, now time.Time) (Record,
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	records, err := s.loadRecordsLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return Record{}, err
 	}
 	rec := Record{
@@ -1080,12 +1212,10 @@ func (s *Store) AddManualRecord(input ManualRecordInput, now time.Time) (Record,
 		Tag:            NormalizeTag(input.Tag),
 		Note:           NormalizeNote(input.Note),
 	}
-	updated := make([]Record, len(records)+1)
-	copy(updated, records)
-	updated[len(records)] = rec
-	if err := s.saveRecordsLocked(updated); err != nil {
-		return Record{}, err
-	}
+	s.saveRecordsLocked(append(records, rec))
+	s.mu.Unlock()
+
+	s.schedulePersist()
 	return rec, nil
 }
 
@@ -1217,11 +1347,10 @@ func (s *Store) RestoreBackupFromFileLocalized(srcPath, mode, locale string) (Re
 	ws := normalizeWindowState(bundle.WindowState)
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	var existing []Record
 	if mode != "replace" {
 		if existing, err = s.loadRecordsLocked(); err != nil {
+			s.mu.Unlock()
 			return RestoreSummary{}, err
 		}
 	}
@@ -1248,34 +1377,36 @@ func (s *Store) RestoreBackupFromFileLocalized(srcPath, mode, locale string) (Re
 		return finalRecords[i].EndedAt.Before(finalRecords[j].EndedAt)
 	})
 
-	if err := writeJSONAtomic(filepath.Join(s.dir, settingsFileName), cfg); err != nil {
-		return RestoreSummary{}, err
-	}
-	if err := writeJSONAtomic(filepath.Join(s.dir, windowStateFileName), ws); err != nil {
-		return RestoreSummary{}, err
-	}
-	if err := s.saveRecordsLocked(finalRecords); err != nil {
-		return RestoreSummary{}, err
-	}
+	s.settings, s.settingsLoaded = cloneSettings(cfg), true
+	s.markDirtyLocked(persistSettings)
+	s.windowState, s.windowStateLoaded = ws, true
+	s.markDirtyLocked(persistWindowState)
+	s.saveRecordsLocked(finalRecords)
 
 	restoredTasks, err := s.restoreTasksLocked(bundle.Tasks, mode)
 	if err != nil {
+		s.mu.Unlock()
 		return RestoreSummary{}, err
 	}
 	if err := s.restoreAchievementsLocked(bundle.Achievements, mode, finalRecords, time.Now()); err != nil {
+		s.mu.Unlock()
 		return RestoreSummary{}, err
 	}
 
-	s.settings, s.settingsLoaded = cloneSettings(cfg), true
-	s.windowState, s.windowStateLoaded = ws, true
-	return RestoreSummary{
+	summary := RestoreSummary{
 		Settings:    cfg,
 		WindowState: ws,
 		RecordCount: len(finalRecords),
 		AddedCount:  addedCount,
 		Tasks:       cloneTaskQueue(restoredTasks),
 		TaskCount:   len(restoredTasks.Tasks),
-	}, nil
+	}
+	s.mu.Unlock()
+
+	if err := s.Flush(); err != nil {
+		return RestoreSummary{}, err
+	}
+	return summary, nil
 }
 
 // civilDayNumber converts a Gregorian calendar date (year, month 1..12, day 1..31)
