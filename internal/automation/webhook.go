@@ -37,26 +37,36 @@ type DeliveryResult struct {
 	Error      string    `json:"error,omitempty"`
 }
 
+type targetWorker struct {
+	target store.WebhookTarget
+	queue  chan events.Event
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
 // Dispatcher posts automation events to configured webhooks.
 type Dispatcher struct {
-	mu       sync.Mutex
-	targets  []store.WebhookTarget
-	logs     []DeliveryResult
-	queue    chan events.Event
-	client   *http.Client
-	timeout  time.Duration
-	backoffs []time.Duration
-	version  string
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
+	mu        sync.Mutex
+	targets   []store.WebhookTarget
+	workers   map[string]*targetWorker
+	logs      []DeliveryResult
+	queueSize int
+	client    *http.Client
+	timeout   time.Duration
+	backoffs  []time.Duration
+	version   string
+	runCtx    context.Context
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
 }
 
 // DispatcherOptions configures timeouts and retry delays.
 type DispatcherOptions struct {
-	Version  string
-	Timeout  time.Duration
-	Backoffs []time.Duration
-	Client   *http.Client
+	Version   string
+	Timeout   time.Duration
+	Backoffs  []time.Duration
+	QueueSize int
+	Client    *http.Client
 }
 
 // NewDispatcher returns a stopped webhook dispatcher.
@@ -65,9 +75,15 @@ func NewDispatcher(opts DispatcherOptions) *Dispatcher {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	backoffs := opts.Backoffs
-	if len(backoffs) == 0 {
+	var backoffs []time.Duration
+	if len(opts.Backoffs) == 0 {
 		backoffs = []time.Duration{2 * time.Second, 8 * time.Second, 30 * time.Second}
+	} else {
+		backoffs = append([]time.Duration(nil), opts.Backoffs...)
+	}
+	queueSize := opts.QueueSize
+	if queueSize <= 0 {
+		queueSize = webhookQueueSize
 	}
 	client := opts.Client
 	if client == nil {
@@ -89,11 +105,11 @@ func NewDispatcher(opts DispatcherOptions) *Dispatcher {
 		version = "0.1.0"
 	}
 	return &Dispatcher{
-		queue:    make(chan events.Event, webhookQueueSize),
-		client:   client,
-		timeout:  timeout,
-		backoffs: backoffs,
-		version:  version,
+		queueSize: queueSize,
+		client:    client,
+		timeout:   timeout,
+		backoffs:  backoffs,
+		version:   version,
 	}
 }
 
@@ -102,16 +118,23 @@ func (d *Dispatcher) Start(ctx context.Context, bus *events.Bus) {
 	if d == nil || bus == nil {
 		return
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ch, unsub := bus.Subscribe("webhook")
 	runCtx, cancel := context.WithCancel(ctx)
+
 	d.mu.Lock()
 	if d.cancel != nil {
 		d.cancel()
 	}
+	d.runCtx = runCtx
 	d.cancel = cancel
+	d.workers = make(map[string]*targetWorker)
+	d.syncWorkersLocked()
+	d.wg.Add(1)
 	d.mu.Unlock()
 
-	ch, unsub := bus.Subscribe("webhook")
-	d.wg.Add(2)
 	go func() {
 		defer d.wg.Done()
 		defer unsub()
@@ -123,22 +146,7 @@ func (d *Dispatcher) Start(ctx context.Context, bus *events.Bus) {
 				if !ok {
 					return
 				}
-				select {
-				case d.queue <- ev:
-				default:
-					log.Printf("maidoro: webhook queue full, dropping %s", ev.Type)
-				}
-			}
-		}
-	}()
-	go func() {
-		defer d.wg.Done()
-		for {
-			select {
-			case <-runCtx.Done():
-				return
-			case ev := <-d.queue:
-				d.deliverAll(runCtx, ev)
+				d.fanOut(ev)
 			}
 		}
 	}()
@@ -152,6 +160,8 @@ func (d *Dispatcher) Stop() {
 	d.mu.Lock()
 	cancel := d.cancel
 	d.cancel = nil
+	d.runCtx = nil
+	d.workers = nil
 	d.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -164,8 +174,15 @@ func (d *Dispatcher) SetTargets(targets []store.WebhookTarget) {
 	if d == nil {
 		return
 	}
+	cloned := make([]store.WebhookTarget, len(targets))
+	for i, target := range targets {
+		cloned[i] = cloneWebhookTarget(target)
+	}
 	d.mu.Lock()
-	d.targets = append([]store.WebhookTarget(nil), targets...)
+	d.targets = cloned
+	if d.runCtx != nil {
+		d.syncWorkersLocked()
+	}
 	d.mu.Unlock()
 }
 
@@ -189,7 +206,7 @@ func (d *Dispatcher) Test(ctx context.Context, id string) DeliveryResult {
 	found := false
 	for _, wh := range d.targets {
 		if wh.ID == id {
-			target = wh
+			target = cloneWebhookTarget(wh)
 			found = true
 			break
 		}
@@ -206,19 +223,93 @@ func (d *Dispatcher) Test(ctx context.Context, id string) DeliveryResult {
 	return d.deliverOne(ctx, target, ev, false)
 }
 
-func (d *Dispatcher) deliverAll(ctx context.Context, ev events.Event) {
+func (d *Dispatcher) syncWorkersLocked() {
+	if d.workers == nil {
+		d.workers = make(map[string]*targetWorker)
+	}
+	desired := make(map[string]store.WebhookTarget, len(d.targets))
+	for _, target := range d.targets {
+		if !target.Enabled || target.ID == "" {
+			continue
+		}
+		desired[target.ID] = cloneWebhookTarget(target)
+	}
+	for id, w := range d.workers {
+		if target, ok := desired[id]; ok {
+			w.target = target
+			continue
+		}
+		w.cancel()
+		delete(d.workers, id)
+	}
+	for id, target := range desired {
+		if _, exists := d.workers[id]; exists {
+			continue
+		}
+		wCtx, wCancel := context.WithCancel(d.runCtx)
+		w := &targetWorker{
+			target: target,
+			queue:  make(chan events.Event, d.queueSize),
+			ctx:    wCtx,
+			cancel: wCancel,
+		}
+		d.workers[id] = w
+		d.wg.Add(1)
+		go d.runWorker(w)
+	}
+}
+
+func (d *Dispatcher) fanOut(ev events.Event) {
 	if ev.Type == events.PluginSettingsChanged {
 		return
 	}
+	var dropped []string
 	d.mu.Lock()
-	targets := append([]store.WebhookTarget(nil), d.targets...)
-	d.mu.Unlock()
-	for _, target := range targets {
-		if !target.Enabled || !webhookWants(target, ev.Type) {
+	for _, w := range d.workers {
+		if !w.target.Enabled || !webhookWants(w.target, ev.Type) {
 			continue
 		}
-		d.deliverOne(ctx, target, ev, true)
+		select {
+		case w.queue <- ev:
+		default:
+			dropped = append(dropped, w.target.ID)
+		}
 	}
+	d.mu.Unlock()
+	for _, targetID := range dropped {
+		log.Printf("maidoro: webhook target %s queue full, dropping %s", targetID, ev.Type)
+	}
+}
+
+func (d *Dispatcher) runWorker(w *targetWorker) {
+	defer d.wg.Done()
+	for {
+		select {
+		case <-w.ctx.Done():
+			return
+		default:
+		}
+		select {
+		case <-w.ctx.Done():
+			return
+		case ev := <-w.queue:
+			if w.ctx.Err() != nil {
+				return
+			}
+			d.mu.Lock()
+			target := cloneWebhookTarget(w.target)
+			d.mu.Unlock()
+			d.deliverOne(w.ctx, target, ev, true)
+		}
+	}
+}
+
+func cloneWebhookTarget(in store.WebhookTarget) store.WebhookTarget {
+	out := in
+	if in.Events != nil {
+		out.Events = append([]string(nil), in.Events...)
+	}
+	return out
 }
 
 func webhookWants(target store.WebhookTarget, typ events.Type) bool {
