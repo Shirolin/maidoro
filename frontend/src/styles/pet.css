@@ -851,6 +851,9 @@
 
 .note-flyout-input-wrap:focus-within {
   border-color: var(--pet-primary, #f27b9b);
+}
+
+.note-flyout-input-wrap:has(.note-flyout-input:focus:not(:focus-visible)) {
   box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--pet-primary, #f27b9b) 22%, transparent);
 }
 
@@ -863,6 +866,9 @@
   background: transparent;
   color: var(--nf-text);
   font-size: 12px;
+}
+
+.note-flyout-input:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -1056,11 +1062,13 @@
   background: var(--tf-subtle);
   color: var(--tf-text);
   font-size: 12px;
-  outline: none;
 }
 
 .task-flyout-input:focus {
   border-color: var(--pet-primary, #f27b9b);
+}
+
+.task-flyout-input:focus:not(:focus-visible) {
   box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--pet-primary, #f27b9b) 22%, transparent);
 }
 
@@ -1142,7 +1150,6 @@
   background-size: 11px 11px;
   color: var(--tf-text);
   font-size: 11px;
-  outline: none;
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
@@ -2050,37 +2057,4 @@
   box-shadow:
     0 8px 22px rgba(4, 7, 16, 0.48),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-/* Unified Focus-Visible Ring for Pet & Flyouts */
-.pet-ctrl-btn:focus-visible,
-.pet-capsule-toggle:focus-visible,
-.pet-task-pill:focus-visible,
-.pet-task-btn:focus-visible,
-.pet-tag-pill:focus-visible,
-.pet-capsule-action:focus-visible,
-.pet-popover-mode-btn:focus-visible,
-.pet-popover-tag:focus-visible,
-.pet-popover-note-btn:focus-visible,
-.note-flyout-btn:focus-visible,
-.note-flyout-clear-btn:focus-visible,
-.task-flyout-btn:focus-visible,
-.task-flyout-text-btn:focus-visible,
-.task-flyout-icon-btn:focus-visible,
-.task-flyout-stepper-btn:focus-visible,
-.task-flyout-tag:focus-visible,
-.task-flyout-check:focus-visible,
-.task-flyout-mini-btn:focus-visible {
-  outline: 2px solid var(--focus-ring, #b82d5b);
-  outline-offset: 2px;
-}
-
-.note-flyout-input:focus-visible {
-  outline: none;
-}
-
-.task-flyout-input:focus-visible {
-  outline: none;
-  border-color: var(--pet-primary, #f27b9b);
-  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--pet-primary, #f27b9b) 22%, transparent);
 }
