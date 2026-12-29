@@ -39,6 +39,51 @@
   --navy-600: #4e5982;
   --navy-400: #7f89ad;
 
+  /* Semantic WCAG 2.2 AA Contrast & Focus Tokens */
+  --cta-pink-start: #b82d59;
+  --cta-pink-end: #9e2249;
+  --cta-pink-ink: #ffffff;
+
+  --pill-pink-start: #b82d59;
+  --pill-pink-end: #a6254f;
+  --pill-pink-ink: #ffffff;
+
+  --pill-night-start: #18757a;
+  --pill-night-end: #14636b;
+  --pill-night-ink: #ffffff;
+
+  --pill-gold-start: #f47c9e;
+  --pill-gold-end: #f5a65b;
+  --pill-gold-ink: #171d33;
+
+  --tab-maid-bg: #b82d59;
+  --tab-casual-bg: #18757a;
+  --tab-active-ink: #ffffff;
+
+  --magic-switch-start: #f47c9e;
+  --magic-switch-end: #ffb86b;
+  --magic-switch-ink: #171d33;
+
+  --preset-active-start: #18757a;
+  --preset-active-end: #14636b;
+  --preset-active-ink: #ffffff;
+
+  --ink-pink-aa: #b82d59;
+  --ink-mint-aa: #126d72;
+  --ink-gold-aa: #8f5306;
+  --ink-muted-aa: #4e5982;
+
+  --control-border-pink: #9a5b73;
+  --control-border-pink-hover: #7c4259;
+  --control-border-mint: #1d7f84;
+  --control-border-night: #7c87ad;
+  --range-track-night: #7c87ad;
+
+  --focus-ring-outer: #263056;
+  --focus-ring-inner: #ffffff;
+  --focus-ring-night-outer: #57d2d2;
+  --focus-ring-night-inner: #171d33;
+
   --container-max: 1280px;
 }
 
@@ -157,7 +202,7 @@ a {
 .nav-link:hover,
 .nav-link:focus-visible {
   background: var(--pink-100);
-  color: var(--pink-500);
+  color: var(--ink-pink-aa);
   transform: translateY(-1px);
 }
 
@@ -174,7 +219,7 @@ a {
   padding: 5px 12px;
   border-radius: 999px;
   background: #ffffff;
-  border: 2px solid var(--pink-300);
+  border: 2px solid var(--control-border-pink);
   color: var(--navy-800);
   font-size: 13px;
   font-weight: 800;
@@ -184,7 +229,7 @@ a {
 }
 
 .lang-toggle:hover {
-  border-color: var(--pink-400);
+  border-color: var(--control-border-pink-hover);
   background: var(--pink-50);
   transform: translateY(-1px);
 }
@@ -194,13 +239,14 @@ a {
 }
 
 .lang-toggle .lang-opt {
-  opacity: 0.45;
+  opacity: 1;
+  color: var(--ink-muted-aa);
   transition: opacity 0.15s ease, color 0.15s ease;
 }
 
 .lang-toggle .lang-opt.is-active {
   opacity: 1;
-  color: var(--pink-500);
+  color: var(--ink-pink-aa);
 }
 
 .btn-nav-gh {
@@ -210,7 +256,7 @@ a {
   padding: 7px 14px;
   border-radius: 999px;
   background: #ffffff;
-  border: 2px solid var(--mint-300);
+  border: 2px solid var(--control-border-mint);
   color: var(--navy-800);
   font-size: 13.5px;
   font-weight: 800;
@@ -229,9 +275,9 @@ a {
   gap: 6px;
   padding: 7px 16px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #f47c9e 0%, #e4527f 100%);
+  background: linear-gradient(135deg, var(--cta-pink-start) 0%, var(--cta-pink-end) 100%);
   border: 2px solid #ffffff;
-  color: #ffffff;
+  color: var(--cta-pink-ink);
   font-size: 13.5px;
   font-weight: 800;
   box-shadow: 0 4px 0 rgba(201, 59, 103, 0.25), 0 8px 16px rgba(242, 123, 155, 0.24);
@@ -404,8 +450,8 @@ a {
   gap: 8px;
   padding: 7px 18px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #f486a5 0%, #f26c93 100%);
-  color: #ffffff;
+  background: linear-gradient(135deg, var(--pill-pink-start) 0%, var(--pill-pink-end) 100%);
+  color: var(--pill-pink-ink);
   font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.03em;
@@ -416,14 +462,16 @@ a {
 }
 
 .chapter-pill.is-night {
-  background: linear-gradient(135deg, #49c6c6 0%, #37a9b8 100%);
+  background: linear-gradient(135deg, var(--pill-night-start) 0%, var(--pill-night-end) 100%);
+  color: var(--pill-night-ink);
   box-shadow:
     0 4px 0 rgba(40, 165, 165, 0.32),
     0 10px 22px rgba(73, 198, 198, 0.26);
 }
 
 .chapter-pill.is-gold {
-  background: linear-gradient(135deg, #f47c9e 0%, #f5a65b 100%);
+  background: linear-gradient(135deg, var(--pill-gold-start) 0%, var(--pill-gold-end) 100%);
+  color: var(--pill-gold-ink);
 }
 
 .sugar-title {
@@ -623,9 +671,9 @@ a {
   gap: 10px;
   padding: 13px 28px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #f47c9e 0%, #e4527f 100%);
+  background: linear-gradient(135deg, var(--cta-pink-start) 0%, var(--cta-pink-end) 100%);
   border: 3px solid #ffffff;
-  color: #ffffff;
+  color: var(--cta-pink-ink);
   font-size: 17px;
   font-weight: 900;
   cursor: pointer;
@@ -650,7 +698,7 @@ a {
   padding: 13px 24px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.94);
-  border: 2.5px solid #f5b8cb;
+  border: 2.5px solid var(--control-border-pink);
   color: var(--navy-800);
   font-size: 16px;
   font-weight: 800;
@@ -727,7 +775,7 @@ a {
   border-radius: 999px;
   background: var(--pink-100);
   border: 1.5px solid #f7c2d4;
-  color: var(--pink-500);
+  color: var(--ink-pink-aa);
   font-size: 12px;
   font-weight: 800;
 }
@@ -830,7 +878,7 @@ a {
   border: 1.5px solid #f6c2d4;
   font-size: 12px;
   font-weight: 800;
-  color: var(--pink-500);
+  color: var(--ink-pink-aa);
 }
 
 .desk-body {
@@ -871,7 +919,7 @@ a {
   margin-left: auto;
   font-size: 12px;
   font-weight: 800;
-  color: #8b94b5;
+  color: var(--ink-muted-aa);
 }
 
 .desk-notes {
@@ -923,12 +971,12 @@ a {
 .desk-todo.is-done {
   background: #f2fbfb;
   border-color: #bceeee;
-  color: #3f7a82;
+  color: var(--ink-mint-aa);
 }
 
 .desk-todo.is-done .todo-text {
   text-decoration: line-through;
-  opacity: 0.82;
+  opacity: 1;
 }
 
 .todo-box {
@@ -1065,8 +1113,6 @@ a {
 }
 
 .hero-pet-btn:focus-visible {
-  outline: 3px dashed var(--pink-400);
-  outline-offset: 6px;
   border-radius: 28px;
 }
 
@@ -1184,14 +1230,14 @@ a {
   padding: 3px 10px;
   border-radius: 999px;
   background: #fde7ee;
-  color: var(--pink-500);
+  color: var(--ink-pink-aa);
   font-size: 13px;
   font-weight: 800;
 }
 
 .pv-timer-capsule.is-paused .timer-phase-badge {
   background: var(--mint-100);
-  color: var(--mint-500);
+  color: var(--ink-mint-aa);
 }
 
 .timer-row-bot {
@@ -1220,7 +1266,7 @@ a {
   padding: 1px 9px;
   border-radius: 999px;
   background: #fff0f5;
-  color: #df5b84;
+  color: var(--ink-pink-aa);
   font-size: 12.5px;
   font-weight: 700;
 }
@@ -1256,7 +1302,7 @@ a {
   border-radius: 999px;
   background: #fff0f5;
   border: 2px solid #f6b3c8;
-  color: var(--pink-500);
+  color: var(--ink-pink-aa);
   font-size: 14.5px;
   font-weight: 800;
 }
@@ -1266,7 +1312,7 @@ a {
   border-radius: 999px;
   background: #eafbfb;
   border: 2px solid #8be2e2;
-  color: #229191;
+  color: var(--ink-mint-aa);
   font-size: 14.5px;
   font-weight: 800;
 }
@@ -1276,7 +1322,7 @@ a {
   border-radius: 999px;
   background: #fff5e4;
   border: 2px solid #f6cf83;
-  color: #c97d1e;
+  color: var(--ink-gold-aa);
   font-size: 14.5px;
   font-weight: 800;
 }
@@ -1464,6 +1510,10 @@ a {
   color: #687399;
 }
 
+.mini-editor-bar > span:last-child {
+  color: var(--ink-mint-aa) !important;
+}
+
 .mini-editor-lines {
   padding: 12px 14px;
   display: flex;
@@ -1473,6 +1523,22 @@ a {
   font-size: 11.5px;
   font-weight: 700;
   color: #4e5982;
+}
+
+.mini-editor-lines > [data-i18n="act2.editorLine1"] {
+  color: var(--ink-pink-aa) !important;
+}
+
+.mini-editor-lines > div:nth-child(2) > span:nth-child(1) {
+  color: var(--ink-mint-aa) !important;
+}
+
+.mini-editor-lines > div:nth-child(2) > span:nth-child(2) {
+  color: var(--ink-gold-aa) !important;
+}
+
+.mini-editor-lines > [data-i18n="act2.editorLine4"] {
+  color: var(--ink-muted-aa) !important;
 }
 
 .mini-editor-tag {
@@ -1561,6 +1627,10 @@ a {
   color: var(--navy-800);
 }
 
+.mini-timer-chip > span:last-child {
+  color: var(--ink-pink-aa) !important;
+}
+
 .physics-card-foot {
   text-align: center;
 }
@@ -1638,19 +1708,19 @@ a {
   font-size: 13px;
   font-weight: 800;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .outfit-tab.is-active[data-outfit="maid"] {
-  background: var(--pink-400);
-  color: #ffffff;
+  background: var(--tab-maid-bg);
+  color: var(--tab-active-ink);
   border-color: #ffffff;
   box-shadow: 0 4px 12px rgba(242, 123, 155, 0.3);
 }
 
 .outfit-tab.is-active[data-outfit="casual"] {
-  background: var(--mint-400);
-  color: #ffffff;
+  background: var(--tab-casual-bg);
+  color: var(--tab-active-ink);
   border-color: #ffffff;
   box-shadow: 0 4px 12px rgba(73, 198, 198, 0.3);
 }
@@ -1671,12 +1741,16 @@ a {
   align-items: center;
   position: relative;
   cursor: pointer;
+  border-radius: 24px;
   transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.25s ease;
 }
 
 .outfit-slot.is-dimmed {
-  opacity: 0.62;
   transform: scale(0.92);
+}
+
+.outfit-slot.is-dimmed img {
+  opacity: 0.62;
 }
 
 .outfit-slot.is-selected {
@@ -1714,10 +1788,10 @@ a {
   z-index: 10;
   padding: 11px 18px;
   border-radius: 18px;
-  background: linear-gradient(135deg, #f47c9e 0%, #ffb86b 100%);
+  background: linear-gradient(135deg, var(--magic-switch-start) 0%, var(--magic-switch-end) 100%);
   border: 3px solid #ffffff;
   box-shadow: 0 8px 20px rgba(242, 123, 155, 0.32);
-  color: #ffffff;
+  color: var(--magic-switch-ink);
   font-size: 14px;
   font-weight: 900;
   cursor: pointer;
@@ -1808,7 +1882,7 @@ a {
   border-radius: 999px;
   background: #fff0f5;
   border: 1.5px solid #f6b9cc;
-  color: var(--pink-500);
+  color: var(--ink-pink-aa);
   font-size: 12.5px;
   font-weight: 800;
   width: fit-content;
@@ -1817,7 +1891,7 @@ a {
 .polaroid-badge.is-mint {
   background: #e8fafa;
   border-color: #a4e6e6;
-  color: #218f8f;
+  color: var(--ink-mint-aa);
 }
 
 .polaroid-caption {
@@ -2165,18 +2239,18 @@ a {
   padding: 6px 13px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  border: 1.5px solid var(--control-border-night);
   color: #e4e9fa;
   font-size: 13px;
   font-weight: 800;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .preset-btn.is-active {
-  background: linear-gradient(135deg, #49c6c6 0%, #379fb2 100%);
+  background: linear-gradient(135deg, var(--preset-active-start) 0%, var(--preset-active-end) 100%);
   border-color: #ffffff;
-  color: #ffffff;
+  color: var(--preset-active-ink);
   box-shadow: 0 5px 14px rgba(73, 198, 198, 0.3);
 }
 
@@ -2236,8 +2310,7 @@ a {
   width: 100%;
   height: 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  outline: none;
+  background: var(--range-track-night);
   cursor: pointer;
 }
 
@@ -2354,7 +2427,7 @@ a {
   background: linear-gradient(135deg, #ffb84d 0%, #f4769b 100%);
   border: 3px solid #ffffff;
   box-shadow: 0 6px 18px rgba(242, 123, 155, 0.3);
-  color: #ffffff;
+  color: var(--navy-900);
   font-size: 17px;
   font-weight: 900;
 }
@@ -2481,7 +2554,7 @@ a {
   border-radius: 999px;
   background: #f2fbfb;
   border: 2px solid #a4e8e8;
-  color: #218888;
+  color: var(--ink-mint-aa);
   font-size: 13.5px;
   font-weight: 800;
 }
@@ -2489,7 +2562,7 @@ a {
 .perk-chip.is-pink {
   background: #fff0f5;
   border-color: #f6b2c7;
-  color: #d94875;
+  color: var(--ink-pink-aa);
 }
 
 .trophy-card {
@@ -2521,7 +2594,7 @@ a {
   border-radius: 999px;
   background: #fff0f5;
   border: 2px solid #f6b3c8;
-  color: var(--pink-500);
+  color: var(--ink-pink-aa);
   font-size: 13px;
   font-weight: 800;
 }
@@ -2708,7 +2781,7 @@ a {
 .shot-zoom-hint {
   font-size: 11.5px;
   font-weight: 800;
-  color: var(--pink-500);
+  color: var(--ink-pink-aa);
   background: var(--pink-100);
   padding: 2px 9px;
   border-radius: 999px;
@@ -2919,7 +2992,7 @@ a {
 .tech-tag:nth-child(even) {
   background: #eefbfb;
   border-color: #9ee8e8;
-  color: #228d8d;
+  color: var(--ink-mint-aa);
 }
 
 .site-footer {
@@ -3084,5 +3157,134 @@ a {
   .reveal-on-scroll {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* ==========================================================================
+   Unified Two-Color Keyboard Focus Rings (WCAG 2.2 C40, C45, G195)
+   ========================================================================== */
+
+/* Legacy fallback for engines without :focus-visible */
+a:focus,
+button:focus,
+input:focus,
+[tabindex="0"]:focus {
+  outline: 3px solid var(--focus-ring-outer);
+  outline-offset: 3px;
+}
+
+a:focus:not(:focus-visible),
+button:focus:not(:focus-visible),
+input:focus:not(:focus-visible),
+[tabindex="0"]:focus:not(:focus-visible) {
+  outline: none;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+[tabindex="0"]:focus-visible,
+.nav-link:focus-visible,
+.lang-toggle:focus-visible,
+.btn-nav-gh:focus-visible,
+.btn-nav-dl:focus-visible,
+.btn-candy:focus-visible,
+.btn-frost:focus-visible,
+.hero-pet-btn:focus-visible,
+.outfit-tab:focus-visible,
+.outfit-slot:focus-visible,
+.magic-switch-btn:focus-visible,
+.preset-btn:focus-visible,
+.kawaii-range:focus-visible {
+  outline: 3px solid var(--focus-ring-outer);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--focus-ring-inner);
+}
+
+.night-section a:focus,
+.night-section button:focus,
+.night-section input:focus,
+.night-section [tabindex="0"]:focus,
+.site-footer a:focus,
+.site-footer button:focus {
+  outline: 3px solid var(--focus-ring-night-outer);
+  outline-offset: 3px;
+}
+
+.night-section a:focus:not(:focus-visible),
+.night-section button:focus:not(:focus-visible),
+.night-section input:focus:not(:focus-visible),
+.night-section [tabindex="0"]:focus:not(:focus-visible),
+.site-footer a:focus:not(:focus-visible),
+.site-footer button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.night-section a:focus-visible,
+.night-section button:focus-visible,
+.night-section input:focus-visible,
+.night-section [tabindex="0"]:focus-visible,
+.night-section .preset-btn:focus-visible,
+.night-section .kawaii-range:focus-visible,
+.site-footer a:focus-visible,
+.site-footer button:focus-visible {
+  outline: 3px solid var(--focus-ring-night-outer);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--focus-ring-night-inner);
+}
+
+.night-section .kawaii-range:focus-visible {
+  outline-offset: 5px;
+}
+
+/* ==========================================================================
+   Windows High Contrast / Forced-Colors Fallback
+   ========================================================================== */
+
+@media (forced-colors: active) {
+  .sugar-title,
+  .sugar-title.is-night {
+    -webkit-text-stroke: 0;
+    filter: none;
+  }
+
+  .lang-toggle,
+  .btn-nav-gh,
+  .btn-nav-dl,
+  .btn-candy,
+  .btn-frost,
+  .chapter-pill,
+  .outfit-tab,
+  .magic-switch-btn,
+  .preset-btn,
+  .stage-action-btn,
+  .kawaii-range {
+    forced-color-adjust: auto;
+    border: 2px solid ButtonText;
+  }
+
+  .kawaii-range::-webkit-slider-thumb {
+    border: 2px solid ButtonText;
+    background: Canvas;
+  }
+
+  .kawaii-range::-moz-range-thumb {
+    border: 2px solid ButtonText;
+    background: Canvas;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  [tabindex="0"]:focus-visible,
+  .night-section a:focus-visible,
+  .night-section button:focus-visible,
+  .night-section input:focus-visible,
+  .night-section [tabindex="0"]:focus-visible,
+  .site-footer a:focus-visible,
+  .site-footer button:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 3px;
+    box-shadow: none;
   }
 }
