@@ -13,6 +13,7 @@ func TestToggleTaskDonePublishesTaskCompleted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Flush() })
 	task, _, err := st.AddTask(store.TaskInput{Title: "写总线", EstimatedPomodoros: 1}, time.Now())
 	if err != nil {
 		t.Fatalf("AddTask: %v", err)

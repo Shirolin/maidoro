@@ -2,6 +2,9 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -141,4 +144,107 @@ func BenchmarkRenderTrayProgressIcon_Cold(b *testing.B) {
 			b.Fatalf("renderTrayProgressIconUncached: %v", err)
 		}
 	}
+}
+
+func setupOnRecordBenchController(b *testing.B, numRecords int, now time.Time) *Controller {
+	b.Helper()
+	dir := b.TempDir()
+	notesDir := b.TempDir()
+
+	recs := make([]store.Record, numRecords)
+	for i := 0; i < numRecords; i++ {
+		ended := now.Add(-time.Duration(i*37+60) * time.Minute)
+		recs[i] = store.Record{
+			ID:             fmt.Sprintf("seed-%d", i+1),
+			StartedAt:      ended.Add(-25 * time.Minute),
+			EndedAt:        ended,
+			Phase:          store.PhaseFocus,
+			PlannedSeconds: 1500,
+			ActualSeconds:  1500,
+			Completed:      true,
+			Mode:           store.TimerModeCountdown,
+			Tag:            "工作",
+		}
+	}
+	raw, err := json.Marshal(recs)
+	if err != nil {
+		b.Fatalf("marshal seed records: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "records.json"), raw, 0o644); err != nil {
+		b.Fatalf("write seed records: %v", err)
+	}
+
+	st, err := store.New(dir)
+	if err != nil {
+		b.Fatalf("store.New: %v", err)
+	}
+	cfg := store.DefaultSettings()
+	cfg.Language = "en"
+	cfg.NoteSync = store.NoteSyncSettings{
+		Enabled:          true,
+		Dir:              notesDir,
+		FilenameTemplate: "YYYY-MM-DD.md",
+	}
+	if err := st.SyncAchievementsOnStartup(now); err != nil {
+		b.Fatalf("SyncAchievementsOnStartup: %v", err)
+	}
+	task, _, err := st.AddTask(store.TaskInput{Title: "Benchmark task", EstimatedPomodoros: 10, Tag: "coding"}, now)
+	if err != nil {
+		b.Fatalf("AddTask: %v", err)
+	}
+	if _, err := st.SelectActiveTask(task.ID); err != nil {
+		b.Fatalf("SelectActiveTask: %v", err)
+	}
+
+	tm := theme.NewManager(theme.Options{
+		BuiltinThemesFS: assets.BuiltinThemesFS,
+		EmbeddedFS:      assets.DefaultThemeFS,
+	})
+	eng := timer.New(timer.Options{Settings: cfg})
+	eng.Start()
+
+	return &Controller{
+		store:       st,
+		themeMgr:    tm,
+		engine:      eng,
+		guardEval:   guard.NewEvaluator(),
+		settings:    cfg,
+		windowState: store.DefaultWindowState(),
+		isDarkFn:    func() bool { return false },
+	}
+}
+
+func benchmarkOnRecordFocusCompletion(b *testing.B, numRecords int) {
+	now := time.Now()
+	c := setupOnRecordBenchController(b, numRecords, now)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ended := now.Add(time.Duration(i+1) * time.Second)
+		c.onRecord(store.Record{
+			ID:             fmt.Sprintf("complete-%d", i+1),
+			StartedAt:      ended.Add(-25 * time.Minute),
+			EndedAt:        ended,
+			Phase:          store.PhaseFocus,
+			PlannedSeconds: 1500,
+			ActualSeconds:  1500,
+			Completed:      true,
+			Mode:           store.TimerModeCountdown,
+			Tag:            "coding",
+		})
+	}
+	b.StopTimer()
+	c.flushDailyNoteSync()
+	if err := c.store.Flush(); err != nil {
+		b.Fatalf("Flush: %v", err)
+	}
+}
+
+func BenchmarkOnRecordFocusCompletion_1000Records(b *testing.B) {
+	benchmarkOnRecordFocusCompletion(b, 1000)
+}
+
+func BenchmarkOnRecordFocusCompletion_5000Records(b *testing.B) {
+	benchmarkOnRecordFocusCompletion(b, 5000)
 }
