@@ -186,6 +186,8 @@ type Controller struct {
 	settings             store.Settings
 	windowState          store.WindowState
 	vis                  VisibilityState
+	lastInputRegions     []InputRect
+	applyInputRegionsFn  func(*mygo.Window, []InputRect)
 	lastBondLevel        int
 	pendingLevelUp       *store.BondSummary
 	lastGoalAchievedDate string
@@ -455,6 +457,7 @@ func (c *Controller) DisableClickThroughAndShow() {
 		win.SetIgnoreMouseEvents(false)
 		win.Show()
 	}
+	c.reapplyPetInputRegions()
 	if changed {
 		_ = c.store.SaveWindowState(ws)
 	}
@@ -581,6 +584,7 @@ func (c *Controller) createPetWindow() {
 		c.mu.Unlock()
 		if visible {
 			win.Show()
+			c.reapplyPetInputRegions()
 		}
 		c.refreshTray(c.engine.Snapshot())
 		c.broadcast(c.pickDialogue(activeTheme, "greeting", locale, bondLevel, time.Now()), nil)
@@ -1179,6 +1183,7 @@ func (c *Controller) applyAutoHideDecision(d guard.AutoHideDecision) {
 	if visChanged {
 		if visible {
 			showIfAlive(win)
+			c.reapplyPetInputRegions()
 			if bgActive {
 				showIfAlive(bg)
 			}
@@ -1329,6 +1334,7 @@ func (c *Controller) showPetWindow() {
 	win := c.petWin
 	c.mu.Unlock()
 	showIfAlive(win)
+	c.reapplyPetInputRegions()
 	c.refreshTray(c.engine.Snapshot())
 	c.broadcast(nil, nil)
 }
@@ -1346,6 +1352,7 @@ func (c *Controller) togglePetVisibility() {
 	c.mu.Unlock()
 	if visible {
 		showIfAlive(win)
+		c.reapplyPetInputRegions()
 	} else {
 		hideIfAlive(win)
 		hideIfAlive(nf)
@@ -1364,6 +1371,9 @@ func (c *Controller) toggleClickThrough() {
 
 	if win != nil && !win.IsDestroyed() {
 		win.SetIgnoreMouseEvents(ws.ClickThrough)
+	}
+	if !ws.ClickThrough {
+		c.reapplyPetInputRegions()
 	}
 	_ = c.store.SaveWindowState(ws)
 	c.refreshTray(c.engine.Snapshot())
@@ -1419,6 +1429,10 @@ func (c *Controller) resetPetPosition() {
 	}
 	ws = c.windowState
 	c.mu.Unlock()
+
+	if win != nil && !win.IsDestroyed() {
+		c.reapplyPetInputRegions()
+	}
 
 	_ = c.store.SaveWindowState(ws)
 	c.refreshTray(c.engine.Snapshot())
@@ -1640,6 +1654,51 @@ func cloneMap[K comparable, V any](src map[K]V) map[K]V {
 		out[k] = v
 	}
 	return out
+}
+
+func filterValidInputRects(rects []InputRect) []InputRect {
+	if len(rects) == 0 {
+		return nil
+	}
+	out := make([]InputRect, 0, len(rects))
+	for _, r := range rects {
+		if int(math.Ceil(r.Width)) <= 0 || int(math.Ceil(r.Height)) <= 0 {
+			continue
+		}
+		out = append(out, r)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (c *Controller) applyPetInputRegions(win *mygo.Window, rects []InputRect) {
+	if len(rects) == 0 {
+		return
+	}
+	if c.applyInputRegionsFn != nil {
+		c.applyInputRegionsFn(win, rects)
+		return
+	}
+	setWindowInputRegions(win, rects)
+}
+
+func (c *Controller) reapplyPetInputRegions() {
+	c.mu.Lock()
+	if c.windowState.ClickThrough || !c.vis.EffectiveVisible() || len(c.lastInputRegions) == 0 {
+		c.mu.Unlock()
+		return
+	}
+	win := c.petWin
+	rects := make([]InputRect, len(c.lastInputRegions))
+	copy(rects, c.lastInputRegions)
+	c.mu.Unlock()
+
+	if c.applyInputRegionsFn == nil && (win == nil || win.IsDestroyed()) {
+		return
+	}
+	c.applyPetInputRegions(win, rects)
 }
 
 func setWindowInputRegions(win *mygo.Window, rects []InputRect) {
@@ -2246,17 +2305,18 @@ func (a *AppRPC) SetScale(scale float64) {
 }
 
 func (a *AppRPC) SetInputRegions(rects []InputRect) {
+	valid := filterValidInputRects(rects)
 	a.c.mu.Lock()
+	if len(valid) > 0 {
+		a.c.lastInputRegions = valid
+	}
 	win := a.c.petWin
 	skip := a.c.windowState.ClickThrough || !a.c.vis.EffectiveVisible()
 	a.c.mu.Unlock()
 	if skip {
-		if runtime.GOOS == "darwin" && win != nil && !win.IsDestroyed() {
-			win.SetInputRegion(nil)
-		}
 		return
 	}
-	setWindowInputRegions(win, rects)
+	a.c.applyPetInputRegions(win, valid)
 }
 
 func (a *AppRPC) ToggleLock() {
@@ -2650,6 +2710,9 @@ func (a *AppRPC) ImportBackupJSON(mode string) BackupResult {
 	if win != nil && !win.IsDestroyed() {
 		a.c.resizePetWindowLocked(win, res.WindowState)
 		win.SetIgnoreMouseEvents(res.WindowState.ClickThrough)
+	}
+	if !res.WindowState.ClickThrough {
+		a.c.reapplyPetInputRegions()
 	}
 	a.c.syncMilestoneBaseline()
 	a.c.refreshTray(a.c.engine.Snapshot())
