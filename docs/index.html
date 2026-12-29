@@ -137,7 +137,7 @@
         <span>Maidoro</span>
       </a>
 
-      <nav class="nav-links" aria-label="Main navigation">
+      <nav class="nav-links" aria-label="主导航" data-i18n-aria-label="a11y.mainNav">
         <a class="nav-link" href="#hero" data-i18n="nav.hero">桌角陪伴</a>
         <a class="nav-link" href="#physics" data-i18n="nav.physics">桌宠物理</a>
         <a class="nav-link" href="#wardrobe" data-i18n="nav.wardrobe">换装衣橱</a>
@@ -147,10 +147,14 @@
       </nav>
 
       <div class="nav-actions">
-        <button id="langToggle" class="lang-toggle" type="button" aria-label="Switch language">
-          <span class="lang-opt is-active" data-lang="zh-CN">中文</span>
+        <button id="motionToggle" class="motion-toggle" type="button" aria-pressed="false">
+          <span class="motion-toggle-icon" aria-hidden="true">❚❚</span>
+          <span id="motionToggleLabel" data-i18n="nav.pauseMotion">暂停动效</span>
+        </button>
+        <button id="langToggle" class="lang-toggle" type="button" aria-label="切换语言：中文 / EN" data-i18n-aria-label="a11y.langToggle">
+          <span class="lang-opt is-active" data-lang="zh-CN" lang="zh-CN">中文</span>
           <span aria-hidden="true">/</span>
-          <span class="lang-opt" data-lang="en">EN</span>
+          <span class="lang-opt" data-lang="en" lang="en">EN</span>
         </button>
         <a
           class="btn-nav-gh"
@@ -159,7 +163,7 @@
           rel="noopener noreferrer"
         >
           <svg width="16" height="16" aria-hidden="true"><use href="#icon-github" /></svg>
-          <span>GitHub</span>
+          <span lang="en">GitHub</span>
         </a>
         <a
           class="btn-nav-dl"
@@ -285,7 +289,7 @@
                 <span class="swatch-dot" style="background:#ffd166"></span>
                 <span class="swatch-dot" style="background:#49c6c6"></span>
                 <span class="swatch-dot" style="background:#263056"></span>
-                <span class="swatch-label">Palette v2</span>
+                <span class="swatch-label" lang="en">Palette v2</span>
               </div>
 
               <ul class="desk-notes">
@@ -295,12 +299,12 @@
               </ul>
 
               <div class="desk-todos">
-                <button type="button" class="desk-todo is-done" data-desk-todo>
-                  <span class="todo-box">✓</span>
+                <button type="button" class="desk-todo is-done" data-desk-todo aria-pressed="true">
+                  <span class="todo-box" aria-hidden="true">✓</span>
                   <span class="todo-text" data-i18n="act1.deskTodoDone">整理色彩参考卡</span>
                 </button>
-                <button type="button" class="desk-todo" data-desk-todo>
-                  <span class="todo-box"></span>
+                <button type="button" class="desk-todo" data-desk-todo aria-pressed="false">
+                  <span class="todo-box" aria-hidden="true"></span>
                   <span class="todo-text" data-i18n="act1.deskTodoActive">绘制小章鱼贴纸表情包</span>
                 </button>
               </div>
@@ -341,7 +345,7 @@
           <!-- Floating Transparent Pet + Interactive Timer Capsule -->
           <div class="hero-pet-anchor">
             <div class="kawaii-bubble hero-bubble" id="heroBubble">
-              <span id="heroBubbleText" data-i18n="act1.bubble">主人，这一轮专注我陪你一起~</span>
+              <span id="heroBubbleText" role="status" aria-live="polite" aria-atomic="true" data-i18n="act1.bubble">主人，这一轮专注我陪你一起~</span>
               <svg class="kawaii-bubble-tail" viewBox="0 0 24 15" aria-hidden="true">
                 <path d="M2 0 L12 13 L22 0 Z" fill="#F49AB6" />
                 <path d="M5 0 L12 9.2 L19 0 Z" fill="#FFFFFF" />
@@ -352,14 +356,13 @@
               type="button"
               id="heroPetBtn"
               class="hero-pet-btn"
-              aria-label="Poke Maidoro"
             >
               <span class="hero-pet-shadow"></span>
               <img
                 id="heroPetImg"
                 class="sprite-img hero-pet-img"
                 src="assets/sprites/pink-maid/focus.webp"
-                alt="Maidoro Octopus Maid"
+                alt=""
               />
               <span class="hero-pet-hint" data-i18n="act1.pokeHint">戳我试试 ✦</span>
             </button>
@@ -368,7 +371,7 @@
               type="button"
               id="heroTimerBtn"
               class="pv-timer-capsule"
-              aria-label="Toggle Pomodoro timer"
+              aria-pressed="true"
             >
               <span class="timer-ring-wrap">
                 <svg width="48" height="48" viewBox="0 0 58 58" aria-hidden="true">
@@ -443,18 +446,18 @@
 
             <div class="physics-stage stage-backdrop-pink">
               <div class="stage-floor-arc"></div>
-              <button type="button" id="pokeDemoBtn" class="poke-interactive-btn" aria-label="Poke Maidoro cheek">
-                <span class="poke-exclaim">?!</span>
+              <button type="button" id="pokeDemoBtn" class="poke-interactive-btn" aria-label="戳一戳 Maidoro 的脸颊" data-i18n-aria-label="a11y.pokeDemo">
+                <span class="poke-exclaim" aria-hidden="true">?!</span>
                 <img
                   id="pokeDemoImg"
                   class="sprite-img"
                   src="assets/sprites/pink-maid/poke.webp"
-                  alt="Maidoro blushing poke"
+                  alt=""
                 />
               </button>
             </div>
 
-            <div id="pokeDemoBubble" class="poke-bubble-box">
+            <div id="pokeDemoBubble" class="poke-bubble-box" role="status" aria-live="polite" aria-atomic="true">
               “<span data-i18n="act2.card1Bubble">呀，会痒的啦~ 我在认真帮你看时间呢！</span>”
             </div>
           </article>
@@ -475,7 +478,7 @@
                   alt="Maidoro dragged dizzy"
                 />
               </div>
-              <button type="button" id="dragToggleBtn" class="stage-action-btn" data-i18n="act2.dragDropAction">
+              <button type="button" id="dragToggleBtn" class="stage-action-btn" aria-pressed="true" data-i18n="act2.dragDropAction">
                 松手看 Q 弹落地 ↓
               </button>
             </div>
@@ -489,7 +492,7 @@
           <!-- Card 3: Mini Blinking Badge & Click-Through Ghost Mode -->
           <article class="frosting-card physics-card reveal-on-scroll">
             <div class="physics-card-head">
-              <span id="ghostStatusPill" class="tag-pill-gold" data-i18n="act2.card3GhostChip">点击穿透开启中</span>
+              <span id="ghostStatusPill" class="tag-pill-gold" role="status" aria-live="polite" aria-atomic="true" data-i18n="act2.card3GhostChip">点击穿透开启中</span>
             </div>
 
             <div class="physics-stage stage-backdrop-gold">
@@ -519,7 +522,7 @@
                 </div>
               </div>
 
-              <button type="button" id="ghostToggleBtn" class="stage-action-btn is-gold" data-i18n="act2.ghostToggleOff">
+              <button type="button" id="ghostToggleBtn" class="stage-action-btn is-gold" aria-pressed="true" data-i18n="act2.ghostToggleOff">
                 切换实体态预览
               </button>
             </div>
@@ -569,17 +572,17 @@
                 <svg width="19" height="19" style="color:#f27b9b" aria-hidden="true"><use href="#icon-octopus" /></svg>
                 <span data-i18n="act3.closetTitle">女仆换装小衣橱 · 随心情一键换装</span>
               </div>
-              <div class="wardrobe-tabs" role="tablist" aria-label="Outfit selector">
-                <button type="button" class="outfit-tab is-active" data-outfit="maid" role="tab" aria-selected="true">
+              <div class="wardrobe-tabs" role="tablist" aria-label="服装选择" data-i18n-aria-label="a11y.outfitSelector">
+                <button type="button" id="outfitTabMaid" class="outfit-tab is-active" data-outfit="maid" role="tab" aria-selected="true" aria-controls="wardrobePanel" tabindex="0" lang="en">
                   Pink Maid
                 </button>
-                <button type="button" class="outfit-tab" data-outfit="casual" role="tab" aria-selected="false">
+                <button type="button" id="outfitTabCasual" class="outfit-tab" data-outfit="casual" role="tab" aria-selected="false" aria-controls="wardrobePanel" tabindex="-1" lang="en">
                   Pink Casual
                 </button>
               </div>
             </div>
 
-            <div class="wardrobe-runway">
+            <div id="wardrobePanel" class="wardrobe-runway" role="tabpanel" aria-labelledby="outfitTabMaid">
               <div class="outfit-slot is-selected" data-outfit-slot="maid" tabindex="0" role="button">
                 <img
                   class="sprite-img"
@@ -703,7 +706,16 @@
                 <span id="nookMinutesLabel" style="color:#ffe29a">✦ 今晚已专注 125 分钟</span>
                 <span id="nookRatioLabel" class="tabular-nums" style="color:#8be8e8">5 / 8 颗小番茄</span>
               </div>
-              <div class="nook-progress-track">
+              <div
+                id="nookProgressBar"
+                class="nook-progress-track"
+                role="progressbar"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="63"
+                aria-label="今日小番茄专注进度"
+                data-i18n-aria-label="a11y.nookProgress"
+              >
                 <div id="nookProgressFill" class="nook-progress-fill" style="width:62.5%"></div>
               </div>
             </div>
@@ -745,15 +757,15 @@
                   <svg width="20" height="20" style="color:#ffd166" aria-hidden="true"><use href="#icon-sparkle" /></svg>
                   <span data-i18n="act4.ambientHeader">小屋环境声景魔法</span>
                 </div>
-                <span class="nook-count-pill" style="background:rgba(87,210,210,0.18);border-color:rgba(87,210,210,0.45);color:#8be8e8">
+                <span class="nook-count-pill" lang="en" style="background:rgba(87,210,210,0.18);border-color:rgba(87,210,210,0.45);color:#8be8e8">
                   LIVE MIX
                 </span>
               </div>
 
-              <div class="preset-row" role="group" aria-label="Ambient soundscape presets">
-                <button type="button" class="preset-btn is-active" data-preset="0" data-i18n="act4.preset0">雨夜书房</button>
-                <button type="button" class="preset-btn" data-preset="1" data-i18n="act4.preset1">暖炉木屋</button>
-                <button type="button" class="preset-btn" data-preset="2" data-i18n="act4.preset2">静谧咖啡馆</button>
+              <div class="preset-row" role="group" aria-label="环境声景预设" data-i18n-aria-label="a11y.ambientPresets">
+                <button type="button" class="preset-btn is-active" data-preset="0" aria-pressed="true" data-i18n="act4.preset0">雨夜书房</button>
+                <button type="button" class="preset-btn" data-preset="1" aria-pressed="false" data-i18n="act4.preset1">暖炉木屋</button>
+                <button type="button" class="preset-btn" data-preset="2" aria-pressed="false" data-i18n="act4.preset2">静谧咖啡馆</button>
               </div>
 
               <div class="mixer-wave-strip">
@@ -779,13 +791,13 @@
               <div class="slider-list">
                 <div class="slider-row">
                   <div class="slider-label-row">
-                    <span class="slider-label-left">
+                    <label class="slider-label-left" for="rangeTrack0">
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M7 15.5h10.2a3.8 3.8 0 0 0 .4-7.6A5.3 5.3 0 0 0 7.3 6.8 4.2 4.2 0 0 0 7 15.5Z" fill="#8BE2E2" />
                         <path d="M8.5 18.2l-1 2.4M12.5 18.2l-1 2.4M16.5 18.2l-1 2.4" stroke="#57D2D2" stroke-width="2" stroke-linecap="round" />
                       </svg>
                       <span data-i18n="act4.track0">窗外细雨绵绵</span>
-                    </span>
+                    </label>
                     <span id="valTrack0" class="tabular-nums" style="color:#57d2d2;font-weight:800">74%</span>
                   </div>
                   <input
@@ -796,18 +808,17 @@
                     max="100"
                     value="74"
                     style="--thumb-color:#57d2d2"
-                    aria-label="Rain volume"
                   />
                 </div>
 
                 <div class="slider-row">
                   <div class="slider-label-row">
-                    <span class="slider-label-left">
+                    <label class="slider-label-left" for="rangeTrack1">
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M12.4 3.2c.6 3.5-2.6 4.9-2.2 8.1.3 1.8 1.8 2.8 3.2 2.1.4-1.1.3-2.1 1.1-3 2.4 1.8 3.8 4.7 2.8 7.5-1 2.5-3.6 3.8-6.3 3.5-3.3-.4-5.6-3.4-4.9-6.8.7-3.6 4.3-6.4 6.3-11.4Z" fill="#FFD166" />
                       </svg>
                       <span data-i18n="act4.track1">壁炉柴火噼啪</span>
-                    </span>
+                    </label>
                     <span id="valTrack1" class="tabular-nums" style="color:#f6b85c;font-weight:800">58%</span>
                   </div>
                   <input
@@ -818,19 +829,18 @@
                     max="100"
                     value="58"
                     style="--thumb-color:#f6b85c"
-                    aria-label="Fireplace volume"
                   />
                 </div>
 
                 <div class="slider-row">
                   <div class="slider-label-row">
-                    <span class="slider-label-left">
+                    <label class="slider-label-left" for="rangeTrack2">
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <path d="M4 9.5h11.5a2.8 2.8 0 1 0-2.8-2.8" stroke="#F486A5" stroke-width="2.1" stroke-linecap="round" />
                         <path d="M3 14h14.5a2.8 2.8 0 1 1-2.8 2.8" stroke="#8BE2E2" stroke-width="2.1" stroke-linecap="round" />
                       </svg>
                       <span data-i18n="act4.track2">林间轻柔微风</span>
-                    </span>
+                    </label>
                     <span id="valTrack2" class="tabular-nums" style="color:#f486a5;font-weight:800">34%</span>
                   </div>
                   <input
@@ -841,7 +851,6 @@
                     max="100"
                     value="34"
                     style="--thumb-color:#f486a5"
-                    aria-label="Forest wind volume"
                   />
                 </div>
               </div>
@@ -855,7 +864,7 @@
               </div>
               <div style="flex:1">
                 <div style="font-size:16.5px;font-weight:800;color:#93f0f0" data-i18n="act4.breathPhase">4-7-8 轻柔呼吸放松</div>
-                <div id="breathHintText" style="font-size:13px;font-weight:600;color:#cbd3ee;margin-top:3px" data-i18n="act4.breathHint">
+                <div id="breathHintText" role="status" aria-live="polite" aria-atomic="true" style="font-size:13px;font-weight:600;color:#cbd3ee;margin-top:3px" data-i18n="act4.breathHint">
                   慢慢吸气 4 秒… 给眼睛放个小假
                 </div>
                 <div class="breath-phases">
@@ -928,7 +937,15 @@
                 </div>
               </div>
 
-              <div class="bond-bar-track">
+              <div
+                class="bond-bar-track"
+                role="progressbar"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="100"
+                aria-label="羁绊好感度进度"
+                data-i18n-aria-label="a11y.bondProgress"
+              >
                 <div class="bond-bar-fill"></div>
               </div>
 
@@ -961,7 +978,7 @@
                     <span data-i18n="act5.more">多</span>
                   </div>
                 </div>
-                <div id="sakuraHeatmap" class="heatmap-grid" aria-label="90-day focus heatmap"></div>
+                <div id="sakuraHeatmap" class="heatmap-grid" aria-label="近 90 天专注热力图" data-i18n-aria-label="a11y.sakuraHeatmap"></div>
               </div>
 
               <div class="trophy-grid">
@@ -1213,7 +1230,7 @@
               </a>
             </div>
 
-            <div class="tech-tags">
+            <div class="tech-tags" lang="en">
               <span class="tech-tag">Windows / macOS / Linux</span>
               <span class="tech-tag">Go Zero-CGO</span>
               <span class="tech-tag">100% Local</span>
@@ -1247,19 +1264,19 @@
   </footer>
 
   <!-- Lightbox Modal for Real Screenshots -->
-  <div id="shotLightbox" class="lightbox-backdrop" role="dialog" aria-modal="true" aria-hidden="true">
+  <dialog id="shotLightbox" class="lightbox-backdrop" aria-labelledby="lightboxCaption">
     <div class="lightbox-dialog">
       <div class="lightbox-top">
         <div id="lightboxCaption" class="lightbox-caption"></div>
-        <button type="button" id="lightboxClose" class="lightbox-close" aria-label="Close">×</button>
+        <button type="button" id="lightboxClose" class="lightbox-close" aria-label="关闭截图预览" data-i18n-aria-label="a11y.lightboxClose">×</button>
       </div>
       <div class="lightbox-stage">
-        <button type="button" id="lightboxPrev" class="lightbox-nav is-prev" aria-label="Previous screenshot">‹</button>
+        <button type="button" id="lightboxPrev" class="lightbox-nav is-prev" aria-label="上一张截图" data-i18n-aria-label="a11y.lightboxPrev">‹</button>
         <img id="lightboxImg" src="screenshots/focus.png" alt="" />
-        <button type="button" id="lightboxNext" class="lightbox-nav is-next" aria-label="Next screenshot">›</button>
+        <button type="button" id="lightboxNext" class="lightbox-nav is-next" aria-label="下一张截图" data-i18n-aria-label="a11y.lightboxNext">›</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <script src="promo.js" defer></script>
 </body>

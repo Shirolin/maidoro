@@ -16,6 +16,21 @@
         bond: "羁绊图鉴",
         shots: "实机截图",
         download: "免费下载",
+        pauseMotion: "暂停动效",
+        resumeMotion: "恢复动效",
+      },
+      a11y: {
+        mainNav: "主导航",
+        langToggle: "切换语言：中文 / EN",
+        pokeDemo: "戳一戳 Maidoro 的脸颊",
+        outfitSelector: "服装选择",
+        ambientPresets: "环境声景预设",
+        nookProgress: "今日小番茄专注进度",
+        bondProgress: "羁绊好感度进度",
+        sakuraHeatmap: "近 90 天专注热力图",
+        lightboxClose: "关闭截图预览",
+        lightboxPrev: "上一张截图",
+        lightboxNext: "下一张截图",
       },
       act1: {
         badge: "桌角治愈陪伴",
@@ -209,6 +224,21 @@
         bond: "Bond & Badges",
         shots: "Screenshots",
         download: "Download",
+        pauseMotion: "Pause Motion",
+        resumeMotion: "Resume Motion",
+      },
+      a11y: {
+        mainNav: "Main navigation",
+        langToggle: "Switch language: 中文 / EN",
+        pokeDemo: "Poke Maidoro's cheek",
+        outfitSelector: "Outfit selector",
+        ambientPresets: "Ambient soundscape presets",
+        nookProgress: "Today's Pomodoro focus progress",
+        bondProgress: "Bond affinity progress",
+        sakuraHeatmap: "90-day focus heatmap",
+        lightboxClose: "Close screenshot preview",
+        lightboxPrev: "Previous screenshot",
+        lightboxNext: "Next screenshot",
       },
       act1: {
         badge: "COZY DESK COMPANION",
@@ -426,9 +456,82 @@
     activePreset: 0,
     nookCompleted: [true, false, false],
     breathStep: 0,
+    breathIntervalId: null,
+    motionPaused: false,
     lightboxIndex: 0,
     lightboxOpen: false,
+    lightboxTrigger: null,
   };
+
+  /* ==========================================================================
+     Shared Accessibility Helpers
+     ========================================================================== */
+  function setTogglePressed(el, pressed) {
+    if (!el) return;
+    el.setAttribute("aria-pressed", String(Boolean(pressed)));
+  }
+
+  function setToggleGroupPressed(elements, predicate) {
+    elements.forEach((el, idx) => {
+      setTogglePressed(el, Boolean(predicate(el, idx)));
+    });
+  }
+
+  function createTablistController(tablistEl, { getValue, onSelect }) {
+    if (!tablistEl) {
+      return { sync() {} };
+    }
+    const tabs = Array.from(tablistEl.querySelectorAll('[role="tab"]'));
+
+    function sync(activeValue, { focus = false } = {}) {
+      let activeTab = null;
+      tabs.forEach((tab) => {
+        const isActive = getValue(tab) === activeValue;
+        tab.classList.toggle("is-active", isActive);
+        tab.setAttribute("aria-selected", String(isActive));
+        tab.setAttribute("tabindex", isActive ? "0" : "-1");
+        if (isActive) activeTab = tab;
+      });
+      if (activeTab) {
+        const panelId = activeTab.getAttribute("aria-controls");
+        const panel = panelId ? document.getElementById(panelId) : null;
+        if (panel && activeTab.id) {
+          panel.setAttribute("aria-labelledby", activeTab.id);
+        }
+        if (focus) activeTab.focus();
+      }
+    }
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        onSelect(getValue(tab), { focus: false });
+      });
+    });
+
+    tablistEl.addEventListener("keydown", (ev) => {
+      if (!tabs.length) return;
+      const currentIdx = tabs.indexOf(document.activeElement);
+      if (currentIdx === -1) return;
+
+      let nextIdx = null;
+      if (ev.key === "ArrowRight") {
+        nextIdx = (currentIdx + 1) % tabs.length;
+      } else if (ev.key === "ArrowLeft") {
+        nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = tabs.length - 1;
+      }
+
+      if (nextIdx !== null) {
+        ev.preventDefault();
+        onSelect(getValue(tabs[nextIdx]), { focus: true });
+      }
+    });
+
+    return { sync };
+  }
 
   function lookup(obj, path) {
     return path.split(".").reduce((acc, part) => (acc ? acc[part] : undefined), obj);
@@ -438,8 +541,12 @@
     return lookup(I18N[state.locale], path) ?? path;
   }
 
+  function isMotionReduced() {
+    return state.motionPaused || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
   function spawnParticles(x, y, symbols) {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (isMotionReduced()) return;
     symbols.forEach((sym, i) => {
       const el = document.createElement("span");
       el.className = "float-particle";
@@ -453,7 +560,7 @@
   }
 
   function triggerJelly(el) {
-    if (!el) return;
+    if (!el || isMotionReduced()) return;
     el.classList.remove("is-jelly");
     void el.offsetWidth;
     el.classList.add("is-jelly");
@@ -486,10 +593,19 @@
       }
     });
 
+    document.querySelectorAll("[data-i18n-aria-label]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-aria-label");
+      const val = lookup(dict, key);
+      if (typeof val === "string") {
+        el.setAttribute("aria-label", val);
+      }
+    });
+
     document.querySelectorAll(".lang-toggle .lang-opt").forEach((opt) => {
       opt.classList.toggle("is-active", opt.getAttribute("data-lang") === state.locale);
     });
 
+    updateMotionToggleUI();
     updateHeroTimerUI();
     updatePokeComboUI();
     updateDragUI();
@@ -497,6 +613,7 @@
     renderNookTasks();
     updateMixerSummary();
     updateBreathUI();
+    updateHeatmapTitles();
     if (state.lightboxOpen) updateLightboxUI();
   }
 
@@ -525,6 +642,7 @@
     const secs = state.timerSeconds % 60;
     heroTimerDigits.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
     heroTimerBtn.classList.toggle("is-paused", !state.timerRunning);
+    setTogglePressed(heroTimerBtn, state.timerRunning);
     heroTimerPhase.textContent = state.timerRunning ? t("act1.phaseBadge") : t("act1.phasePaused");
 
     const progress = 1 - state.timerSeconds / (25 * 60);
@@ -577,8 +695,10 @@
   }
 
   document.querySelectorAll("[data-desk-todo]").forEach((btn) => {
+    setTogglePressed(btn, btn.classList.contains("is-done"));
     btn.addEventListener("click", () => {
       const done = btn.classList.toggle("is-done");
+      setTogglePressed(btn, done);
       const box = btn.querySelector(".todo-box");
       if (box) box.textContent = done ? "✓" : "";
     });
@@ -627,6 +747,7 @@
       ? "assets/sprites/pink-maid/drag.webp"
       : "assets/sprites/pink-maid/idle.webp";
     dragToggleBtn.textContent = state.dragLifted ? t("act2.dragDropAction") : t("act2.dragLiftAction");
+    setTogglePressed(dragToggleBtn, state.dragLifted);
   }
 
   function toggleDragState() {
@@ -649,6 +770,7 @@
     ghostStatusPill.textContent = state.ghostMode ? t("act2.card3GhostChip") : t("act2.card3SolidChip");
     ghostOpacityLabel.textContent = state.ghostMode ? t("act2.ghostPercent") : t("act2.solidPercent");
     ghostToggleBtn.textContent = state.ghostMode ? t("act2.ghostToggleOff") : t("act2.ghostToggleOn");
+    setTogglePressed(ghostToggleBtn, state.ghostMode);
   }
 
   if (ghostToggleBtn) {
@@ -661,17 +783,18 @@
   /* ==========================================================================
      4. Act 3: Wardrobe Switcher
      ========================================================================== */
-  const outfitTabs = document.querySelectorAll(".outfit-tab");
+  const wardrobeTablist = document.querySelector(".wardrobe-tabs");
   const outfitSlots = document.querySelectorAll("[data-outfit-slot]");
   const magicSwitchBtn = document.getElementById("magicSwitchBtn");
 
-  function setOutfit(outfit) {
+  const wardrobeTabsController = createTablistController(wardrobeTablist, {
+    getValue: (tab) => tab.getAttribute("data-outfit"),
+    onSelect: (outfit, opts) => setOutfit(outfit, opts),
+  });
+
+  function setOutfit(outfit, { focus = false } = {}) {
     state.activeOutfit = outfit;
-    outfitTabs.forEach((tab) => {
-      const active = tab.getAttribute("data-outfit") === outfit;
-      tab.classList.toggle("is-active", active);
-      tab.setAttribute("aria-selected", String(active));
-    });
+    wardrobeTabsController.sync(outfit, { focus });
     outfitSlots.forEach((slot) => {
       const active = slot.getAttribute("data-outfit-slot") === outfit;
       slot.classList.toggle("is-selected", active);
@@ -680,9 +803,6 @@
     });
   }
 
-  outfitTabs.forEach((tab) => {
-    tab.addEventListener("click", () => setOutfit(tab.getAttribute("data-outfit")));
-  });
   outfitSlots.forEach((slot) => {
     slot.addEventListener("click", () => setOutfit(slot.getAttribute("data-outfit-slot")));
     slot.addEventListener("keydown", (ev) => {
@@ -707,6 +827,7 @@
   const nookHarvestCount = document.getElementById("nookHarvestCount");
   const nookMinutesLabel = document.getElementById("nookMinutesLabel");
   const nookRatioLabel = document.getElementById("nookRatioLabel");
+  const nookProgressBar = document.getElementById("nookProgressBar");
   const nookProgressFill = document.getElementById("nookProgressFill");
 
   function renderNookTasks() {
@@ -726,6 +847,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `nook-task-item${isCompleted ? " is-completed" : ""}${!isCompleted && task.active ? " is-active" : ""}`;
+      setTogglePressed(btn, isCompleted);
 
       let tomatoesHtml = "";
       for (let i = 0; i < task.est; i++) {
@@ -769,6 +891,9 @@
     if (nookProgressFill) {
       nookProgressFill.style.width = `${pct}%`;
     }
+    if (nookProgressBar) {
+      nookProgressBar.setAttribute("aria-valuenow", String(Math.round(pct)));
+    }
   }
 
   const presetBtns = document.querySelectorAll(".preset-btn");
@@ -798,6 +923,7 @@
     presetBtns.forEach((btn) => {
       btn.classList.toggle("is-active", Number(btn.getAttribute("data-preset")) === idx);
     });
+    setToggleGroupPressed(presetBtns, (btn) => Number(btn.getAttribute("data-preset")) === idx);
     preset.values.forEach((val, i) => {
       if (rangeInputs[i]) rangeInputs[i].value = String(val);
       if (valLabels[i]) valLabels[i].textContent = `${val}%`;
@@ -818,6 +944,8 @@
 
   const breathPills = document.querySelectorAll("[data-breath-step]");
   const breathHintText = document.getElementById("breathHintText");
+  const motionToggle = document.getElementById("motionToggle");
+  const motionToggleLabel = document.getElementById("motionToggleLabel");
 
   function updateBreathUI() {
     breathPills.forEach((pill) => {
@@ -829,17 +957,56 @@
     }
   }
 
-  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    window.setInterval(() => {
+  function startBreathInterval() {
+    if (state.breathIntervalId !== null || state.motionPaused) return;
+    state.breathIntervalId = window.setInterval(() => {
       state.breathStep = (state.breathStep + 1) % 3;
       updateBreathUI();
     }, 3200);
   }
 
+  function stopBreathInterval() {
+    if (state.breathIntervalId === null) return;
+    window.clearInterval(state.breathIntervalId);
+    state.breathIntervalId = null;
+  }
+
+  function updateMotionToggleUI() {
+    if (!motionToggle) return;
+    motionToggle.classList.toggle("is-paused", state.motionPaused);
+    setTogglePressed(motionToggle, state.motionPaused);
+    const icon = motionToggle.querySelector(".motion-toggle-icon");
+    if (icon) icon.textContent = state.motionPaused ? "▶" : "❚❚";
+    if (motionToggleLabel) {
+      motionToggleLabel.textContent = state.motionPaused ? t("nav.resumeMotion") : t("nav.pauseMotion");
+    }
+  }
+
+  function setMotionPaused(paused) {
+    state.motionPaused = Boolean(paused);
+    if (state.motionPaused) {
+      document.documentElement.setAttribute("data-motion", "paused");
+      stopBreathInterval();
+    } else {
+      document.documentElement.removeAttribute("data-motion");
+      startBreathInterval();
+    }
+    updateMotionToggleUI();
+  }
+
+  if (motionToggle) {
+    motionToggle.addEventListener("click", () => {
+      setMotionPaused(!state.motionPaused);
+    });
+  }
+
+  setMotionPaused(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
   /* ==========================================================================
      6. Act 5: 90-Day Sakura Heatmap
      ========================================================================== */
   const heatmapEl = document.getElementById("sakuraHeatmap");
+  const heatmapCells = [];
   if (heatmapEl) {
     SAKURA_HEATMAP.forEach((colVals) => {
       const col = document.createElement("div");
@@ -848,15 +1015,23 @@
         const cell = document.createElement("span");
         cell.className = "heatmap-cell";
         cell.style.background = SAKURA_PALETTE[lv];
-        cell.title = `${lv * 2} Pomodoros`;
+        cell.dataset.level = String(lv);
         col.appendChild(cell);
+        heatmapCells.push(cell);
       });
       heatmapEl.appendChild(col);
     });
   }
 
+  function updateHeatmapTitles() {
+    heatmapCells.forEach((cell) => {
+      const count = Number(cell.dataset.level || 0) * 2;
+      cell.title = state.locale === "zh-CN" ? `${count} 颗番茄` : `${count} Pomodoros`;
+    });
+  }
+
   /* ==========================================================================
-     7. Real Screenshots Lightbox
+     7. Real Screenshots Lightbox (Native HTML Dialog)
      ========================================================================== */
   const lightbox = document.getElementById("shotLightbox");
   const lightboxImg = document.getElementById("lightboxImg");
@@ -873,27 +1048,25 @@
     lightboxCaption.textContent = `${t(item.titleKey)} — ${t(item.descKey)}`;
   }
 
-  function openLightbox(index) {
+  function openLightbox(index, triggerEl) {
     state.lightboxIndex = (index + SCREENSHOTS.length) % SCREENSHOTS.length;
-    state.lightboxOpen = true;
     updateLightboxUI();
-    if (lightbox) {
-      lightbox.classList.add("is-open");
-      lightbox.setAttribute("aria-hidden", "false");
+    if (!lightbox) return;
+    if (!lightbox.open) {
+      state.lightboxTrigger = triggerEl || document.activeElement;
+      state.lightboxOpen = true;
+      lightbox.showModal();
     }
   }
 
   function closeLightbox() {
-    state.lightboxOpen = false;
-    if (lightbox) {
-      lightbox.classList.remove("is-open");
-      lightbox.setAttribute("aria-hidden", "true");
-    }
+    if (!lightbox || !lightbox.open) return;
+    lightbox.close();
   }
 
   document.querySelectorAll("[data-shot-index]").forEach((card) => {
     card.addEventListener("click", () => {
-      openLightbox(Number(card.getAttribute("data-shot-index")));
+      openLightbox(Number(card.getAttribute("data-shot-index")), card);
     });
   });
 
@@ -908,14 +1081,42 @@
     lightbox.addEventListener("click", (ev) => {
       if (ev.target === lightbox) closeLightbox();
     });
+    lightbox.addEventListener("keydown", (ev) => {
+      if (!lightbox.open) return;
+      if (ev.key === "Tab") {
+        const focusables = Array.from(
+          lightbox.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        );
+        if (focusables.length) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (ev.shiftKey && (document.activeElement === first || !lightbox.contains(document.activeElement))) {
+            ev.preventDefault();
+            last.focus();
+          } else if (!ev.shiftKey && document.activeElement === last) {
+            ev.preventDefault();
+            first.focus();
+          }
+        }
+        return;
+      }
+      if (ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        openLightbox(state.lightboxIndex - 1);
+      } else if (ev.key === "ArrowRight") {
+        ev.preventDefault();
+        openLightbox(state.lightboxIndex + 1);
+      }
+    });
+    lightbox.addEventListener("close", () => {
+      state.lightboxOpen = false;
+      const trigger = state.lightboxTrigger;
+      state.lightboxTrigger = null;
+      if (trigger && typeof trigger.focus === "function" && trigger.isConnected) {
+        trigger.focus();
+      }
+    });
   }
-
-  document.addEventListener("keydown", (ev) => {
-    if (!state.lightboxOpen) return;
-    if (ev.key === "Escape") closeLightbox();
-    if (ev.key === "ArrowLeft") openLightbox(state.lightboxIndex - 1);
-    if (ev.key === "ArrowRight") openLightbox(state.lightboxIndex + 1);
-  });
 
   /* ==========================================================================
      8. Scroll Reveal Observer
