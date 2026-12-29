@@ -6,6 +6,7 @@ import {
   isMyGoRuntime,
 } from "../bridge";
 import { useI18n, type Messages } from "../i18n";
+import { useTimerSelector } from "../stores/timerStore";
 import type { AppearanceMode, AppStatePayload, BreakGuideKind, BreakGuideMode } from "../types";
 import {
   BREATHING_TOTAL_MS,
@@ -105,6 +106,30 @@ function CheckIcon() {
     </svg>
   );
 }
+
+const BreakGuideRemainingPill: React.FC<{ preview: boolean; paused: boolean }> = ({
+  preview,
+  paused,
+}) => {
+  const { t } = useI18n();
+  const breakRemaining = useTimerSelector((timer) =>
+    !preview && (timer.state === "shortBreak" || timer.state === "longBreak" || timer.state === "paused")
+      ? formatMMSS(timer.remainingSeconds)
+      : "",
+  );
+  if (!breakRemaining) return null;
+  return (
+    <span
+      className="break-guide-remaining tabular-nums"
+      title={t("breakGuide.breakRemaining")}
+      aria-label={`${t("breakGuide.breakRemaining")} ${breakRemaining}`}
+    >
+      {paused && <span className="break-guide-paused">{t("phase.paused")}</span>}
+      <span className="break-guide-remaining-label">{t("breakGuide.breakRemaining")}</span>
+      <span className="break-guide-remaining-time">{breakRemaining}</span>
+    </span>
+  );
+};
 
 export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
   const { t } = useI18n();
@@ -267,10 +292,6 @@ export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
   const orbScale = reduceMotion ? 1 : frame.orbScale;
   const progress = clamp01Display(frame.progress);
   const paused = !preview && timer.state === "paused";
-  const breakRemaining =
-    !preview && (timer.state === "shortBreak" || timer.state === "longBreak" || paused)
-      ? formatMMSS(timer.remainingSeconds)
-      : "";
   const kindLabel = kind === "eyeRest" ? t("breakGuide.kind.eyeRest") : t("breakGuide.kind.breathing");
   const phaseLabel = t(phaseLabelKey(frame.phase));
 
@@ -312,17 +333,7 @@ export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
                 {t("breakGuide.badge.preview")}
               </span>
             )}
-            {breakRemaining && (
-              <span
-                className="break-guide-remaining tabular-nums"
-                title={t("breakGuide.breakRemaining")}
-                aria-label={`${t("breakGuide.breakRemaining")} ${breakRemaining}`}
-              >
-                {paused && <span className="break-guide-paused">{t("phase.paused")}</span>}
-                <span className="break-guide-remaining-label">{t("breakGuide.breakRemaining")}</span>
-                <span className="break-guide-remaining-time">{breakRemaining}</span>
-              </span>
-            )}
+            <BreakGuideRemainingPill preview={preview} paused={paused} />
           </div>
         </header>
 
