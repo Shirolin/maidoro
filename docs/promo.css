@@ -167,6 +167,45 @@ a {
   gap: 10px;
 }
 
+.motion-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid var(--mint-300);
+  color: var(--navy-800);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 rgba(73, 198, 198, 0.16);
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.motion-toggle:hover {
+  border-color: var(--mint-400);
+  background: var(--mint-100);
+  transform: translateY(-1px);
+}
+
+.motion-toggle:active {
+  transform: translateY(1px);
+}
+
+.motion-toggle.is-paused {
+  background: var(--pink-50);
+  border-color: var(--pink-400);
+  color: var(--pink-500);
+  box-shadow: 0 3px 0 rgba(242, 123, 155, 0.18);
+}
+
+.motion-toggle-icon {
+  font-size: 10px;
+  line-height: 1;
+}
+
 .lang-toggle {
   display: inline-flex;
   align-items: center;
@@ -2228,6 +2267,7 @@ a {
   display: flex;
   align-items: center;
   gap: 7px;
+  cursor: pointer;
 }
 
 .kawaii-range {
@@ -2720,25 +2760,38 @@ a {
   color: var(--navy-600);
 }
 
-/* Lightbox Modal */
-.lightbox-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
-  background: rgba(23, 29, 51, 0.82);
-  backdrop-filter: blur(8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
+/* Lightbox Modal (Native HTML Dialog) */
+dialog#shotLightbox {
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: min(1060px, calc(100vw - 48px));
+  width: 100%;
+  max-height: calc(100vh - 48px);
+  overflow: visible;
+  color: inherit;
 }
 
-.lightbox-backdrop.is-open {
+dialog#shotLightbox[open] {
   opacity: 1;
-  pointer-events: auto;
+  animation: dialogFadeIn 0.18s ease;
+}
+
+@keyframes dialogFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+dialog#shotLightbox::backdrop {
+  background: rgba(23, 29, 51, 0.82);
+  backdrop-filter: blur(8px);
 }
 
 .lightbox-dialog {
@@ -3068,6 +3121,60 @@ a {
   .btn-nav-gh {
     display: none;
   }
+  .nav-inner {
+    padding: 8px 14px;
+    gap: 8px;
+  }
+  .nav-actions {
+    gap: 6px;
+  }
+  .motion-toggle,
+  .lang-toggle,
+  .btn-nav-dl {
+    padding: 5px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 520px) {
+  .nav-brand span {
+    display: none;
+  }
+}
+
+.motion-toggle:focus-visible,
+.lang-toggle:focus-visible,
+.outfit-tab:focus-visible,
+.preset-btn:focus-visible,
+.stage-action-btn:focus-visible,
+.shot-card:focus-visible,
+.lightbox-close:focus-visible,
+.lightbox-nav:focus-visible,
+.kawaii-range:focus-visible {
+  outline: 3px solid var(--pink-500);
+  outline-offset: 2px;
+}
+
+[data-motion="paused"] {
+  scroll-behavior: auto;
+}
+
+[data-motion="paused"] *,
+[data-motion="paused"] *::before,
+[data-motion="paused"] *::after {
+  animation-play-state: paused !important;
+  transition-duration: 0.001ms !important;
+}
+
+[data-motion="paused"] .reveal-on-scroll {
+  opacity: 1;
+  transform: none;
+}
+
+[data-motion="paused"] dialog#shotLightbox[open] {
+  animation: none !important;
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
