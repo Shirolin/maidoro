@@ -9,6 +9,7 @@ import {
   translate,
 } from "./i18n";
 import type { AppStatePayload } from "./types";
+import { setTimerSnapshot } from "./stores/timerStore";
 import { configureMediaRuntime } from "./utils/theme";
 
 const BreakGuidePage = lazy(() =>
@@ -94,18 +95,15 @@ export const App: React.FC = () => {
     const unsubscribe = onStateUpdate((payload) => {
       if (!active || !payload) return;
       configureMediaRuntime(payload.platform, payload.mediaBaseUrl);
+      setTimerSnapshot(payload.timer);
       setState(payload);
-    });
-
-    const unsubscribeTick = onTimerTick((snapshot) => {
-      if (!active || !snapshot) return;
-      setState((prev) => (prev ? { ...prev, timer: snapshot } : prev));
     });
 
     void GetBootstrap()
       .then((initial) => {
         if (active && initial) {
           configureMediaRuntime(initial.platform, initial.mediaBaseUrl);
+          setTimerSnapshot(initial.timer);
           setState(initial);
         }
       })
@@ -116,9 +114,18 @@ export const App: React.FC = () => {
     return () => {
       active = false;
       unsubscribe();
-      unsubscribeTick();
     };
   }, []);
+
+  useEffect(() => {
+    if (route !== "pet" && route !== "break-guide") {
+      return;
+    }
+    return onTimerTick((snapshot) => {
+      if (!snapshot) return;
+      setTimerSnapshot(snapshot);
+    });
+  }, [route]);
 
   if (!state || !localeReady) {
     return null;

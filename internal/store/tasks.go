@@ -154,23 +154,22 @@ func (s *Store) loadTasksLocked() (TaskQueue, error) {
 	return s.tasks, nil
 }
 
-func (s *Store) saveTasksLocked(q TaskQueue) error {
+func (s *Store) saveTasksLocked(q TaskQueue) {
 	q = normalizeTaskQueue(q)
-	if err := writeJSONAtomic(filepath.Join(s.dir, tasksFileName), q); err != nil {
-		return err
-	}
 	s.tasks, s.tasksLoaded = cloneTaskQueue(q), true
+	s.markDirtyLocked(persistTasks)
+}
+
+// SaveTasks updates the task queue in memory and schedules an atomic write to tasks.json.
+func (s *Store) SaveTasks(q TaskQueue) error {
+	s.mu.Lock()
+	s.saveTasksLocked(q)
+	s.mu.Unlock()
+	s.schedulePersist()
 	return nil
 }
 
-// SaveTasks atomically writes tasks.json.
-func (s *Store) SaveTasks(q TaskQueue) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.saveTasksLocked(q)
-}
-
-// AddTask appends a normalized task and atomically saves the queue.
+// AddTask appends a normalized task and schedules an atomic write to tasks.json.
 func (s *Store) AddTask(input TaskInput, now time.Time) (Task, TaskQueue, error) {
 	title := NormalizeTaskTitle(input.Title)
 	if title == "" {
@@ -178,14 +177,15 @@ func (s *Store) AddTask(input TaskInput, now time.Time) (Task, TaskQueue, error)
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	q, err := s.loadTasksLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return Task{}, TaskQueue{}, err
 	}
 	if len(q.Tasks) >= maxTaskCount {
-		return Task{}, cloneTaskQueue(q), fmt.Errorf("store: task queue is full")
+		out := cloneTaskQueue(q)
+		s.mu.Unlock()
+		return Task{}, out, fmt.Errorf("store: task queue is full")
 	}
 	task := Task{
 		ID:                 fmt.Sprintf("task-%d-%d", now.UnixNano(), len(q.Tasks)+1),
@@ -196,24 +196,28 @@ func (s *Store) AddTask(input TaskInput, now time.Time) (Task, TaskQueue, error)
 	}
 	updated := cloneTaskQueue(q)
 	updated.Tasks = append(updated.Tasks, task)
-	if err := s.saveTasksLocked(updated); err != nil {
-		return Task{}, TaskQueue{}, err
-	}
-	return cloneTask(task), cloneTaskQueue(s.tasks), nil
+	s.saveTasksLocked(updated)
+	outTask := cloneTask(task)
+	outQueue := cloneTaskQueue(s.tasks)
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return outTask, outQueue, nil
 }
 
 // UpdateTask patches title/estimate/tag of an existing task.
 func (s *Store) UpdateTask(id string, patch TaskPatch) (bool, TaskQueue, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	q, err := s.loadTasksLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return false, TaskQueue{}, err
 	}
 	idx := findTaskIndex(q.Tasks, id, false)
 	if idx < 0 {
-		return false, cloneTaskQueue(q), nil
+		out := cloneTaskQueue(q)
+		s.mu.Unlock()
+		return false, out, nil
 	}
 
 	updated := cloneTaskQueue(q)
@@ -221,7 +225,9 @@ func (s *Store) UpdateTask(id string, patch TaskPatch) (bool, TaskQueue, error) 
 	if patch.Title != nil {
 		title := NormalizeTaskTitle(*patch.Title)
 		if title == "" {
-			return false, cloneTaskQueue(q), fmt.Errorf("store: task title is empty")
+			out := cloneTaskQueue(q)
+			s.mu.Unlock()
+			return false, out, fmt.Errorf("store: task title is empty")
 		}
 		t.Title = title
 	}
@@ -232,24 +238,27 @@ func (s *Store) UpdateTask(id string, patch TaskPatch) (bool, TaskQueue, error) 
 		t.Tag = NormalizeTag(*patch.Tag)
 	}
 	updated.Tasks[idx] = t
-	if err := s.saveTasksLocked(updated); err != nil {
-		return false, TaskQueue{}, err
-	}
-	return true, cloneTaskQueue(s.tasks), nil
+	s.saveTasksLocked(updated)
+	outQueue := cloneTaskQueue(s.tasks)
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return true, outQueue, nil
 }
 
 // ToggleTaskDone flips Done, sets/clears CompletedAt, and clears ActiveTaskID when the active task is completed.
 func (s *Store) ToggleTaskDone(id string, now time.Time) (task Task, found bool, becameDone bool, q TaskQueue, err error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	loaded, err := s.loadTasksLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return Task{}, false, false, TaskQueue{}, err
 	}
 	idx := findTaskIndex(loaded.Tasks, id, false)
 	if idx < 0 {
-		return Task{}, false, false, cloneTaskQueue(loaded), nil
+		out := cloneTaskQueue(loaded)
+		s.mu.Unlock()
+		return Task{}, false, false, out, nil
 	}
 
 	updated := cloneTaskQueue(loaded)
@@ -266,24 +275,28 @@ func (s *Store) ToggleTaskDone(id string, now time.Time) (task Task, found bool,
 		t.CompletedAt = nil
 	}
 	updated.Tasks[idx] = t
-	if err := s.saveTasksLocked(updated); err != nil {
-		return Task{}, false, false, TaskQueue{}, err
-	}
-	return cloneTask(t), true, becameDone, cloneTaskQueue(s.tasks), nil
+	s.saveTasksLocked(updated)
+	outTask := cloneTask(t)
+	outQueue := cloneTaskQueue(s.tasks)
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return outTask, true, becameDone, outQueue, nil
 }
 
 // DeleteTask removes a task by ID and clears ActiveTaskID if it matched.
 func (s *Store) DeleteTask(id string) (bool, TaskQueue, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	q, err := s.loadTasksLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return false, TaskQueue{}, err
 	}
 	idx := findTaskIndex(q.Tasks, id, false)
 	if idx < 0 {
-		return false, cloneTaskQueue(q), nil
+		out := cloneTaskQueue(q)
+		s.mu.Unlock()
+		return false, out, nil
 	}
 
 	updated := cloneTaskQueue(q)
@@ -291,19 +304,20 @@ func (s *Store) DeleteTask(id string) (bool, TaskQueue, error) {
 	if updated.ActiveTaskID == id {
 		updated.ActiveTaskID = ""
 	}
-	if err := s.saveTasksLocked(updated); err != nil {
-		return false, TaskQueue{}, err
-	}
-	return true, cloneTaskQueue(s.tasks), nil
+	s.saveTasksLocked(updated)
+	outQueue := cloneTaskQueue(s.tasks)
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return true, outQueue, nil
 }
 
 // ReorderTasks reorders by ids, keeping remaining tasks in original relative order at the end.
 func (s *Store) ReorderTasks(ids []string) (TaskQueue, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	q, err := s.loadTasksLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return TaskQueue{}, err
 	}
 	byID := make(map[string]Task, len(q.Tasks))
@@ -330,19 +344,20 @@ func (s *Store) ReorderTasks(ids []string) (TaskQueue, error) {
 		ordered = append(ordered, t)
 	}
 	q.Tasks = ordered
-	if err := s.saveTasksLocked(q); err != nil {
-		return TaskQueue{}, err
-	}
-	return cloneTaskQueue(s.tasks), nil
+	s.saveTasksLocked(q)
+	outQueue := cloneTaskQueue(s.tasks)
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return outQueue, nil
 }
 
 // ClearCompletedTasks removes all Done tasks and returns the removed count.
 func (s *Store) ClearCompletedTasks() (int, TaskQueue, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	q, err := s.loadTasksLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return 0, TaskQueue{}, err
 	}
 	kept := make([]Task, 0, len(q.Tasks))
@@ -355,19 +370,20 @@ func (s *Store) ClearCompletedTasks() (int, TaskQueue, error) {
 		kept = append(kept, t)
 	}
 	q.Tasks = kept
-	if err := s.saveTasksLocked(q); err != nil {
-		return 0, TaskQueue{}, err
-	}
-	return removed, cloneTaskQueue(s.tasks), nil
+	s.saveTasksLocked(q)
+	outQueue := cloneTaskQueue(s.tasks)
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return removed, outQueue, nil
 }
 
 // SelectActiveTask sets ActiveTaskID when the task exists and is not done; empty id clears it.
 func (s *Store) SelectActiveTask(id string) (TaskQueue, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	q, err := s.loadTasksLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return TaskQueue{}, err
 	}
 	if id == "" {
@@ -375,10 +391,12 @@ func (s *Store) SelectActiveTask(id string) (TaskQueue, error) {
 	} else if findTaskIndex(q.Tasks, id, true) >= 0 {
 		q.ActiveTaskID = id
 	}
-	if err := s.saveTasksLocked(q); err != nil {
-		return TaskQueue{}, err
-	}
-	return cloneTaskQueue(s.tasks), nil
+	s.saveTasksLocked(q)
+	outQueue := cloneTaskQueue(s.tasks)
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return outQueue, nil
 }
 
 // ActiveTask returns a copy of the currently active non-done task, or nil.
@@ -397,41 +415,48 @@ func (s *Store) ActiveTask() (*Task, error) {
 // IncrementActiveTaskPomodoro increments CompletedPomodoros of the active non-done task by 1.
 func (s *Store) IncrementActiveTaskPomodoro() (*Task, TaskQueue, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	q, err := s.loadTasksLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return nil, TaskQueue{}, err
 	}
 	idx := findTaskIndex(q.Tasks, q.ActiveTaskID, true)
 	if idx < 0 {
-		return nil, cloneTaskQueue(q), nil
+		out := cloneTaskQueue(q)
+		s.mu.Unlock()
+		return nil, out, nil
 	}
 	updated := cloneTaskQueue(q)
 	updated.Tasks[idx].CompletedPomodoros++
-	if err := s.saveTasksLocked(updated); err != nil {
-		return nil, TaskQueue{}, err
-	}
+	s.saveTasksLocked(updated)
 	t := cloneTask(s.tasks.Tasks[idx])
-	return &t, cloneTaskQueue(s.tasks), nil
+	outQueue := cloneTaskQueue(s.tasks)
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return &t, outQueue, nil
 }
 
 // DecrementActiveTaskPomodoro reverses one completed pomodoro on the active task.
 func (s *Store) DecrementActiveTaskPomodoro() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	q, err := s.loadTasksLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return err
 	}
 	idx := findTaskIndex(q.Tasks, q.ActiveTaskID, true)
 	if idx < 0 || q.Tasks[idx].CompletedPomodoros <= 0 {
+		s.mu.Unlock()
 		return nil
 	}
 	updated := cloneTaskQueue(q)
 	updated.Tasks[idx].CompletedPomodoros--
-	return s.saveTasksLocked(updated)
+	s.saveTasksLocked(updated)
+	s.mu.Unlock()
+
+	s.schedulePersist()
+	return nil
 }
 
 func (s *Store) restoreTasksLocked(bundle *TaskQueue, mode string) (TaskQueue, error) {
@@ -445,9 +470,7 @@ func (s *Store) restoreTasksLocked(bundle *TaskQueue, mode string) (TaskQueue, e
 
 	incoming := normalizeTaskQueue(*bundle)
 	if mode == "replace" {
-		if err := s.saveTasksLocked(incoming); err != nil {
-			return TaskQueue{}, err
-		}
+		s.saveTasksLocked(incoming)
 		return s.tasks, nil
 	}
 
@@ -473,8 +496,6 @@ func (s *Store) restoreTasksLocked(bundle *TaskQueue, mode string) (TaskQueue, e
 	if existing.ActiveTaskID == "" && findTaskIndex(merged.Tasks, incoming.ActiveTaskID, true) >= 0 {
 		merged.ActiveTaskID = incoming.ActiveTaskID
 	}
-	if err := s.saveTasksLocked(merged); err != nil {
-		return TaskQueue{}, err
-	}
+	s.saveTasksLocked(merged)
 	return s.tasks, nil
 }

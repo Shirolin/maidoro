@@ -116,9 +116,7 @@ func (c *Controller) undoIdleCompletion(rec store.Record) {
 			log.Printf("maidoro: undo idle task pomodoro: %v", err)
 		}
 	}
-	if err := c.syncDailyNote(time.Now()); err != nil {
-		log.Printf("maidoro: resync daily note after idle undo: %v", err)
-	}
+	c.enqueueDailyNoteSync(time.Now())
 	if c.themeMgr != nil {
 		c.broadcast(nil, nil)
 	}

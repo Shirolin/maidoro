@@ -3,10 +3,12 @@ package plugin
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -164,6 +166,30 @@ func TestPluginHelperProcess(t *testing.T) {
 	case "crash-plugin":
 		time.Sleep(40 * time.Millisecond)
 		os.Exit(1)
+
+	case "log-spam-plugin":
+		const (
+			chunksPerStream = 400
+			chunkSize       = 3220
+		)
+		outChunk := bytes.Repeat([]byte("O"), chunkSize)
+		errChunk := bytes.Repeat([]byte("E"), chunkSize)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < chunksPerStream; i++ {
+				_, _ = os.Stdout.Write(outChunk)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for i := 0; i < chunksPerStream; i++ {
+				_, _ = os.Stderr.Write(errChunk)
+			}
+		}()
+		wg.Wait()
+		os.Exit(0)
 	}
 }
 
@@ -255,6 +281,214 @@ func TestPluginCrashCircuitBreaker(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 	}
 	t.Fatalf("crashing plugin did not trip circuit breaker to StatusErrored: %+v", mgr.List())
+}
+
+func TestRotatingLogWriterConcurrentRotationAndClose(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plugin-concurrent.log")
+	w, err := newRotatingLogWriter(path, maxLogBytes)
+	if err != nil {
+		t.Fatalf("newRotatingLogWriter: %v", err)
+	}
+	defer w.Close()
+	initialFile := w.file
+
+	const (
+		chunksPerGoroutine = 400
+		chunkSize          = 3220
+		expectedBytes      = 2 * chunksPerGoroutine * chunkSize
+	)
+	chunkA := bytes.Repeat([]byte("A"), chunkSize)
+	chunkB := bytes.Repeat([]byte("B"), chunkSize)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < chunksPerGoroutine; i++ {
+			if n, err := w.Write(chunkA); err != nil || n != len(chunkA) {
+				t.Errorf("Write(A) = (%d, %v), want (%d, nil)", n, err, len(chunkA))
+				return
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < chunksPerGoroutine; i++ {
+			if n, err := w.Write(chunkB); err != nil || n != len(chunkB) {
+				t.Errorf("Write(B) = (%d, %v), want (%d, nil)", n, err, len(chunkB))
+				return
+			}
+		}
+	}()
+	wg.Wait()
+
+	w.mu.Lock()
+	rotatedFile := w.file
+	w.mu.Unlock()
+	if rotatedFile == nil {
+		t.Fatal("expected active rotated file handle before Close")
+	}
+	if rotatedFile == initialFile {
+		t.Fatal("expected rotation to replace the initial file handle")
+	}
+	if _, err := initialFile.Write([]byte("x")); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("expected initial file handle to be closed after rotation, got err=%v", err)
+	}
+
+	if err := w.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+	w.mu.Lock()
+	remainingHandle := w.file
+	w.mu.Unlock()
+	if remainingHandle != nil {
+		t.Fatal("expected w.file to be nil after Close")
+	}
+	if _, err := rotatedFile.Write([]byte("x")); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("expected rotated file handle to be closed after Close, got err=%v", err)
+	}
+
+	activeData, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read active log: %v", err)
+	}
+	rotatedData, err := os.ReadFile(path + ".1")
+	if err != nil {
+		t.Fatalf("read rotated log: %v", err)
+	}
+	gotBytes := len(activeData) + len(rotatedData)
+	if gotBytes != expectedBytes {
+		t.Fatalf("dropped bytes during concurrent rotation: got %d (active=%d, rotated=%d), want %d",
+			gotBytes, len(activeData), len(rotatedData), expectedBytes)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove active log after Close: %v", err)
+	}
+	if err := os.Remove(path + ".1"); err != nil {
+		t.Fatalf("remove rotated log after Close: %v", err)
+	}
+}
+
+func TestRotatingLogWriterReopenFailureDiscardsWrites(t *testing.T) {
+	subDir := filepath.Join(t.TempDir(), "logs")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(subDir, "plugin-fail.log")
+	w, err := newRotatingLogWriter(path, 16)
+	if err != nil {
+		t.Fatalf("newRotatingLogWriter: %v", err)
+	}
+	defer w.Close()
+
+	first := bytes.Repeat([]byte("x"), 32)
+	if n, err := w.Write(first); err != nil || n != len(first) {
+		t.Fatalf("initial Write = (%d, %v), want (%d, nil)", n, err, len(first))
+	}
+
+	// Point path into a nonexistent directory so reopening after rotation fails on all platforms.
+	w.mu.Lock()
+	w.path = filepath.Join(t.TempDir(), "missing", "plugin-fail.log")
+	w.mu.Unlock()
+
+	second := bytes.Repeat([]byte("y"), 32)
+	if n, err := w.Write(second); err != nil || n != len(second) {
+		t.Fatalf("Write during reopen failure = (%d, %v), want (%d, nil)", n, err, len(second))
+	}
+	w.mu.Lock()
+	handle := w.file
+	w.mu.Unlock()
+	if handle != nil {
+		t.Fatal("expected file handle to be nil after reopen failure")
+	}
+
+	// Subsequent writes must keep discarding without error.
+	if n, err := w.Write(second); err != nil || n != len(second) {
+		t.Fatalf("Write after reopen failure = (%d, %v), want (%d, nil)", n, err, len(second))
+	}
+}
+
+func TestPluginConcurrentStdoutStderrLogRotation(t *testing.T) {
+	dir := t.TempDir()
+	pluginDir := filepath.Join(dir, "plugins", "log-spam-plugin")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "helper.exe"), src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := Manifest{
+		SchemaVersion: 1,
+		ID:            "log-spam-plugin",
+		Name:          "LogSpam",
+		Version:       "0.1.0",
+		Command:       "helper.exe",
+		Args:          []string{"-test.run=TestPluginHelperProcess"},
+	}
+	raw, _ := json.Marshal(manifest)
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := NewManager(Options{
+		DataDir:  dir,
+		ScanDirs: []string{filepath.Join(dir, "plugins")},
+		Locale:   "en-US",
+	})
+	mgr.backoffFn = func(int) time.Duration { return time.Hour }
+	defer mgr.Stop()
+
+	if err := mgr.Enable("log-spam-plugin", true); err != nil {
+		t.Fatalf("Enable: %v", err)
+	}
+
+	mgr.mu.Lock()
+	inst := mgr.instances["log-spam-plugin"]
+	mgr.mu.Unlock()
+	if inst == nil {
+		t.Fatal("expected plugin instance to be registered")
+	}
+
+	select {
+	case <-inst.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for log-spam-plugin to exit")
+	}
+
+	if inst.logWriter == nil {
+		t.Fatal("expected instance to hold rotatingLogWriter")
+	}
+	inst.logWriter.mu.Lock()
+	remainingHandle := inst.logWriter.file
+	inst.logWriter.mu.Unlock()
+	if remainingHandle != nil {
+		t.Fatal("expected logWriter handle to be closed before inst.done closes")
+	}
+
+	logPath := filepath.Join(dir, "logs", "plugin-log-spam-plugin.log")
+	activeData, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read active log: %v", err)
+	}
+	rotatedData, err := os.ReadFile(logPath + ".1")
+	if err != nil {
+		t.Fatalf("read rotated log: %v", err)
+	}
+
+	const expectedBytes = 2 * 400 * 3220
+	gotBytes := len(activeData) + len(rotatedData)
+	if gotBytes != expectedBytes {
+		t.Fatalf("dropped bytes across plugin stdout/stderr rotation: got %d (active=%d, rotated=%d), want %d",
+			gotBytes, len(activeData), len(rotatedData), expectedBytes)
+	}
 }
 
 func mustLog(m *Manager, id string) string {
