@@ -23,11 +23,16 @@ func newProfileRPC(t *testing.T, cfg store.Settings) *AppRPC {
 		t.Fatalf("LoadSettings: %v", err)
 	}
 	eng := timer.New(timer.Options{Settings: loaded})
-	return &AppRPC{c: &Controller{
+	c := &Controller{
 		store:    st,
 		engine:   eng,
 		settings: loaded,
-	}}
+	}
+	t.Cleanup(func() {
+		c.flushDailyNoteSync()
+		_ = st.Flush()
+	})
+	return &AppRPC{c: c}
 }
 
 func TestSaveFocusProfileCreateEditAndValidation(t *testing.T) {

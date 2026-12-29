@@ -12,6 +12,7 @@ func TestOnRecordActiveTaskAssociation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store.New: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Flush() })
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	task, _, err := st.AddTask(store.TaskInput{
 		Title:              "写队列",

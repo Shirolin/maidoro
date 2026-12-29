@@ -82,6 +82,7 @@ func TestOnRecordAutoSyncsOnlyCompletedFocus(t *testing.T) {
 		Completed:     true,
 		Tag:           "coding",
 	})
+	rpc.c.flushDailyNoteSync()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("expected auto-synced note: %v", err)
@@ -108,5 +109,74 @@ func TestGetDailyMarkdownReturnsLocalizedReport(t *testing.T) {
 	md := rpc.GetDailyMarkdown()
 	if !strings.HasPrefix(md, "## Maidoro 专注日报（") {
 		t.Fatalf("unexpected markdown: %q", md)
+	}
+}
+
+func TestShutdownDrainsStoreAndDailyNoteSync(t *testing.T) {
+	storeDir := t.TempDir()
+	notesDir := t.TempDir()
+	st, err := store.New(storeDir)
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+
+	cfg := store.DefaultSettings()
+	cfg.Language = "en"
+	cfg.NoteSync = store.NoteSyncSettings{
+		Enabled:          true,
+		Dir:              notesDir,
+		FilenameTemplate: "YYYY-MM-DD.md",
+	}
+	if err := st.SaveSettings(cfg); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	now := time.Now()
+	task, _, err := st.AddTask(store.TaskInput{Title: "Finish release", EstimatedPomodoros: 2, Tag: "release"}, now)
+	if err != nil {
+		t.Fatalf("AddTask: %v", err)
+	}
+	if _, err := st.SelectActiveTask(task.ID); err != nil {
+		t.Fatalf("SelectActiveTask: %v", err)
+	}
+
+	c := &Controller{
+		store:       st,
+		settings:    cfg,
+		windowState: store.DefaultWindowState(),
+	}
+
+	c.onRecord(store.Record{
+		ID:            "shutdown-drain-1",
+		StartedAt:     now.Add(-25 * time.Minute),
+		EndedAt:       now,
+		Phase:         store.PhaseFocus,
+		ActualSeconds: 1500,
+		Completed:     true,
+		Tag:           "release",
+	})
+
+	// Shutdown must drain both the daily-note background worker and all dirty store files.
+	c.Shutdown()
+
+	notePath := filepath.Join(notesDir, now.Format("2006-01-02")+".md")
+	noteBytes, err := os.ReadFile(notePath)
+	if err != nil {
+		t.Fatalf("expected daily note to be flushed on Shutdown: %v", err)
+	}
+	if !strings.Contains(string(noteBytes), "`#release`") {
+		t.Fatalf("expected synced record tag in daily note:\n%s", noteBytes)
+	}
+
+	reopened, err := store.New(storeDir)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	recs, err := reopened.LoadRecords()
+	if err != nil || len(recs) != 1 || recs[0].ID != "shutdown-drain-1" {
+		t.Fatalf("expected flushed record on disk, got %+v err=%v", recs, err)
+	}
+	tasks, err := reopened.LoadTasks()
+	if err != nil || len(tasks.Tasks) != 1 || tasks.Tasks[0].CompletedPomodoros != 1 {
+		t.Fatalf("expected flushed task pomodoro on disk, got %+v err=%v", tasks, err)
 	}
 }

@@ -51,6 +51,60 @@ func (c *Controller) syncDailyNote(now time.Time) error {
 	return err
 }
 
+// enqueueDailyNoteSync schedules an asynchronous daily-note sync on a coalesced
+// single-worker goroutine so timer callbacks never block on note file I/O.
+func (c *Controller) enqueueDailyNoteSync(now time.Time) {
+	if c.store == nil {
+		return
+	}
+	c.mu.Lock()
+	enabled := c.settings.NoteSync.Enabled && strings.TrimSpace(c.settings.NoteSync.Dir) != ""
+	c.mu.Unlock()
+	if !enabled {
+		return
+	}
+
+	c.noteSyncMu.Lock()
+	c.noteSyncTime = now
+	c.noteSyncPending = true
+	if !c.noteSyncRunning {
+		c.noteSyncRunning = true
+		done := make(chan struct{})
+		c.noteSyncDone = done
+		go c.runDailyNoteSyncWorker(done)
+	}
+	c.noteSyncMu.Unlock()
+}
+
+func (c *Controller) runDailyNoteSyncWorker(done chan struct{}) {
+	defer close(done)
+	for {
+		c.noteSyncMu.Lock()
+		if !c.noteSyncPending {
+			c.noteSyncRunning = false
+			c.noteSyncMu.Unlock()
+			return
+		}
+		now := c.noteSyncTime
+		c.noteSyncPending = false
+		c.noteSyncMu.Unlock()
+
+		if err := c.syncDailyNote(now); err != nil {
+			log.Printf("maidoro: sync daily note failed: %v", err)
+		}
+	}
+}
+
+func (c *Controller) flushDailyNoteSync() {
+	c.noteSyncMu.Lock()
+	done := c.noteSyncDone
+	running := c.noteSyncRunning
+	c.noteSyncMu.Unlock()
+	if running && done != nil {
+		<-done
+	}
+}
+
 // GetDailyMarkdown returns today's localized Markdown focus report.
 func (a *AppRPC) GetDailyMarkdown() string {
 	a.c.mu.Lock()
