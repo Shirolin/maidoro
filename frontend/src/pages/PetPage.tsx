@@ -1244,6 +1244,9 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     const root = viewportRef.current;
     if (!root) return;
 
+    if (!windowState.clickThrough && state.petVisible !== false) {
+      lastRectsKeyRef.current = "";
+    }
     scheduleSyncInputRegions();
 
     const ro = new ResizeObserver(() => scheduleSyncInputRegions());
@@ -1261,7 +1264,16 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         window.clearTimeout(syncTimerRef.current);
       }
     };
-  }, [scheduleSyncInputRegions, bubbleText, hovered, tagPickerOpen, scale, windowState.miniMode]);
+  }, [
+    scheduleSyncInputRegions,
+    bubbleText,
+    hovered,
+    tagPickerOpen,
+    scale,
+    windowState.miniMode,
+    windowState.clickThrough,
+    state.petVisible,
+  ]);
 
   // Trigger poke visual + rapid-poke easter egg + IPC
   const triggerPoke = useCallback(
