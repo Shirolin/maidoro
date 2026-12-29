@@ -669,7 +669,11 @@ export const PetMediaCrossfade = forwardRef<HTMLDivElement, PetMediaCrossfadePro
             preload="auto"
             style={{ background: "transparent" }}
             onLoadedData={(e) => {
-              if (slot.prewarm || pausedRef.current) return;
+              if (slot.prewarm) return;
+              if (pausedRef.current) {
+                if (isIncomingLayer) markIncomingReady(slotIdx, slot.key);
+                return;
+              }
               const video = e.currentTarget;
               const playPromise = video.play();
               if (playPromise && typeof playPromise.then === "function") {

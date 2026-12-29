@@ -104,6 +104,8 @@ export interface Messages {
   "pet.ambientOnFollowFocus": string;
   "pet.ambientOff": string;
   "pet.ambientOn": string;
+  "pet.pauseMotion": string;
+  "pet.resumeMotion": string;
   "pet.customAudioMissing": string;
   "pet.modeCountdownShort": string;
   "pet.modeCountdownTitle": string;

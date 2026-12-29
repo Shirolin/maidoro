@@ -93,6 +93,8 @@ export const zhTW: Messages = {
   "pet.ambientOnFollowFocus": "白噪音已開啟（專注時自動淡入）",
   "pet.ambientOff": "關閉白噪音",
   "pet.ambientOn": "開啟白噪音",
+  "pet.pauseMotion": "暫停桌寵動畫",
+  "pet.resumeMotion": "恢復桌寵動畫",
   "pet.customAudioMissing": "本機音軌播不出來呢，內建白噪音還在，不受影響。",
   "pet.modeCountdownShort": "經典倒數",
   "pet.modeCountdownTitle": "依設定時長倒數，結束後自動進入休息",

@@ -93,6 +93,8 @@ export const zhCN: Messages = {
   "pet.ambientOnFollowFocus": "白噪音已开启（专注时自动淡入）",
   "pet.ambientOff": "关闭白噪音",
   "pet.ambientOn": "开启白噪音",
+  "pet.pauseMotion": "暂停桌宠动画",
+  "pet.resumeMotion": "恢复桌宠动画",
   "pet.customAudioMissing": "本地音轨播不出来呢，内置白噪音还在，不受影响。",
   "pet.modeCountdownShort": "经典倒计时",
   "pet.modeCountdownTitle": "按设定时长倒计时，结束后自动进入休息",

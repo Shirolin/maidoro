@@ -23,6 +23,8 @@ import {
 } from "../utils/theme";
 import { copyTextToClipboard } from "../utils/clipboard";
 import { usePetTransition } from "../utils/usePetTransition";
+import { useRovingTabindex } from "../utils/useRovingTabindex";
+import { toggleButtonAriaProps } from "./AriaWidgets";
 import { PetMediaCrossfade, type MediaDebugOptions } from "./PetMediaCrossfade";
 
 interface MotionDebugPanelProps {
@@ -727,6 +729,22 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
     </div>
   );
 
+  const activeClipIndex = useMemo(() => {
+    if (!activeClip) return 0;
+    const idx = clips.findIndex((c) => c.id === activeClip.id);
+    return idx >= 0 ? idx : 0;
+  }, [clips, activeClip]);
+
+  const clipListboxRoving = useRovingTabindex<HTMLButtonElement>({
+    count: clips.length,
+    activeIndex: activeClipIndex,
+    orientation: "vertical",
+    onNavigate: (nextIdx) => {
+      const target = clips[nextIdx];
+      if (target) setSelectedClipId(target.id);
+    },
+  });
+
   return (
     <div className="motion-panel">
       {/* 1. Interactive Preview Stage & Dual Control Modes */}
@@ -747,6 +765,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
             <button
               type="button"
               className={`mode-seg-btn${controlMode === "state" ? " is-active" : ""}`}
+              {...toggleButtonAriaProps(controlMode === "state")}
               onClick={() => setControlMode("state")}
             >
               {t("motion.modeState")}
@@ -754,6 +773,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
             <button
               type="button"
               className={`mode-seg-btn${controlMode === "clip" ? " is-active" : ""}`}
+              {...toggleButtonAriaProps(controlMode === "clip")}
               onClick={() => {
                 clearPreviewRun(true);
                 setControlMode("clip");
@@ -767,6 +787,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
             <button
               type="button"
               className={`mode-seg-btn${stageBg === "checker" ? " is-active" : ""}`}
+              {...toggleButtonAriaProps(stageBg === "checker")}
               onClick={() => setStageBg("checker")}
             >
               {t("motion.bgChecker")}
@@ -774,6 +795,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
             <button
               type="button"
               className={`mode-seg-btn${stageBg === "white" ? " is-active" : ""}`}
+              {...toggleButtonAriaProps(stageBg === "white")}
               onClick={() => setStageBg("white")}
             >
               {t("motion.bgWhite")}
@@ -974,6 +996,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                           type="button"
                           title={hideCode ? `${label} (${st.id})` : undefined}
                           className={`motion-state-btn${isActive ? " is-active" : ""}`}
+                          {...toggleButtonAriaProps(isActive)}
                           onClick={() => handleSelectState(st.id)}
                         >
                           <span className="motion-state-btn-text">
@@ -981,7 +1004,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                             {!hideCode && <span className="motion-state-code">{st.id}</span>}
                           </span>
                           {(hasEnter || hasExit) && (
-                            <span className="motion-tr-badges" aria-label={t("motion.hasTransitionsAria")}>
+                            <span className="motion-tr-badges" role="group" aria-label={t("motion.hasTransitionsAria")}>
                               {hasEnter && <span className="motion-tr-badge" title={t("motion.enterTitle")}>E</span>}
                               {hasExit && (
                                 <span className="motion-tr-badge is-exit" title={t("motion.exitTitle")}>
@@ -1019,6 +1042,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                           key={id}
                           type="button"
                           className={`motion-scenario-btn${isSelected ? " is-active" : ""}`}
+                          {...toggleButtonAriaProps(isSelected)}
                           onClick={() => startPreviewScenario(id, false)}
                         >
                           <span>{scenarioLabel(id)}</span>
@@ -1044,13 +1068,14 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                     <span className="card-hint">loop / enter / exit</span>
                   </div>
                   <div className="motion-clip-list" role="listbox" aria-label={t("motion.selectClipAria")}>
-                    {clips.map((clip) => (
+                    {clips.map((clip, idx) => (
                       <button
                         key={clip.id}
                         type="button"
                         role="option"
                         aria-selected={activeClip?.id === clip.id}
                         className={`motion-clip-item${activeClip?.id === clip.id ? " is-active" : ""}`}
+                        {...clipListboxRoving.getItemProps(idx)}
                         onClick={() => setSelectedClipId(clip.id)}
                       >
                         <span className={`motion-clip-kind is-${clip.kind}`}>{clip.kind}</span>
@@ -1100,6 +1125,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
                           key={spd}
                           type="button"
                           className={`mode-seg-btn${clipSpeed === spd ? " is-active" : ""}`}
+                          {...toggleButtonAriaProps(clipSpeed === spd)}
                           onClick={() => setClipSpeed(spd)}
                         >
                           {spd}x
@@ -1188,6 +1214,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               <button
                 type="button"
                 className={`mode-seg-btn${dissolve === "staggered" ? " is-active" : ""}`}
+                {...toggleButtonAriaProps(dissolve === "staggered")}
                 onClick={() => setDissolve("staggered")}
               >
                 {t("motion.dissolveStaggered")}
@@ -1195,6 +1222,7 @@ export const MotionDebugPanel: React.FC<MotionDebugPanelProps> = ({
               <button
                 type="button"
                 className={`mode-seg-btn${dissolve === "linear" ? " is-active" : ""}`}
+                {...toggleButtonAriaProps(dissolve === "linear")}
                 onClick={() => setDissolve("linear")}
               >
                 {t("motion.dissolveLinear")}

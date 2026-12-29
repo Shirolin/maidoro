@@ -93,6 +93,8 @@ export const en: Messages = {
   "pet.ambientOnFollowFocus": "Ambient sound on (auto fades in during focus)",
   "pet.ambientOff": "Turn off ambient sound",
   "pet.ambientOn": "Turn on ambient sound",
+  "pet.pauseMotion": "Pause pet animations",
+  "pet.resumeMotion": "Resume pet animations",
   "pet.customAudioMissing": "I couldn't play that local track. The built-in sounds are still here.",
   "pet.modeCountdownShort": "Classic Countdown",
   "pet.modeCountdownTitle": "Count down by configured focus duration",

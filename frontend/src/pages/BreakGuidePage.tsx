@@ -16,6 +16,7 @@ import {
 } from "../utils/breakGuide";
 import { formatMMSS } from "../utils/format";
 import { resolveThemeColors } from "../utils/theme";
+import { usePrefersReducedMotion } from "../utils/usePrefersReducedMotion";
 import "../styles/break-guide.css";
 
 interface BreakGuidePageProps {
@@ -160,9 +161,7 @@ export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
   const [systemDark, setSystemDark] = useState<boolean>(
     () => window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
-  const [reduceMotion, setReduceMotion] = useState<boolean>(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const reduceMotion = usePrefersReducedMotion();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const lastRectsKeyRef = useRef("");
   const syncTimerRef = useRef<number | null>(null);
@@ -172,16 +171,11 @@ export const BreakGuidePage: React.FC<BreakGuidePageProps> = ({ state }) => {
 
   useEffect(() => {
     const darkMql = window.matchMedia("(prefers-color-scheme: dark)");
-    const motionMql = window.matchMedia("(prefers-reduced-motion: reduce)");
     const onDark = (e: MediaQueryListEvent) => setSystemDark(e.matches);
-    const onMotion = (e: MediaQueryListEvent) => setReduceMotion(e.matches);
     setSystemDark(darkMql.matches);
-    setReduceMotion(motionMql.matches);
     darkMql.addEventListener("change", onDark);
-    motionMql.addEventListener("change", onMotion);
     return () => {
       darkMql.removeEventListener("change", onDark);
-      motionMql.removeEventListener("change", onMotion);
     };
   }, []);
 

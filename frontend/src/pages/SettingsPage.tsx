@@ -44,6 +44,9 @@ import {
 } from "../bridge";
 import { AccessibleField } from "../components/AccessibleField";
 import { OctopusMark } from "../components/OctopusMark";
+import { navCurrentAriaProps, toggleButtonAriaProps } from "../components/AriaWidgets";
+import { usePrefersReducedMotion } from "../utils/usePrefersReducedMotion";
+import { useRovingTabindex } from "../utils/useRovingTabindex";
 import type {
   Achievement,
   AmbientSettings,
@@ -758,6 +761,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     focusSeconds: number;
     completedRounds: number;
   } | null>(null);
+  const [focusedHeatDate, setFocusedHeatDate] = useState<string | null>(null);
+  const heatmapCellRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [recordingField, setRecordingField] = useState<HotkeyField | null>(null);
   const [newTagInput, setNewTagInput] = useState("");
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -2534,6 +2540,119 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
     );
   };
 
+  const headerTabRoving = useRovingTabindex<HTMLButtonElement>({
+    count: 2,
+    activeIndex: tab === "settings" ? 0 : 1,
+    orientation: "horizontal",
+    onNavigate: (nextIdx) => setTab(nextIdx === 0 ? "settings" : "stats"),
+  });
+
+  const activeThemeIndex = useMemo(() => {
+    const idx = themes.findIndex((th) => th.id === settings.activeTheme);
+    return idx >= 0 ? idx : 0;
+  }, [themes, settings.activeTheme]);
+
+  const themeRadioRoving = useRovingTabindex<HTMLButtonElement>({
+    count: themes.length,
+    activeIndex: activeThemeIndex,
+    orientation: "both",
+    onNavigate: (nextIdx) => {
+      const th = themes[nextIdx];
+      if (th && settings.activeTheme !== th.id) {
+        patchSettings({ activeTheme: th.id });
+      }
+    },
+  });
+
+  const defaultFocusedHeatDate = useMemo(() => {
+    if (heatmapDays.length === 0) return null;
+    if (focusedHeatDate && heatmapDays.some((d) => d.date === focusedHeatDate)) {
+      return focusedHeatDate;
+    }
+    if (heatmapDays.some((d) => d.date === todayDateStr)) {
+      return todayDateStr;
+    }
+    return heatmapDays[heatmapDays.length - 1]?.date ?? null;
+  }, [heatmapDays, focusedHeatDate, todayDateStr]);
+
+  const handleHeatmapKeyDown = useCallback(
+    (colIdx: number, rowIdx: number, event: React.KeyboardEvent<HTMLButtonElement>) => {
+      const totalCols = heatmapWeeks.length;
+      if (totalCols === 0) return;
+
+      const focusDate = (date: string) => {
+        setFocusedHeatDate(date);
+        const btn = heatmapCellRefs.current.get(date);
+        if (btn) btn.focus();
+      };
+
+      const findInCol = (c: number, preferredRow: number, dir: 1 | -1): string | null => {
+        const col = heatmapWeeks[c];
+        if (!col) return null;
+        if (col[preferredRow]) return col[preferredRow]!.date;
+        for (let offset = 1; offset < 7; offset++) {
+          const r1 = preferredRow + offset * dir;
+          if (r1 >= 0 && r1 < 7 && col[r1]) return col[r1]!.date;
+          const r2 = preferredRow - offset * dir;
+          if (r2 >= 0 && r2 < 7 && col[r2]) return col[r2]!.date;
+        }
+        return null;
+      };
+
+      let targetDate: string | null = null;
+      if (event.key === "ArrowUp") {
+        let flat = colIdx * 7 + rowIdx - 1;
+        while (flat >= 0) {
+          const d = heatmapWeeks[Math.floor(flat / 7)]?.[flat % 7];
+          if (d) {
+            targetDate = d.date;
+            break;
+          }
+          flat--;
+        }
+      } else if (event.key === "ArrowDown") {
+        let flat = colIdx * 7 + rowIdx + 1;
+        const maxFlat = totalCols * 7;
+        while (flat < maxFlat) {
+          const d = heatmapWeeks[Math.floor(flat / 7)]?.[flat % 7];
+          if (d) {
+            targetDate = d.date;
+            break;
+          }
+          flat++;
+        }
+      } else if (event.key === "ArrowLeft") {
+        for (let c = colIdx - 1; c >= 0; c--) {
+          const found = findInCol(c, rowIdx, -1);
+          if (found) {
+            targetDate = found;
+            break;
+          }
+        }
+      } else if (event.key === "ArrowRight") {
+        for (let c = colIdx + 1; c < totalCols; c++) {
+          const found = findInCol(c, rowIdx, 1);
+          if (found) {
+            targetDate = found;
+            break;
+          }
+        }
+      } else if (event.key === "Home") {
+        targetDate = heatmapDays[0]?.date ?? null;
+      } else if (event.key === "End") {
+        targetDate = heatmapDays[heatmapDays.length - 1]?.date ?? null;
+      } else {
+        return;
+      }
+
+      if (targetDate) {
+        event.preventDefault();
+        focusDate(targetDate);
+      }
+    },
+    [heatmapWeeks, heatmapDays],
+  );
+
   return (
     <div className="settings-shell" data-appearance={effectiveDark ? "dark" : "light"}>
       <header
@@ -2555,19 +2674,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
 
         <nav className="settings-tabs" role="tablist" aria-label={t("settings.tabsAria")}>
           <button
+            id="settings-tab-settings"
             type="button"
             role="tab"
             aria-selected={tab === "settings"}
+            aria-controls="settings-tabpanel-settings"
             className={`settings-tab${tab === "settings" ? " is-active" : ""}`}
+            {...headerTabRoving.getItemProps(0)}
             onClick={() => setTab("settings")}
           >
             {t("settings.tabSettings")}
           </button>
           <button
+            id="settings-tab-stats"
             type="button"
             role="tab"
             aria-selected={tab === "stats"}
+            aria-controls="settings-tabpanel-stats"
             className={`settings-tab${tab === "stats" ? " is-active" : ""}`}
+            {...headerTabRoving.getItemProps(1)}
             onClick={() => setTab("stats")}
           >
             {t("settings.tabStats")}
@@ -2592,7 +2717,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
             </div>
           )}
 
-          <div className="window-controls" aria-label={t("settings.winControlsAria")}>
+          <div className="window-controls" role="group" aria-label={t("settings.winControlsAria")}>
             <button
               type="button"
               className="win-ctrl-btn"
@@ -2631,7 +2756,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
       </header>
 
       {tab === "settings" ? (
-        <div className="settings-workspace">
+        <div
+          id="settings-tabpanel-settings"
+          role="tabpanel"
+          aria-labelledby="settings-tab-settings"
+          className="settings-workspace"
+        >
           <aside className="settings-sidebar" aria-label={t("settings.sidebarAria")}>
             <div className="sidebar-search">
               <span className="sidebar-search-icon" aria-hidden="true">
@@ -2731,6 +2861,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 type="button"
                 title={item.label}
                 className={`sidebar-nav-btn${!matchedCards && section === item.id ? " is-active" : ""}`}
+                {...navCurrentAriaProps(!matchedCards && section === item.id)}
                 onClick={() => {
                   setSearchQuery("");
                   setSection(item.id);
@@ -2815,6 +2946,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                             key={opt.value}
                             type="button"
                             className={`mode-seg-btn${appearance === opt.value ? " is-active" : ""}`}
+                            {...toggleButtonAriaProps(appearance === opt.value)}
                             onClick={() => patchSettings({ appearance: opt.value })}
                           >
                             {opt.label}
@@ -2933,7 +3065,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       </div>
 
                       <div className="theme-card-grid" role="radiogroup" aria-label={t("settings.appearance.themePickerAria")}>
-                        {themes.map((th) => {
+                        {themes.map((th, themeIdx) => {
                           const isActive = settings.activeTheme === th.id;
                           const previewUrl = th.preview
                             ? buildAssetUrl(th.id, th.preview, themeVersion)
@@ -2950,6 +3082,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                               role="radio"
                               aria-checked={isActive}
                               className={`theme-card${isActive ? " is-active" : ""}`}
+                              {...themeRadioRoving.getItemProps(themeIdx)}
                               onClick={() => {
                                 if (!isActive) {
                                   patchSettings({ activeTheme: th.id });
@@ -2965,7 +3098,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                     <video
                                       className="theme-card-img"
                                       src={previewUrl}
-                                      autoPlay={!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches}
+                                      autoPlay={!prefersReducedMotion}
                                       loop
                                       muted
                                       playsInline
@@ -3058,6 +3191,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           key={preset.id}
                           type="button"
                           className={`preset-btn${isMatched ? " is-active" : ""}`}
+                          {...toggleButtonAriaProps(isMatched)}
                           onClick={() => handleApplyPreset(preset)}
                         >
                           <span className="preset-label">{t(preset.labelKey)}</span>
@@ -3121,6 +3255,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 key={m}
                                 type="button"
                                 className={`goal-quick-pill${dailyGoalMinutes === m ? " is-active" : ""}`}
+                                {...toggleButtonAriaProps(dailyGoalMinutes === m)}
                                 onClick={() => patchSettings({ dailyGoalMinutes: m })}
                               >
                                 {m}m
@@ -3276,6 +3411,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           key={mode}
                           type="button"
                           className={`mode-seg-btn${breakGuide.mode === mode ? " is-active" : ""}`}
+                          {...toggleButtonAriaProps(breakGuide.mode === mode)}
                           onClick={() => patchBreakGuide({ mode })}
                         >
                           {mode === "off"
@@ -3306,6 +3442,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                           key={kind}
                           type="button"
                           className={`preset-btn${breakGuide.kind === kind ? " is-active" : ""}`}
+                          {...toggleButtonAriaProps(breakGuide.kind === kind)}
                           onClick={() => patchBreakGuide({ kind })}
                         >
                           <span className="preset-label">
@@ -3497,6 +3634,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 <button
                                   type="button"
                                   className={`mode-seg-btn${editingProfile.timerMode !== "stopwatch" ? " is-active" : ""}`}
+                                  {...toggleButtonAriaProps(editingProfile.timerMode !== "stopwatch")}
                                   onClick={() =>
                                     setEditingProfile({ ...editingProfile, timerMode: "countdown" })
                                   }
@@ -3506,6 +3644,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 <button
                                   type="button"
                                   className={`mode-seg-btn${editingProfile.timerMode === "stopwatch" ? " is-active" : ""}`}
+                                  {...toggleButtonAriaProps(editingProfile.timerMode === "stopwatch")}
                                   onClick={() =>
                                     setEditingProfile({ ...editingProfile, timerMode: "stopwatch" })
                                   }
@@ -3581,6 +3720,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                 <button
                                   type="button"
                                   className={`goal-quick-pill${!editingProfile.tag ? " is-active" : ""}`}
+                                  {...toggleButtonAriaProps(!editingProfile.tag)}
                                   onClick={() => setEditingProfile({ ...editingProfile, tag: "" })}
                                 >
                                   {t("settings.profiles.tagNone")}
@@ -3590,6 +3730,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                     key={tag}
                                     type="button"
                                     className={`goal-quick-pill${editingProfile.tag === tag ? " is-active" : ""}`}
+                                    {...toggleButtonAriaProps(editingProfile.tag === tag)}
                                     onClick={() => setEditingProfile({ ...editingProfile, tag })}
                                   >
                                     #{tag}
@@ -3953,6 +4094,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                               <button
                                 type="button"
                                 className={`ambient-track-toggle${isActive ? " is-on" : ""}`}
+                                {...toggleButtonAriaProps(isActive)}
                                 title={
                                   isActive
                                     ? t("settings.ambient.muteTrack", { label: trLabel })
@@ -5440,7 +5582,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
           </div>
         </div>
       ) : (
-        <div className="settings-scroll">
+        <div
+          id="settings-tabpanel-stats"
+          role="tabpanel"
+          aria-labelledby="settings-tab-stats"
+          className="settings-scroll"
+        >
           <main className="settings-content">
           <>
             {/* Companion Bond & Streak Card */}
@@ -5607,7 +5754,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       : t("stats.metric.goalTarget", { mins: dailyGoalMinutes })}
                   </span>
                 </div>
-                <div className="goal-ring-wrap" aria-label={t("stats.metric.goalRingAria", { pct: dailyGoalPct })}>
+                <div className="goal-ring-wrap" role="img" aria-label={t("stats.metric.goalRingAria", { pct: dailyGoalPct })}>
                   <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
                     <circle
                       cx="24"
@@ -5712,6 +5859,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <button
                       type="button"
                       className={`mode-seg-btn${weekOffset === 0 ? " is-active" : ""}`}
+                      {...toggleButtonAriaProps(weekOffset === 0)}
                       onClick={() => {
                         setWeekOffset(0);
                         setShowAllWeeklyNotes(false);
@@ -5722,6 +5870,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <button
                       type="button"
                       className={`mode-seg-btn${weekOffset === -1 ? " is-active" : ""}`}
+                      {...toggleButtonAriaProps(weekOffset === -1)}
                       onClick={() => {
                         setWeekOffset(-1);
                         setShowAllWeeklyNotes(false);
@@ -5888,7 +6037,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   {t("stats.heatmap.title")}
                 </h2>
                 <div className="heatmap-legend">
-                  <span className="card-hint tabular-nums">
+                  <span className="card-hint tabular-nums" aria-live="polite">
                     {hoveredHeatDay
                       ? t("stats.trend.barTooltip", {
                           date: hoveredHeatDay.date,
@@ -5910,6 +6059,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                 <div
                   className="heatmap-wrap"
                   onMouseLeave={() => setHoveredHeatDay(null)}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setHoveredHeatDay(null);
+                    }
+                  }}
                 >
                   <div className="heatmap-weekdays" aria-hidden="true">
                     <span className="heatmap-month-spacer" />
@@ -5923,13 +6077,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   </div>
                   <div className="heatmap-grid" role="grid" aria-label={t("stats.heatmap.title")}>
                     {heatmapWeeks.map((col, colIdx) => (
-                      <div className="heatmap-col" key={colIdx}>
+                      <div className="heatmap-col" role="row" key={colIdx}>
                         <span className="heatmap-month-label" aria-hidden="true">
                           {heatmapMonthLabels[colIdx] || ""}
                         </span>
                         {col.map((day, rowIdx) => {
                           if (!day) {
-                            return <span key={rowIdx} className="heatmap-cell is-empty" />;
+                            return <span key={rowIdx} className="heatmap-cell is-empty" aria-hidden="true" />;
                           }
                           const ratio = day.focusSeconds / Math.max(1, dailyGoalSeconds);
                           const lv =
@@ -5943,15 +6097,37 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                                     ? 2
                                     : 1;
                           const isToday = day.date === todayDateStr;
+                          const daySummary = t("stats.trend.barTooltip", {
+                            date: day.date,
+                            duration: formatDuration(day.focusSeconds),
+                            rounds: day.completedRounds,
+                          });
+                          const isTabbable = day.date === defaultFocusedHeatDate;
                           return (
-                            <span
+                            <button
                               key={day.date}
+                              ref={(el) => {
+                                if (el) {
+                                  heatmapCellRefs.current.set(day.date, el);
+                                } else {
+                                  heatmapCellRefs.current.delete(day.date);
+                                }
+                              }}
+                              type="button"
+                              role="gridcell"
+                              tabIndex={isTabbable ? 0 : -1}
                               className={`heatmap-cell is-lv-${lv}${isToday ? " is-today" : ""}`}
-                              title={t("stats.trend.barTooltip", {
-                                date: day.date,
-                                duration: formatDuration(day.focusSeconds),
-                                rounds: day.completedRounds,
-                              })}
+                              title={daySummary}
+                              aria-label={daySummary}
+                              onKeyDown={(e) => handleHeatmapKeyDown(colIdx, rowIdx, e)}
+                              onFocus={() => {
+                                setFocusedHeatDate(day.date);
+                                setHoveredHeatDay({
+                                  date: day.date,
+                                  focusSeconds: day.focusSeconds,
+                                  completedRounds: day.completedRounds,
+                                });
+                              }}
                               onMouseEnter={() =>
                                 setHoveredHeatDay({
                                   date: day.date,
@@ -5982,6 +6158,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       key={opt.value}
                       type="button"
                       className={`mode-seg-btn${rhythmRange === opt.value ? " is-active" : ""}`}
+                      {...toggleButtonAriaProps(rhythmRange === opt.value)}
                       onClick={() => setRhythmRange(opt.value)}
                     >
                       {t(opt.labelKey)}
@@ -5995,6 +6172,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <button
                     type="button"
                     className={`record-filter-pill${rhythmTag === "" ? " is-active" : ""}`}
+                    {...toggleButtonAriaProps(rhythmTag === "")}
                     onClick={() => setRhythmTag("")}
                   >
                     {t("common.all")}
@@ -6007,6 +6185,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         key={key}
                         type="button"
                         className={`record-filter-pill${rhythmTag === key ? " is-active" : ""}`}
+                        {...toggleButtonAriaProps(rhythmTag === key)}
                         onClick={() => setRhythmTag((prev) => (prev === key ? "" : key))}
                       >
                         {label}
@@ -6026,7 +6205,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                     <p className="rhythm-hint">{t("stats.rhythm.lowSample")}</p>
                   )}
 
-                  <div className="rhythm-golden" aria-label={t("stats.rhythm.goldenTitle")}>
+                  <div className="rhythm-golden" role="group" aria-label={t("stats.rhythm.goldenTitle")}>
                     <div className="rhythm-golden-box is-peak">
                       <span className="rhythm-golden-label">{t("stats.rhythm.peakSlotLabel")}</span>
                       <span className="rhythm-golden-value">
@@ -6163,6 +6342,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         <button
                           type="button"
                           className={`mode-seg-btn${rhythmWeekdayMode === "total" ? " is-active" : ""}`}
+                          {...toggleButtonAriaProps(rhythmWeekdayMode === "total")}
                           onClick={() => setRhythmWeekdayMode("total")}
                         >
                           {t("stats.rhythm.weekdayTotal")}
@@ -6170,6 +6350,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                         <button
                           type="button"
                           className={`mode-seg-btn${rhythmWeekdayMode === "avg" ? " is-active" : ""}`}
+                          {...toggleButtonAriaProps(rhythmWeekdayMode === "avg")}
                           onClick={() => setRhythmWeekdayMode("avg")}
                         >
                           {t("stats.rhythm.weekdayAvg")}
@@ -6416,6 +6597,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                   <button
                     type="button"
                     className={`record-filter-pill${effectiveRecordTagFilter === "__all__" ? " is-active" : ""}`}
+                    {...toggleButtonAriaProps(effectiveRecordTagFilter === "__all__")}
                     onClick={() => setRecordTagFilter("__all__")}
                   >
                     {t("stats.records.filterAll", { count: recentRecords.length })}
@@ -6425,6 +6607,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ state }) => {
                       key={opt.key}
                       type="button"
                       className={`record-filter-pill${effectiveRecordTagFilter === opt.key ? " is-active" : ""}`}
+                      {...toggleButtonAriaProps(effectiveRecordTagFilter === opt.key)}
                       onClick={() =>
                         setRecordTagFilter((prev) => (prev === opt.key ? "__all__" : opt.key))
                       }

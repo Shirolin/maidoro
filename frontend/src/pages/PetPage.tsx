@@ -21,6 +21,7 @@ import {
   onMotionCommand,
 } from "../bridge";
 import { OctopusMark } from "../components/OctopusMark";
+import { popoverTriggerAriaProps, toggleButtonAriaProps } from "../components/AriaWidgets";
 import { PetMediaCrossfade, type MediaDebugOptions } from "../components/PetMediaCrossfade";
 import { PetVfxLayer, type VfxBurstEvent, type VfxBurstKind } from "../components/PetVfxLayer";
 import type { AppearanceMode, AppStatePayload, InputRect, PetVisualState, ThemeVariant, VfxBadge } from "../types";
@@ -46,6 +47,7 @@ import {
   resolveVariantIntervalMs,
 } from "../utils/theme";
 import { usePetTransition } from "../utils/usePetTransition";
+import { usePrefersReducedMotion } from "../utils/usePrefersReducedMotion";
 import "../styles/pet.css";
 
 interface PetPageProps {
@@ -156,6 +158,32 @@ function PauseIcon() {
   );
 }
 
+function MotionToggleIcon({ paused }: { paused: boolean }) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="5.5" />
+      {paused ? (
+        <path d="M6.8 5.6L10.6 8l-3.8 2.4V5.6z" fill="currentColor" stroke="none" />
+      ) : (
+        <>
+          <line x1="6.4" y1="5.6" x2="6.4" y2="10.4" />
+          <line x1="9.6" y1="5.6" x2="9.6" y2="10.4" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function SkipIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -253,8 +281,18 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
   const visualStateRef = useRef<PetVisualState>("idle");
 
   const [hovered, setHovered] = useState(false);
+  const [hoverBarFocused, setHoverBarFocused] = useState(false);
   const [capsuleHovered, setCapsuleHovered] = useState(false);
+  const [capsuleFocused, setCapsuleFocused] = useState(false);
+  const [tooltipHovered, setTooltipHovered] = useState(false);
+  const [tooltipDismissed, setTooltipDismissed] = useState(false);
+  const tooltipLeaveTimerRef = useRef<number | null>(null);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const tagPopoverRef = useRef<HTMLDivElement | null>(null);
+  const tagPopoverReturnFocusRef = useRef<HTMLElement | null>(null);
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const [motionPaused, setMotionPaused] = useState(false);
+  const isMotionReduced = prefersReducedMotion || motionPaused;
   const [isDragging, setIsDragging] = useState(false);
   const [isPoked, setIsPoked] = useState(false);
   const [pokePlaybackSeq, setPokePlaybackSeq] = useState(0);
@@ -340,11 +378,118 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     ? Math.min(Number((petOpacity * 0.65).toFixed(2)), 0.55)
     : petOpacity;
   const showNoteTooltip =
-    capsuleHovered &&
+    (capsuleHovered || capsuleFocused || tooltipHovered) &&
+    !tooltipDismissed &&
     Boolean(activeNote) &&
     !tagPickerOpen &&
     !scaleHud &&
     !windowState.clickThrough;
+  const hoverBarVisible = (hovered || hoverBarFocused) && !isDragging;
+
+  const clearTooltipLeaveTimer = useCallback(() => {
+    if (tooltipLeaveTimerRef.current !== null) {
+      window.clearTimeout(tooltipLeaveTimerRef.current);
+      tooltipLeaveTimerRef.current = null;
+    }
+  }, []);
+
+  const handleCapsulePointerEnter = useCallback(() => {
+    clearTooltipLeaveTimer();
+    setTooltipDismissed(false);
+    setCapsuleHovered(true);
+  }, [clearTooltipLeaveTimer]);
+
+  const handleCapsulePointerLeave = useCallback(() => {
+    clearTooltipLeaveTimer();
+    tooltipLeaveTimerRef.current = window.setTimeout(() => {
+      tooltipLeaveTimerRef.current = null;
+      setCapsuleHovered(false);
+    }, 120);
+  }, [clearTooltipLeaveTimer]);
+
+  const handleTooltipPointerEnter = useCallback(() => {
+    clearTooltipLeaveTimer();
+    setTooltipHovered(true);
+  }, [clearTooltipLeaveTimer]);
+
+  const handleTooltipPointerLeave = useCallback(() => {
+    clearTooltipLeaveTimer();
+    tooltipLeaveTimerRef.current = window.setTimeout(() => {
+      tooltipLeaveTimerRef.current = null;
+      setTooltipHovered(false);
+    }, 120);
+  }, [clearTooltipLeaveTimer]);
+
+  const handleCapsuleFocus = useCallback(() => {
+    setTooltipDismissed(false);
+    setCapsuleFocused(true);
+  }, []);
+
+  const handleCapsuleBlur = useCallback(() => {
+    setCapsuleFocused(false);
+  }, []);
+
+  useEffect(() => {
+    if (!capsuleHovered && !capsuleFocused && !tooltipHovered) {
+      setTooltipDismissed(false);
+    }
+  }, [capsuleHovered, capsuleFocused, tooltipHovered]);
+
+  useEffect(() => {
+    return () => clearTooltipLeaveTimer();
+  }, [clearTooltipLeaveTimer]);
+
+  useEffect(() => {
+    if (!showNoteTooltip) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setTooltipDismissed(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showNoteTooltip]);
+
+  const toggleTagPicker = useCallback((triggerEl: HTMLElement | null) => {
+    setTagPickerOpen((prev) => {
+      if (!prev) {
+        tagPopoverReturnFocusRef.current = triggerEl;
+      }
+      return !prev;
+    });
+  }, []);
+
+  const closeTagPicker = useCallback((restoreFocus = false) => {
+    setTagPickerOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => {
+        tagPopoverReturnFocusRef.current?.focus();
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!tagPickerOpen) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const firstFocusable =
+        tagPopoverRef.current?.querySelector<HTMLElement>("button:not(:disabled)") ??
+        tagPopoverRef.current;
+      firstFocusable?.focus();
+    });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTagPicker(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [tagPickerOpen, closeTagPicker]);
   const capsuleTitle = activeNote
     ? t("pet.capsuleTitleWithNote", { note: activeNote })
     : t("pet.capsuleTitle");
@@ -1105,26 +1250,27 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     };
   }, [clearBubbleTimers]);
 
-  // Pause/resume mini-mode video decoding when pet window is hidden
+  // Pause/resume mini-mode video decoding when pet window is hidden or reduced motion is active
   useEffect(() => {
     if (!windowState.miniMode || !miniMedia.isVideo) return;
     const video = miniVideoRef.current;
     if (!video) return;
-    if (isPetHidden) {
+    if (isPetHidden || isMotionReduced) {
       if (!video.paused) video.pause();
     } else if (video.paused) {
       void video.play().catch(() => {});
     }
-  }, [isPetHidden, windowState.miniMode, miniMedia.isVideo, miniMedia.url]);
+  }, [isPetHidden, isMotionReduced, windowState.miniMode, miniMedia.isVideo, miniMedia.url]);
 
   // Procedural animation loop: float, breathe, tilt, drag pendulum & linked ground shadow.
-  // In "native" motionMode, automatic float/breathe/tilt are disabled to prevent double-motion,
-  // and rAF stops completely when idle (runs only during drag or post-drag tilt relaxation).
+  // In "native" motionMode or when reduced/paused motion is active, automatic float/breathe/tilt
+  // are disabled and rAF stops completely when idle (runs only during drag or post-drag relaxation).
   useEffect(() => {
     if (windowState.miniMode || isPetHidden) return;
 
     const isNativeMotion = effectiveMedia.motionMode === "native";
-    if (isNativeMotion && !isDragging && Math.abs(dragTiltCurrentRef.current) <= 0.05) {
+    const skipIdleLoop = isNativeMotion || isMotionReduced;
+    if (skipIdleLoop && !isDragging && Math.abs(dragTiltCurrentRef.current) <= 0.05) {
       dragTiltCurrentRef.current = 0;
       dragTiltTargetRef.current = 0;
       if (spriteWrapRef.current) {
@@ -1140,10 +1286,10 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     let rafId = 0;
     const startTime = performance.now();
 
-    const baseAmp = isNativeMotion ? 0 : stateConfig.floatAmp ?? 0;
+    const baseAmp = skipIdleLoop ? 0 : stateConfig.floatAmp ?? 0;
     const baseSpeed = Math.max(0.45, stateConfig.floatSpeed || 3.2);
-    const baseTilt = isNativeMotion ? 0 : stateConfig.tiltDeg ?? 0;
-    const baseBreathe = isNativeMotion ? 0 : stateConfig.breathe ?? 0;
+    const baseTilt = skipIdleLoop ? 0 : stateConfig.tiltDeg ?? 0;
+    const baseBreathe = skipIdleLoop ? 0 : stateConfig.breathe ?? 0;
 
     // Respect click-through calm mode
     const motionFactor = windowState.clickThrough ? 0.35 : 1;
@@ -1172,7 +1318,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
         dragTiltCurrentRef.current *= 0.82;
         dragTiltTargetRef.current = 0;
 
-        if (isNativeMotion && Math.abs(dragTiltCurrentRef.current) <= 0.05) {
+        if (skipIdleLoop && Math.abs(dragTiltCurrentRef.current) <= 0.05) {
           dragTiltCurrentRef.current = 0;
           if (spriteWrapRef.current) {
             spriteWrapRef.current.style.transform = "translate3d(0, 0px, 0) rotate(0deg) scale(1, 1)";
@@ -1218,6 +1364,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     windowState.miniMode,
     windowState.clickThrough,
     isPetHidden,
+    isMotionReduced,
     isDragging,
     effectiveMedia.motionMode,
     stateConfig.floatAmp,
@@ -1291,6 +1438,8 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
     scheduleSyncInputRegions,
     bubbleText,
     hovered,
+    hoverBarFocused,
+    showNoteTooltip,
     tagPickerOpen,
     scale,
     windowState.miniMode,
@@ -1633,6 +1782,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
       className="pet-viewport"
       ref={viewportRef}
       data-appearance={effectiveDark ? "dark" : "light"}
+      data-reduced-motion={isMotionReduced ? "true" : undefined}
       data-native-drag={useNativeWindowDrag && !windowState.locked ? "true" : undefined}
     >
       <div
@@ -1645,11 +1795,16 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
             <div
               className={`pet-bubble${bubbleFading ? " is-fading" : ""}${bubbleTrigger === "distracted" ? " is-distracted" : ""}${bubbleTrigger === "achievement" ? " is-achievement" : ""}`}
               data-input-region="true"
-              onClick={dismissBubble}
               onContextMenu={handleContextMenu}
-              title={t("pet.bubbleDismiss")}
             >
-              <div>{bubbleText}</div>
+              <button
+                type="button"
+                className="pet-bubble-dismiss"
+                onClick={dismissBubble}
+                title={t("pet.bubbleDismiss")}
+              >
+                {bubbleText}
+              </button>
               {bubbleTrigger === "distracted" && (
                 <button
                   type="button"
@@ -1674,8 +1829,8 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
             className={`pet-mini${windowState.locked ? " is-locked" : ""}${isDragging ? " is-dragging" : ""}`}
             data-input-region="true"
             title={capsuleTitle}
-            onMouseEnter={() => setCapsuleHovered(true)}
-            onMouseLeave={() => setCapsuleHovered(false)}
+            onMouseEnter={handleCapsulePointerEnter}
+            onMouseLeave={handleCapsulePointerLeave}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={(e) => finishPointer(e, false)}
@@ -1683,7 +1838,14 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
             onContextMenu={handleContextMenu}
           >
             {showNoteTooltip && (
-              <div className="pet-note-tooltip is-mini" role="tooltip">
+              <div
+                id="pet-note-tooltip"
+                className="pet-note-tooltip is-mini"
+                role="tooltip"
+                data-input-region="true"
+                onMouseEnter={handleTooltipPointerEnter}
+                onMouseLeave={handleTooltipPointerLeave}
+              >
                 {activeTag && <span className="pet-note-tooltip-tag">#{activeTag}</span>}
                 <span className="pet-note-tooltip-text">{activeNote}</span>
               </div>
@@ -1704,7 +1866,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                   ref={miniVideoRef}
                   className="pet-mini-avatar"
                   src={miniMedia.url}
-                  autoPlay={!isPetHidden}
+                  autoPlay={!isPetHidden && !isMotionReduced}
                   muted
                   playsInline
                   loop
@@ -1726,7 +1888,10 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
               type="button"
               className="pet-mini-toggle"
               aria-label={isRunning ? t("common.pause") : t("common.start")}
+              aria-describedby={showNoteTooltip ? "pet-note-tooltip" : undefined}
               title={isRunning ? t("common.pause") : t("common.start")}
+              onFocus={handleCapsuleFocus}
+              onBlur={handleCapsuleBlur}
               onClick={(e) => {
                 e.stopPropagation();
                 void TimerToggle().catch(() => {});
@@ -1795,7 +1960,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                       nextSrc={transition.nextClipUrl}
                       alt={activeTheme.name}
                       filterStyle={spriteFilterStyle}
-                      paused={isPetHidden}
+                      paused={isPetHidden || isMotionReduced}
                       debug={rehearsalDebugOptions}
                       onMediaEnded={
                         transition.isTransitioning ||
@@ -1820,8 +1985,14 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
 
               {/* Hover Quick Action Bar */}
               <div
-                className={`pet-hover-bar${hovered && !isDragging ? " is-visible" : ""}`}
-                data-input-region={hovered && !isDragging ? "true" : undefined}
+                className={`pet-hover-bar${hoverBarVisible ? " is-visible" : ""}`}
+                data-input-region={hoverBarVisible ? "true" : undefined}
+                onFocus={() => setHoverBarFocused(true)}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setHoverBarFocused(false);
+                  }
+                }}
                 onPointerDown={(e) => e.stopPropagation()}
               >
                 <button
@@ -1887,7 +2058,8 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                   className={`pet-ctrl-btn${tagPickerOpen ? " is-active" : ""}`}
                   title={t("pet.toggleTagMode")}
                   aria-label={t("pet.toggleTagMode")}
-                  onClick={() => setTagPickerOpen((v) => !v)}
+                  {...popoverTriggerAriaProps(tagPickerOpen, "pet-tag-popover")}
+                  onClick={(e) => toggleTagPicker(e.currentTarget)}
                 >
                   <TagIcon />
                 </button>
@@ -1902,9 +2074,20 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                       : t("pet.ambientOn")
                   }
                   aria-label={ambient.enabled ? t("pet.ambientOff") : t("pet.ambientOn")}
+                  {...toggleButtonAriaProps(ambient.enabled)}
                   onClick={handleToggleAmbient}
                 >
                   <AmbientIcon />
+                </button>
+                <button
+                  type="button"
+                  className={`pet-ctrl-btn${motionPaused ? " is-active" : ""}`}
+                  title={motionPaused ? t("pet.resumeMotion") : t("pet.pauseMotion")}
+                  aria-label={motionPaused ? t("pet.resumeMotion") : t("pet.pauseMotion")}
+                  {...toggleButtonAriaProps(motionPaused)}
+                  onClick={() => setMotionPaused((v) => !v)}
+                >
+                  <MotionToggleIcon paused={motionPaused} />
                 </button>
               </div>
             </div>
@@ -1913,13 +2096,18 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
             <div className="pet-capsule-wrap">
               {tagPickerOpen && (
                 <div
+                  id="pet-tag-popover"
+                  ref={tagPopoverRef}
+                  role="dialog"
+                  aria-label={t("pet.toggleTagMode")}
+                  tabIndex={-1}
                   className="pet-tag-popover"
                   data-input-region="true"
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
                 >
                   {(settings.profiles?.length ?? 0) > 0 && (
-                    <div className="pet-popover-profiles" aria-label={t("pet.profilesLabel")}>
+                    <div className="pet-popover-profiles" role="group" aria-label={t("pet.profilesLabel")}>
                       {(settings.profiles ?? []).map((profile) => {
                         const isActive = profile.id === (settings.activeProfileId ?? "");
                         const displayName =
@@ -1935,9 +2123,10 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                             key={profile.id}
                             type="button"
                             className={`pet-popover-profile${isActive ? " is-active" : ""}`}
+                            {...toggleButtonAriaProps(isActive)}
                             title={displayName}
                             onClick={() => {
-                              setTagPickerOpen(false);
+                              closeTagPicker(true);
                               void ApplyFocusProfile(profile.id).catch(() => {});
                             }}
                           >
@@ -1947,10 +2136,11 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                       })}
                     </div>
                   )}
-                  <div className="pet-popover-mode">
+                  <div className="pet-popover-mode" role="group">
                     <button
                       type="button"
                       className={`pet-popover-mode-btn${settings.timerMode !== "stopwatch" ? " is-active" : ""}`}
+                      {...toggleButtonAriaProps(settings.timerMode !== "stopwatch")}
                       title={t("pet.modeCountdownTitle")}
                       onClick={() => handleSwitchMode("countdown")}
                     >
@@ -1959,16 +2149,18 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                     <button
                       type="button"
                       className={`pet-popover-mode-btn${settings.timerMode === "stopwatch" ? " is-active" : ""}`}
+                      {...toggleButtonAriaProps(settings.timerMode === "stopwatch")}
                       title={t("pet.modeStopwatchTitle")}
                       onClick={() => handleSwitchMode("stopwatch")}
                     >
                       {t("pet.modeStopwatch")}
                     </button>
                   </div>
-                  <div className="pet-popover-tags">
+                  <div className="pet-popover-tags" role="group">
                     <button
                       type="button"
                       className={`pet-popover-tag${!activeTag ? " is-active" : ""}`}
+                      {...toggleButtonAriaProps(!activeTag)}
                       onClick={() => handleSelectTag("")}
                     >
                       {t("common.noTag")}
@@ -1978,6 +2170,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                         key={tag}
                         type="button"
                         className={`pet-popover-tag${activeTag === tag ? " is-active" : ""}`}
+                        {...toggleButtonAriaProps(activeTag === tag)}
                         onClick={() => handleSelectTag(tag)}
                       >
                         #{tag}
@@ -1987,7 +2180,7 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                       type="button"
                       className="pet-popover-tag is-manage"
                       onClick={() => {
-                        setTagPickerOpen(false);
+                        closeTagPicker(false);
                         void OpenSettingsTarget("tags").catch(() => {});
                       }}
                     >
@@ -2013,7 +2206,14 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
               )}
 
               {showNoteTooltip && (
-                <div className="pet-note-tooltip" role="tooltip">
+                <div
+                  id="pet-note-tooltip"
+                  className="pet-note-tooltip"
+                  role="tooltip"
+                  data-input-region="true"
+                  onMouseEnter={handleTooltipPointerEnter}
+                  onMouseLeave={handleTooltipPointerLeave}
+                >
                   {activeTag && <span className="pet-note-tooltip-tag">#{activeTag}</span>}
                   <span className="pet-note-tooltip-text">{activeNote}</span>
                 </div>
@@ -2023,8 +2223,8 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                 ref={capsuleRef}
                 className={`pet-capsule${capsuleMoodClass}`}
                 data-input-region="true"
-                onMouseEnter={() => setCapsuleHovered(true)}
-                onMouseLeave={() => setCapsuleHovered(false)}
+                onMouseEnter={handleCapsulePointerEnter}
+                onMouseLeave={handleCapsulePointerLeave}
                 onContextMenu={handleContextMenu}
               >
                 <div className="pet-capsule-top">
@@ -2032,9 +2232,12 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                     type="button"
                     className="pet-capsule-toggle"
                     title={capsuleTitle}
+                    aria-describedby={showNoteTooltip ? "pet-note-tooltip" : undefined}
+                    onFocus={handleCapsuleFocus}
+                    onBlur={handleCapsuleBlur}
                     onClick={() => {
                       if (tagPickerOpen) {
-                        setTagPickerOpen(false);
+                        closeTagPicker(false);
                         return;
                       }
                       void TimerToggle().catch(() => {});
@@ -2080,7 +2283,11 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                     </span>
                   )}
                 </div>
-                <div className="pet-rounds-row" aria-label={t("pet.roundsAria", { done: filledDots, total: totalRoundDots })}>
+                <div
+                  className="pet-rounds-row"
+                  role="group"
+                  aria-label={t("pet.roundsAria", { done: filledDots, total: totalRoundDots })}
+                >
                   {Array.from({ length: totalRoundDots }).map((_, i) => (
                     <span
                       key={i}
@@ -2131,8 +2338,9 @@ export const PetPage: React.FC<PetPageProps> = ({ state }) => {
                       type="button"
                       className="pet-tag-pill"
                       title={t("pet.switchTagTitle")}
-                      onClick={() => {
-                        setTagPickerOpen((v) => !v);
+                      {...popoverTriggerAriaProps(tagPickerOpen, "pet-tag-popover")}
+                      onClick={(e) => {
+                        toggleTagPicker(e.currentTarget);
                       }}
                     >
                       <span className="pet-tag-pill-text">#{activeTag}</span>

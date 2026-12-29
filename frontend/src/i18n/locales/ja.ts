@@ -93,6 +93,8 @@ export const ja: Messages = {
   "pet.ambientOnFollowFocus": "環境音オン（集中開始時に自動フェードイン）",
   "pet.ambientOff": "環境音をオフ",
   "pet.ambientOn": "環境音をオン",
+  "pet.pauseMotion": "ペットのアニメーションを一時停止",
+  "pet.resumeMotion": "ペットのアニメーションを再開",
   "pet.customAudioMissing": "そのローカル音源は再生できませんでした。内蔵の環境音はそのまま使えます。",
   "pet.modeCountdownShort": "クラシック",
   "pet.modeCountdownTitle": "設定時間でカウントダウンし、終了後に休憩へ",
