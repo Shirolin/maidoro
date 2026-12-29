@@ -289,6 +289,7 @@ func TestRotatingLogWriterConcurrentRotationAndClose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newRotatingLogWriter: %v", err)
 	}
+	defer w.Close()
 	initialFile := w.file
 
 	const (
@@ -330,7 +331,7 @@ func TestRotatingLogWriterConcurrentRotationAndClose(t *testing.T) {
 	if rotatedFile == initialFile {
 		t.Fatal("expected rotation to replace the initial file handle")
 	}
-	if _, err := initialFile.Stat(); !errors.Is(err, os.ErrClosed) {
+	if _, err := initialFile.Write([]byte("x")); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("expected initial file handle to be closed after rotation, got err=%v", err)
 	}
 
@@ -340,7 +341,13 @@ func TestRotatingLogWriterConcurrentRotationAndClose(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
-	if _, err := rotatedFile.Stat(); !errors.Is(err, os.ErrClosed) {
+	w.mu.Lock()
+	remainingHandle := w.file
+	w.mu.Unlock()
+	if remainingHandle != nil {
+		t.Fatal("expected w.file to be nil after Close")
+	}
+	if _, err := rotatedFile.Write([]byte("x")); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("expected rotated file handle to be closed after Close, got err=%v", err)
 	}
 
@@ -356,6 +363,13 @@ func TestRotatingLogWriterConcurrentRotationAndClose(t *testing.T) {
 	if gotBytes != expectedBytes {
 		t.Fatalf("dropped bytes during concurrent rotation: got %d (active=%d, rotated=%d), want %d",
 			gotBytes, len(activeData), len(rotatedData), expectedBytes)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove active log after Close: %v", err)
+	}
+	if err := os.Remove(path + ".1"); err != nil {
+		t.Fatalf("remove rotated log after Close: %v", err)
 	}
 }
 
