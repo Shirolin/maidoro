@@ -199,6 +199,7 @@ type Controller struct {
 	noteFlyout            *mygo.Window
 	taskFlyout            *mygo.Window
 	breakGuideWin         *mygo.Window
+	emitTimerTickFn       func(win *mygo.Window, snap timer.Snapshot) error
 	breakGuide            BreakGuideState
 	breakGuideGen         uint64
 	breakGuideSnoozeTimer *time.Timer
@@ -1062,7 +1063,7 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 	case timer.EventTick:
 		// Fast path: per-second timer tick only changes timer.Snapshot unless the calendar day rolled over.
 		if c.lastBroadcastDay.Load() == int32(now.YearDay()) {
-			_ = timerTickEvent.Broadcast(ev.Snapshot)
+			c.emitTimerTick(ev.Snapshot)
 			return
 		}
 	}
@@ -1071,6 +1072,24 @@ func (c *Controller) onTimerEvent(ev timer.Event) {
 		sound = nil
 	}
 	c.broadcast(dialogue, sound)
+}
+
+func (c *Controller) emitTimerTick(snap timer.Snapshot) {
+	c.mu.Lock()
+	petWin := c.petWin
+	breakGuideWin := c.breakGuideWin
+	emitFn := c.emitTimerTickFn
+	c.mu.Unlock()
+
+	if emitFn == nil {
+		emitFn = timerTickEvent.Emit
+	}
+	if petWin != nil && !petWin.IsDestroyed() {
+		_ = emitFn(petWin, snap)
+	}
+	if breakGuideWin != nil && !breakGuideWin.IsDestroyed() {
+		_ = emitFn(breakGuideWin, snap)
+	}
 }
 
 func (c *Controller) runFocusGuardLoop(ctx context.Context) {
