@@ -58,7 +58,27 @@ function phaseLabelKey(phase: BreakGuidePhase): keyof Messages {
   }
 }
 
-// Pick a readable ink for the filled action button so white-on-pink never drops below body contrast.
+// Pick whichever ink (#2b1c35 or #ffffff) yields the higher WCAG 2.2 contrast ratio on the filled action button.
+function relativeLuminance(hex6: string): number {
+  const linear = (channel: string) => {
+    const c = parseInt(channel, 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return (
+    0.2126 * linear(hex6.slice(0, 2)) +
+    0.7152 * linear(hex6.slice(2, 4)) +
+    0.0722 * linear(hex6.slice(4, 6))
+  );
+}
+
+const DARK_INK_LUMINANCE = relativeLuminance("2b1c35");
+
+function contrastRatio(l1: number, l2: number): number {
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 function buttonInk(primary: string): string {
   const hex = primary.trim().replace(/^#/, "");
   const full =
@@ -69,15 +89,10 @@ function buttonInk(primary: string): string {
           .join("")
       : hex;
   if (!/^[0-9a-fA-F]{6}$/.test(full)) return "#2b1c35";
-  const linear = (channel: string) => {
-    const c = parseInt(channel, 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  const luminance =
-    0.2126 * linear(full.slice(0, 2)) +
-    0.7152 * linear(full.slice(2, 4)) +
-    0.0722 * linear(full.slice(4, 6));
-  return luminance > 0.42 ? "#2b1c35" : "#ffffff";
+  const bgLuminance = relativeLuminance(full);
+  const darkContrast = contrastRatio(bgLuminance, DARK_INK_LUMINANCE);
+  const lightContrast = contrastRatio(bgLuminance, 1);
+  return darkContrast >= lightContrast ? "#2b1c35" : "#ffffff";
 }
 
 function KindIcon({ kind }: { kind: BreakGuideKind }) {
