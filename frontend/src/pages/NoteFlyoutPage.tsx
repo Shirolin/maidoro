@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CloseNoteFlyout, UpdateSettings, isMyGoRuntime } from "../bridge";
 import { useI18n } from "../i18n";
 import type { AppStatePayload, AppearanceMode } from "../types";
@@ -11,6 +11,8 @@ interface NoteFlyoutPageProps {
 
 export const NoteFlyoutPage: React.FC<NoteFlyoutPageProps> = ({ state }) => {
   const { t } = useI18n();
+  const noteInputId = useId();
+  const noteHintId = `${noteInputId}-hint`;
   const { settings, activeTheme } = state;
   const [draft, setDraft] = useState(settings.activeNote ?? "");
   const [systemDark, setSystemDark] = useState<boolean>(
@@ -118,16 +120,20 @@ export const NoteFlyoutPage: React.FC<NoteFlyoutPageProps> = ({ state }) => {
     >
       <form className="note-flyout-card" onSubmit={handleSubmit}>
         <div className="note-flyout-head">
-          <span className="note-flyout-title">{t("note.title")}</span>
+          <label htmlFor={noteInputId} className="note-flyout-title">
+            {t("note.title")}
+          </label>
           <span className="note-flyout-count tabular-nums">{draft.length}/120</span>
         </div>
         <div className="note-flyout-row">
           <div className="note-flyout-input-wrap">
             <input
+              id={noteInputId}
               ref={inputRef}
               type="text"
               className={`note-flyout-input${draft.trim() ? " has-clear" : ""}`}
               maxLength={120}
+              aria-describedby={noteHintId}
               placeholder={t("note.placeholder")}
               value={draft}
               onChange={(e) => handleChange(e.target.value)}
@@ -166,7 +172,9 @@ export const NoteFlyoutPage: React.FC<NoteFlyoutPageProps> = ({ state }) => {
             {t("common.done")}
           </button>
         </div>
-        <div className="note-flyout-hint">{t("note.hint")}</div>
+        <div id={noteHintId} className="note-flyout-hint">
+          {t("note.hint")}
+        </div>
       </form>
     </div>
   );
